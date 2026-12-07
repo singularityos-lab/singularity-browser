@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Browser {
@@ -26,11 +26,11 @@ namespace Singularity.Apps.Browser {
     public class WebAuthnPrompt : Object {
         public const string ACTION_ID = "dev.sinty.browser.passkey";
 
-        public Gtk.Application app { get; construct; }
-        public Gtk.Window? parent { get; construct; }
+        public Sit.Application app { get; construct; }
+        public Sit.Window? parent { get; construct; }
         public string profile { get; construct; }
 
-        public WebAuthnPrompt (Gtk.Application app, Gtk.Window? parent, string profile) {
+        public WebAuthnPrompt (Sit.Application app, Sit.Window? parent, string profile) {
             Object (app: app, parent: parent, profile: profile);
         }
 
@@ -220,7 +220,7 @@ namespace Singularity.Apps.Browser {
             }
         }
 
-        private static Gtk.Widget qr_view (string text) {
+        private static Sit.Widget qr_view (string text) {
             var area = new DrawingArea ();
             area.content_width = 240;
             area.content_height = 240;

@@ -109,7 +109,7 @@ namespace Singularity.Apps.Browser {
             return session.people;
         }
 
-        public void invite (Gtk.Widget anchor) {
+        public void invite (Sit.Widget anchor) {
             session.pick_and_share (anchor, (person) => message (_("Invitation sent to %s").printf (person.name)));
         }
 

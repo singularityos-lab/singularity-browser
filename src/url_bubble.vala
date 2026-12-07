@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Browser {
@@ -30,7 +30,7 @@ namespace Singularity.Apps.Browser {
     }
 
     public class UrlBubble : Box {
-        public Gtk.Text entry { get; private set; }
+        public Sit.Text entry { get; private set; }
         public Button security_button { get; private set; }
         public Button reader_button { get; private set; }
         public Button sketch_button { get; private set; }
@@ -88,7 +88,7 @@ namespace Singularity.Apps.Browser {
             security_button.valign = Align.CENTER;
             row.append (security_button);
 
-            entry = new Gtk.Text ();
+            entry = new Sit.Text ();
             entry.hexpand = true;
             entry.placeholder_text = _("Search or enter address");
             entry.add_css_class ("browser-url-entry");

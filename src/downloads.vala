@@ -129,7 +129,7 @@ namespace Singularity.Apps.Browser {
                 item.received = (int64) download.get_received_data_length ();
                 if (item.destination != "") {
                     var uri = File.new_for_path (item.destination).get_uri ();
-                    Gtk.RecentManager.get_default ().add_item (uri);
+                    Sit.RecentManager.get_default ().add_item (uri);
                 }
                 record (item, "done");
                 completed (item);

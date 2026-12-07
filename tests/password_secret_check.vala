@@ -133,7 +133,7 @@ int main (string[] args) {
     assert (Environment.get_variable ("SINGULARITY_SYSTEM_BUS") == Environment.get_variable ("DBUS_SYSTEM_BUS_ADDRESS"));
     origin = args.length > 1 ? args[1] : "https://synthetic.example.invalid";
     verify_ui = args.length > 2 && args[2] == "verify-ui";
-    Gtk.init ();
+    Sit.init ();
     loop = new MainLoop ();
     Timeout.add_seconds (60, () => { error ("Secret checks timed out"); });
     if (verify_ui) check_ui.begin ();

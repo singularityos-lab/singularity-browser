@@ -127,7 +127,7 @@ int main (string[] args) {
     assert (Environment.get_variable ("DISPLAY") == null);
     assert (Environment.get_variable ("GDK_BACKEND") == "wayland");
     assert (Environment.get_variable ("SINGULARITY_SYSTEM_BUS") == Environment.get_variable ("DBUS_SYSTEM_BUS_ADDRESS"));
-    Gtk.init ();
+    Sit.init ();
     if (args.length == 7 && args[1] == "reserve-and-exit") ledger_crash_child (args);
     ledger_test_binary = args[0];
     Test.init (ref args);

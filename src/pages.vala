@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Browser {
@@ -370,7 +370,7 @@ namespace Singularity.Apps.Browser {
         }
 
         private void confirm_clear () {
-            var win = get_root () as Gtk.Window;
+            var win = get_root () as Sit.Window;
             var dialog = new ConfirmDialog (win.application, _("Clear History?"), "dev.sinty.browser",
                 _("Every page you visited is removed from History, suggestions and Top Sites. Bookmarks stay."),
                 _("Clear History"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
@@ -506,7 +506,7 @@ namespace Singularity.Apps.Browser {
             var filters = new GLib.ListStore (typeof (FileFilter));
             filters.append (filter);
             dialog.filters = filters;
-            dialog.open.begin ((Gtk.Window) get_root (), null, (obj, res) => {
+            dialog.open.begin ((Sit.Window) get_root (), null, (obj, res) => {
                 try {
                     var file = dialog.open.end (res);
                     string path = file.get_path ();

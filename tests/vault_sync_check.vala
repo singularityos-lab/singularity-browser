@@ -224,7 +224,7 @@ private async void check () throws Error {
 }
 
 int main (string[] args) {
-    Gtk.init ();
+    Sit.init ();
     assert (Environment.get_variable ("GDK_BACKEND") == "wayland" && Environment.get_variable ("DISPLAY") == null);
     assert (Environment.get_variable ("SINGULARITY_SYSTEM_BUS") == Environment.get_variable ("DBUS_SYSTEM_BUS_ADDRESS"));
     endpoint = args[1];
