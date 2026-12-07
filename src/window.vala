@@ -1200,6 +1200,31 @@ namespace Singularity.Apps.Browser {
             set_group (tab, id);
         }
 
+        public void attach_together (BrowserTab tab, BrowseTogether together) {
+            tab.together = together;
+            together.message.connect ((text) => add_toast (new Toast (text)));
+            together.ended.connect (() => {
+                if (tab.together == together) tab.together = null;
+                add_toast (new Toast (_("The page is no longer shared")));
+            });
+        }
+
+        private void ask_shared_note (BrowserTab tab) {
+            var dialog = new ConfirmDialog (get_application (), _("Add a Shared Note"), null,
+                _("Everyone browsing with you sees the selected text highlighted with your note."), _("Add"), ConfirmDialog.ActionStyle.SUGGESTED);
+            dialog.transient_for = this;
+            var entry = new Entry ();
+            entry.placeholder_text = _("Note (optional)");
+            dialog.custom_area.append (entry);
+            entry.activate.connect (() => dialog.response (ConfirmDialog.Response.PRIMARY));
+            dialog.response.connect ((r) => {
+                if (r == ConfirmDialog.Response.PRIMARY && tab.together != null) tab.together.add_note.begin (entry.text.strip ());
+                dialog.close_dialog ();
+            });
+            dialog.open_dialog ();
+            entry.grab_focus ();
+        }
+
         public void rename_group (TabGroup g, Widget anchor) {
             var popover = new Popover ();
             popover.has_arrow = false;
@@ -1603,6 +1628,30 @@ namespace Singularity.Apps.Browser {
             add_simple ("sketch", (t) => t.toggle_sketch.begin ());
             add_simple ("share", (t) => {
                 if (!Address.is_internal (t.uri)) Singularity.Share.uris (this, { t.uri }, t.display_title);
+            });
+            add_simple ("browse-together", (t) => {
+                if (Address.is_internal (t.uri) || t.is_private || t.is_new_tab) {
+                    add_toast (new Toast (_("Open a web page to browse it together")));
+                    return;
+                }
+                if (t.together == null) attach_together (t, BrowseTogether.host (t));
+                t.together.invite (t);
+            });
+            add_simple ("stop-together", (t) => {
+                if (t.together != null) t.together.stop ();
+            });
+            add_simple ("shared-note", (t) => {
+                if (t.together == null) {
+                    add_toast (new Toast (_("Browse the page together first")));
+                    return;
+                }
+                ask_shared_note (t);
+            });
+            add_simple ("send-page", (t) => {
+                if (Address.is_internal (t.uri) || t.is_new_tab) return;
+                Singularity.Collab.send_to (t, "Page", t.display_title, BrowseTogether.payload_for (t), t.uri, (person) => {
+                    add_toast (new Toast (_("Sent to %s").printf (person.name)));
+                });
             });
             add_simple ("devtools", (t) => t.show_inspector ());
             add_simple ("inspect-element", (t) => t.inspect_element ());

@@ -38,6 +38,7 @@ namespace Singularity.Apps.Browser {
         public WebKit.WebView? view { get; private set; default = null; }
         private WebKit.WebView? related;
         private WebKit.UserContentManager? content_manager;
+        public BrowseTogether? together { get; set; default = null; }
         private WebKit.WebView? reader_view;
         private NativePage? native_page;
         private Stack stack;
@@ -173,6 +174,13 @@ namespace Singularity.Apps.Browser {
                 content_manager.add_script (new WebKit.UserScript (WebAuthnScript.source (),
                     WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START, null, null));
             }
+            content_manager.register_script_message_handler (BrowseTogether.HANDLER, BrowseTogether.WORLD);
+            content_manager.script_message_received[BrowseTogether.HANDLER].connect ((v) => {
+                if (together != null) together.on_message (v.to_string ());
+            });
+            content_manager.add_script (new WebKit.UserScript.for_world (BrowseTogether.script (),
+                WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.END,
+                BrowseTogether.WORLD, null, null));
             content_manager.register_script_message_handler_with_reply (OneTimeCodeClient.HANDLER, OneTimeCodeClient.WORLD);
             content_manager.script_message_with_reply_received[OneTimeCodeClient.HANDLER].connect (on_code_message);
             content_manager.add_script (new WebKit.UserScript.for_world (OneTimeCodeClient.script (),
@@ -474,6 +482,7 @@ namespace Singularity.Apps.Browser {
                         dismiss_prompt (key);
                     }
                     if (!profile.ephemeral) offer_extension (view.get_uri ());
+                    if (together != null) together.navigated (view.get_uri () ?? "");
                     break;
                 case WebKit.LoadEvent.FINISHED:
                     string? u = view.get_uri ();
@@ -763,6 +772,7 @@ namespace Singularity.Apps.Browser {
                     if (stock == WebKit.ContextMenuAction.OPEN_LINK_IN_NEW_WINDOW) menu.remove (item);
                 }
             }
+            if (together != null) add_together_items (menu, hit, win);
             if (hit.context_is_selection () && !profile.ephemeral && Singularity.Notes.NotePicker.available ()) {
                 if (quote_action == null) {
                     quote_action = new SimpleAction ("quote-to-note", VariantType.STRING);
@@ -783,6 +793,44 @@ namespace Singularity.Apps.Browser {
         }
 
         private SimpleAction? quote_action = null;
+        private SimpleAction? follow_action = null;
+        private SimpleAction? unnote_action = null;
+
+        private void add_together_items (WebKit.ContextMenu menu, WebKit.HitTestResult hit, Gtk.ApplicationWindow win) {
+            menu.append (new WebKit.ContextMenuItem.separator ());
+            var note = win.lookup_action ("shared-note");
+            if (hit.context_is_selection () && note != null) {
+                menu.append (new WebKit.ContextMenuItem.from_gaction (note, _("Add a Shared Note…"), null));
+            }
+            if (follow_action == null) {
+                follow_action = new SimpleAction ("together-follow", VariantType.STRING);
+                follow_action.activate.connect ((a, p) => {
+                    if (together != null) together.follow (p.get_string ());
+                });
+                unnote_action = new SimpleAction ("together-unnote", VariantType.STRING);
+                unnote_action.activate.connect ((a, p) => {
+                    if (together != null) together.remove_note (p.get_string ());
+                });
+            }
+            var people = together.people ();
+            if (!people.is_empty) {
+                var follow = new WebKit.ContextMenu ();
+                foreach (string name in people) {
+                    string label = together.following == name ? _("Stop Following %s").printf (name) : name;
+                    follow.append (new WebKit.ContextMenuItem.from_gaction (follow_action, label, new Variant.string (name)));
+                }
+                menu.append (new WebKit.ContextMenuItem.with_submenu (_("Follow"), follow));
+            }
+            var notes = together.page_notes ();
+            if (!notes.is_empty) {
+                var remove = new WebKit.ContextMenu ();
+                foreach (var e in notes.entries) {
+                    string quote = e.value.char_count () > 40 ? e.value.substring (0, e.value.index_of_nth_char (40)) + "…" : e.value;
+                    remove.append (new WebKit.ContextMenuItem.from_gaction (unnote_action, quote, new Variant.string (e.key)));
+                }
+                menu.append (new WebKit.ContextMenuItem.with_submenu (_("Remove Shared Note"), remove));
+            }
+        }
 
         private async void quote_to_note (string note_id) {
             string text = "";

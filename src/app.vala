@@ -322,6 +322,35 @@ namespace Singularity.Apps.Browser {
             win.present ();
         }
 
+        private uint collab_bus_id = 0;
+
+        public override bool dbus_register (DBusConnection connection, string object_path) throws Error {
+            if (!base.dbus_register (connection, object_path)) return false;
+            if (webapp == null) collab_bus_id = connection.register_object ("/dev/sinty/browser/Collab", new PageCollabBus (this));
+            return true;
+        }
+
+        public override void dbus_unregister (DBusConnection connection, string object_path) {
+            if (collab_bus_id != 0) connection.unregister_object (collab_bus_id);
+            collab_bus_id = 0;
+            base.dbus_unregister (connection, object_path);
+        }
+
+        public BrowserTab open_shared_page (string uri) {
+            var win = main_window ();
+            if (win == null) win = create_window (false);
+            var current = win.current_tab ();
+            BrowserTab tab;
+            if (current != null && current.is_new_tab && current.together == null) {
+                tab = current;
+                tab.load (uri);
+            } else {
+                tab = win.add_tab (uri);
+            }
+            win.present ();
+            return tab;
+        }
+
         public void open_in_main_browser (string uri) {
             try {
                 string exe = FileUtils.read_link ("/proc/self/exe");
@@ -1078,6 +1107,12 @@ namespace Singularity.Apps.Browser {
             var f2 = new GLib.Menu ();
             f2.append (_("Print…"), "win.print");
             f2.append (_("Share…"), "win.share");
+            if (webapp == null && Singularity.Collab.Client.installed ()) {
+                f2.append (_("Browse Together…"), "win.browse-together");
+                f2.append (_("Add a Shared Note…"), "win.shared-note");
+                f2.append (_("Stop Browsing Together"), "win.stop-together");
+                f2.append (_("Send Page to…"), "win.send-page");
+            }
             if (webapp == null) f2.append (_("Install as Web App…"), "win.install-webapp");
             if (webapp == null) {
                 f2.append (_("Import Passwords…"), "app.import-passwords");

@@ -94,6 +94,8 @@ executable('singularity-browser',
     'src/devtools.vala',
     'src/one_time_code.vala',
     'src/tab.vala',
+    'src/together.vala',
+    'src/collab_bus.vala',
     'src/sketch.vala',
     'src/tile.vala',
     'src/url_bubble.vala',
@@ -260,6 +262,10 @@ endif
 
 install_data('data/dev.sinty.browser.gschema.xml',
   install_dir: get_option('datadir') / 'glib-2.0' / 'schemas'
+)
+
+install_data('data/capabilities/dev.sinty.Collab.Page1.ini',
+  install_dir: get_option('datadir') / 'singularity' / 'capabilities'
 )
 
 install_data('data/dev.sinty.browser.json',
