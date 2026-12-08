@@ -53,9 +53,9 @@ namespace Singularity.Apps.Browser {
             keys.exchange = VaultCrypto.exchange_key ();
             keys.authority = VaultCrypto.signing_key ();
             if (keys.signing == null || keys.exchange == null || keys.authority == null)
-                throw new IOError.FAILED (_("The sync device keys could not be created"));
+                throw new IOError.FAILED (_("Couldn't create the sync device keys"));
             keys.administrator = VaultCrypto.public_key (keys.authority);
-            if (keys.administrator == null) throw new IOError.FAILED (_("The sync administrator key could not be created"));
+            if (keys.administrator == null) throw new IOError.FAILED (_("Couldn't create the sync administrator key"));
             return keys;
         }
 
@@ -169,7 +169,7 @@ namespace Singularity.Apps.Browser {
             foreach (uint8 c in bytes.get_data ()) if (c == 0) throw new IOError.INVALID_DATA (_("Invalid stored sync key encoding"));
             var parser = new Json.Parser ();
             try { parser.load_from_data ((string) bytes.get_data (), (ssize_t) bytes.get_size ()); }
-            catch (Error e) { throw new IOError.INVALID_DATA (_("The stored sync keys could not be parsed")); }
+            catch (Error e) { throw new IOError.INVALID_DATA (_("Couldn't parse the stored sync keys")); }
             var node = parser.get_root ();
             if (node == null || node.get_node_type () != Json.NodeType.OBJECT) throw new IOError.INVALID_DATA (_("Invalid stored sync keys"));
             var object = node.get_object ();

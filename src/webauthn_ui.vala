@@ -400,7 +400,7 @@ namespace Singularity.Apps.Browser {
                 throw e;
             } catch (Error e) {
                 warning ("Passkey verification: %s", e.message);
-                yield notice (_("Could Not Confirm It Is You"), _("The system could not ask for your password or fingerprint. Install the browser again, then try once more."));
+                yield notice (_("Can't Confirm It Is You"), _("Password or fingerprint prompt failed. Reinstall the browser and try again."));
                 throw new WebAuthnError.NOT_ALLOWED (_("Your identity could not be confirmed"));
             }
         }

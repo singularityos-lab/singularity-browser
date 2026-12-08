@@ -389,7 +389,7 @@ namespace Singularity.Apps.Browser {
                 var status = new StatusPage ();
                 status.icon_name = "document-open-recent-symbolic";
                 status.title = q == "" ? _("No History") : _("No Results");
-                status.description = q == "" ? _("Pages you visit appear here.") : _("No visited page matches your search.");
+                status.description = q == "" ? "" : _("No visited page matches your search.");
                 list.append (status);
                 return;
             }
@@ -574,7 +574,7 @@ namespace Singularity.Apps.Browser {
                 any = true;
             }
             if (!any && subfolders.size == 0) {
-                var empty = new ActionRow (_("Empty Folder"), _("Bookmarks you add to this folder appear here."));
+                var empty = new ActionRow (_("Empty Folder"), "");
                 empty.activatable = false;
                 group.add_row (empty);
             }
@@ -651,7 +651,7 @@ namespace Singularity.Apps.Browser {
                 var status = new StatusPage ();
                 status.icon_name = "folder-download-symbolic";
                 status.title = _("No Downloads");
-                status.description = _("Files you download are saved in your Downloads folder and listed here.");
+                status.description = "";
                 list.append (status);
                 return;
             }

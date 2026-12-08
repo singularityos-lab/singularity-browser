@@ -31,7 +31,7 @@ namespace Singularity.Apps.Browser {
             scope = VaultKeys.account_scope (account, profile);
             directory = Path.build_filename (profile.data_dir, "sync", scope, "enrollment");
             if (DirUtils.create_with_parents (directory, 0700) != 0)
-                throw new IOError.FAILED (_("The device setup directory could not be created"));
+                throw new IOError.FAILED (_("Couldn't create the device setup directory"));
             string path = Path.build_filename (directory, "invitations.sqlite");
             if (Sqlite.Database.open_v2 (path, out db, Sqlite.OPEN_READWRITE | Sqlite.OPEN_CREATE | Sqlite.OPEN_FULLMUTEX) != Sqlite.OK
                 || FileUtils.chmod (path, 0600) != 0) throw new IOError.FAILED (_("The device setup state could not be protected"));
@@ -45,12 +45,12 @@ namespace Singularity.Apps.Browser {
         }
 
         private void execute (string sql) throws Error {
-            if (db.exec (sql) != Sqlite.OK) throw new IOError.FAILED (_("The device setup state could not be saved"));
+            if (db.exec (sql) != Sqlite.OK) throw new IOError.FAILED (_("Couldn't save the device setup state"));
         }
 
         private Sqlite.Statement statement (string sql) throws Error {
             Sqlite.Statement result;
-            if (db.prepare_v2 (sql, -1, out result) != Sqlite.OK) throw new IOError.FAILED (_("The device setup state could not be read"));
+            if (db.prepare_v2 (sql, -1, out result) != Sqlite.OK) throw new IOError.FAILED (_("Couldn't read the device setup state"));
             return result;
         }
 
@@ -67,7 +67,7 @@ namespace Singularity.Apps.Browser {
             foreach (uint8 c in bytes.get_data ()) if (c == 0) throw new IOError.INVALID_DATA (_("Invalid device code encoding"));
             var parser = new Json.Parser ();
             try { parser.load_from_data ((string) bytes.get_data (), (ssize_t) bytes.get_size ()); }
-            catch (Error e) { throw new IOError.INVALID_DATA (_("The device code could not be read")); }
+            catch (Error e) { throw new IOError.INVALID_DATA (_("Couldn't read the device code")); }
             var node = parser.get_root ();
             if (node == null || node.get_node_type () != Json.NodeType.OBJECT) throw new IOError.INVALID_DATA (_("Invalid device code"));
             return node.get_object ();
@@ -113,7 +113,7 @@ namespace Singularity.Apps.Browser {
         private static Json.Object signed (Json.Object object, Bytes key) throws Error {
             var document = encode (object);
             var signature = VaultCrypto.sign (key, document);
-            if (signature == null) throw new IOError.FAILED (_("The device code could not be signed"));
+            if (signature == null) throw new IOError.FAILED (_("Couldn't sign the device code"));
             var result = new Json.Object ();
             result.set_string_member ("document", Base64.encode (document.get_data ()));
             result.set_string_member ("signature", Base64.encode (signature.get_data ()));
@@ -163,7 +163,7 @@ namespace Singularity.Apps.Browser {
                 if (existing.column_int (2) == 2) throw new IOError.PERMISSION_DENIED (_("This device invitation has already been used"));
                 return;
             }
-            if (rc != Sqlite.DONE) throw new IOError.FAILED (_("The device invitation could not be read"));
+            if (rc != Sqlite.DONE) throw new IOError.FAILED (_("Couldn't read the device invitation"));
             var added = statement ("INSERT INTO invitations(nonce,request,expires) VALUES(?1,?2,?3)");
             added.bind_text (1, nonce);
             added.bind_text (2, request);
@@ -257,12 +257,12 @@ namespace Singularity.Apps.Browser {
 
         private Json.Object encrypt (VaultKeys keys, Json.Object info, Bytes secret, Json.Object plain) throws Error {
             var nonce = VaultCrypto.random (12);
-            if (nonce == null) throw new IOError.FAILED (_("The device code nonce could not be created"));
+            if (nonce == null) throw new IOError.FAILED (_("Couldn't create the device code nonce"));
             info.set_string_member ("nonce", Base64.encode (nonce.get_data ()));
             var aad = encode (info);
             var key = VaultCrypto.derive (secret, new Bytes (scope.data), new Bytes (("browser-enrollment-v1\n" + text (info, "kind") + "\n" + keys.dataset).data));
             var encrypted = VaultCrypto.seal (key, nonce, aad, encode (plain));
-            if (encrypted == null) throw new IOError.FAILED (_("The device keys could not be encrypted"));
+            if (encrypted == null) throw new IOError.FAILED (_("Couldn't encrypt the device keys"));
             var document = new Json.Object ();
             document.set_string_member ("header", Base64.encode (aad.get_data ()));
             document.set_string_member ("encrypted", Base64.encode (encrypted.get_data ()));
@@ -279,7 +279,7 @@ namespace Singularity.Apps.Browser {
                 throw new IOError.PERMISSION_DENIED (_("The encrypted device code belongs to another profile or account"));
             var key = VaultCrypto.derive (secret, new Bytes (scope.data), new Bytes (("browser-enrollment-v1\n" + kind + "\n" + text (info, "dataset")).data));
             var plain = VaultCrypto.open (key, binary (info, "nonce"), aad, binary (document, "encrypted"));
-            if (plain == null) throw new IOError.INVALID_DATA (_("The device code could not be decrypted"));
+            if (plain == null) throw new IOError.INVALID_DATA (_("Couldn't decrypt the device code"));
             return parse (plain);
         }
 
@@ -399,7 +399,7 @@ namespace Singularity.Apps.Browser {
             if (sync.keys.authority == null) throw new IOError.PERMISSION_DENIED (_("Use the administrator device to create a recovery key"));
             var keys = sync.keys.copy ();
             keys.recovery = keys.recovery ?? VaultCrypto.random (32);
-            if (keys.recovery == null) throw new IOError.FAILED (_("The recovery key could not be created"));
+            if (keys.recovery == null) throw new IOError.FAILED (_("Couldn't create the recovery key"));
             keys.authorize (sync.ledger.roster (), keys.administrator, keys.root (sync.ledger.epoch), keys.authority);
             keys.peers[keys.writer] = VaultCrypto.exchange_public (keys.exchange);
             yield keys.save (account, profile);
@@ -461,7 +461,7 @@ namespace Singularity.Apps.Browser {
                 retired.add_all (sync.ledger.roster ().retired_epochs);
                 retired.add (sync.ledger.epoch);
                 var root = VaultCrypto.random (32);
-                if (root == null) throw new IOError.FAILED (_("The new encryption root could not be created"));
+                if (root == null) throw new IOError.FAILED (_("Couldn't create the new encryption root"));
                 var roster = VaultRoster.issue (keys.authority, keys.dataset, Uuid.string_random (), scope, sync.ledger.roster ().revision + 1, devices, root, retired);
                 keys.authorize (roster, keys.administrator, root, keys.authority);
                 yield keys.save_pending (account, profile);
@@ -713,7 +713,7 @@ namespace Singularity.Apps.Browser {
                 retired.add_all (roster.retired_epochs);
                 retired.add (roster.epoch);
                 var root = VaultCrypto.random (32);
-                if (root == null || roster.revision == int64.MAX) throw new IOError.FAILED (_("A fresh recovery epoch could not be created"));
+                if (root == null || roster.revision == int64.MAX) throw new IOError.FAILED (_("Couldn't create a fresh recovery epoch"));
                 keys.authorize (VaultRoster.issue (keys.authority, dataset, Uuid.string_random (), scope, roster.revision + 1, devices, root, retired), administrator, root, keys.authority);
                 yield keys.save_pending (account, profile);
             } else if (keys.dataset != dataset || keys.administrator.compare (administrator) != 0 || keys.recovery == null

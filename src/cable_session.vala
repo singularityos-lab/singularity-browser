@@ -21,7 +21,7 @@ namespace Singularity.Apps.Browser {
                 throw e;
             } catch (Error e) {
                 warning ("Bluetooth scan: %s", e.message);
-                throw new CableError.BLUETOOTH (_("Bluetooth is not available. Turn it on to use a phone near this computer."));
+                throw new CableError.BLUETOOTH (_("Bluetooth is off. Turn it on to use a nearby phone."));
             }
         }
 

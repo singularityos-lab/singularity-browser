@@ -86,7 +86,7 @@ namespace Singularity.Apps.Browser {
         }
 
         private async File spool (VaultRecord record, Cancellable? cancellable) throws Error {
-            if (DirUtils.create_with_parents (directory, 0700) != 0) throw new IOError.FAILED (_("The encrypted upload directory could not be created"));
+            if (DirUtils.create_with_parents (directory, 0700) != 0) throw new IOError.FAILED (_("Couldn't create the encrypted upload directory"));
             var file = File.new_for_path (Path.build_filename (directory, record.id + ".sbs"));
             var stream = yield file.replace_async (null, false, FileCreateFlags.PRIVATE | FileCreateFlags.REPLACE_DESTINATION, Priority.DEFAULT, cancellable);
             try {

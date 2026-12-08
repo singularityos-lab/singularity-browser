@@ -512,7 +512,7 @@ namespace Singularity.Apps.Browser {
             } else if (error.matches (WebKit.NetworkError.quark (), WebKit.NetworkError.UNKNOWN_PROTOCOL)) {
                 body = _("This kind of address is not supported.");
             } else {
-                body = _("%s could not be reached. Check the address and your connection, then try again.").printf (host != "" ? host : failing_uri);
+                body = _("Can't reach %s. Check the address and your connection.").printf (host != "" ? host : failing_uri);
             }
             show_error ("network-offline-symbolic", _("Can't Open This Page"), body, false);
             return true;

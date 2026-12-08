@@ -287,7 +287,7 @@ namespace Singularity.Apps.Browser {
                         key = link != null ? key : item.id;
                         if (payload != null) {
                             string dir = Path.build_filename (profile.data_dir, "sync", sync.keys.scope, "sessions");
-                            if (DirUtils.create_with_parents (dir, 0700) != 0) throw new IOError.FAILED (_("The synced sessions could not be saved"));
+                            if (DirUtils.create_with_parents (dir, 0700) != 0) throw new IOError.FAILED (_("Couldn't save the synced sessions"));
                             var node = new Json.Node (Json.NodeType.OBJECT);
                             node.set_object (payload);
                             var generator = new Json.Generator ();
@@ -308,7 +308,7 @@ namespace Singularity.Apps.Browser {
                     pending.remove (item);
                     progressed = true;
                 }
-                if (!progressed) throw new IOError.INVALID_DATA (_("The synced bookmarks could not be applied"));
+                if (!progressed) throw new IOError.INVALID_DATA (_("Couldn't apply the synced bookmarks"));
             }
             return count;
         }
