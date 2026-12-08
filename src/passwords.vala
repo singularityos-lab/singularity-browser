@@ -222,7 +222,7 @@ namespace Singularity.Apps.Browser {
                 if (!identities.add (generator.to_data (null))) throw new IOError.INVALID_DATA (_("The saved passwords contain an ambiguous login"));
                 if (item.get_locked ()) throw new IOError.PERMISSION_DENIED (_("A saved password is locked"));
                 var value = yield item.retrieve_secret (null);
-                if (value == null || value.get_text () == null) throw new IOError.INVALID_DATA (_("A saved password could not be read"));
+                if (value == null || value.get_text () == null) throw new IOError.INVALID_DATA (_("Couldn't read a saved password"));
                 result += new Credential (origin, username, value.get_text (), profile);
             }
             if (yield collection_locked (collection)) throw new IOError.PERMISSION_DENIED (_("The saved passwords were locked during export"));
@@ -232,7 +232,7 @@ namespace Singularity.Apps.Browser {
         public static async void store_synced (Credential credential, bool deleted = false) throws Error {
             if (!eligible (credential.origin) || Address.origin_of (credential.origin) != credential.origin
                 || credential.profile == "" || credential.profile == "private")
-                throw new IOError.PERMISSION_DENIED (_("This login cannot be synced"));
+                throw new IOError.PERMISSION_DENIED (_("Can't sync this login"));
             var service = yield Secret.Service.get (Secret.ServiceFlags.OPEN_SESSION, null);
             var collection = yield default_collection (service);
             if (collection == null) throw new IOError.CANCELLED (_("Password unlock was canceled"));
@@ -247,7 +247,7 @@ namespace Singularity.Apps.Browser {
                 if ((fields["profile"] ?? "default") != credential.profile) continue;
                 if (replaced) throw new IOError.INVALID_DATA (_("The saved login is ambiguous"));
                 if (deleted) {
-                    if (!yield item.delete (null)) throw new IOError.FAILED (_("The saved login could not be removed"));
+                    if (!yield item.delete (null)) throw new IOError.FAILED (_("Couldn't remove the saved login"));
                 } else {
                     yield item.set_secret (new Secret.Value (credential.password, -1, "text/plain"), null);
                 }

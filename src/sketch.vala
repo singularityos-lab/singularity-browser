@@ -349,7 +349,7 @@ namespace Singularity.Apps.Browser {
             string path = Path.build_filename (dir, name);
             try {
                 DirUtils.create_with_parents (dir, 0700);
-                if (flatten ().write_to_png (path) != Cairo.Status.SUCCESS) throw new IOError.FAILED (_("The sketch could not be saved"));
+                if (flatten ().write_to_png (path) != Cairo.Status.SUCCESS) throw new IOError.FAILED (_("Couldn't save the sketch"));
                 FileUtils.chmod (path, 0600);
                 string block = "![%s]({link})\n".printf (_("Sketch"));
                 if (page_uri != "") block += "<%s>\n".printf (page_uri);

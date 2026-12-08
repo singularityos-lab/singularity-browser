@@ -135,7 +135,7 @@ namespace Singularity.Apps.Browser {
         private static ImportedBookmark read_places (string path) throws Error {
             Sqlite.Database db;
             if (Sqlite.Database.open_v2 (path, out db, Sqlite.OPEN_READWRITE) != Sqlite.OK)
-                throw new ImportError.UNREADABLE (_("The Firefox bookmarks could not be opened."));
+                throw new ImportError.UNREADABLE (_("Couldn't open the Firefox bookmarks."));
             Sqlite.Statement stmt;
             if (db.prepare_v2 ("""SELECT b.id, b.parent, b.type, coalesce(b.title, ''), coalesce(p.url, ''), coalesce(b.guid, '')
                     FROM moz_bookmarks b LEFT JOIN moz_places p ON p.id = b.fk ORDER BY b.parent, b.position""", -1, out stmt) != Sqlite.OK)
@@ -187,7 +187,7 @@ namespace Singularity.Apps.Browser {
             try {
                 parser.load_from_file (path);
             } catch (Error e) {
-                throw new ImportError.UNREADABLE (_("The bookmarks file could not be read."));
+                throw new ImportError.UNREADABLE (_("Couldn't read the bookmarks file."));
             }
             var root = parser.get_root ();
             if (root == null || root.get_node_type () != Json.NodeType.OBJECT || !root.get_object ().has_member ("roots"))

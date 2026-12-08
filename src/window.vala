@@ -881,7 +881,7 @@ namespace Singularity.Apps.Browser {
             try {
                 package = yield services.extension_manager.download (id);
             } catch (Error e) {
-                show_error (_("The extension could not be downloaded"), e.message);
+                show_error (_("Couldn't download the extension"), e.message);
                 return;
             }
             string staging;
@@ -889,7 +889,7 @@ namespace Singularity.Apps.Browser {
             try {
                 preview = services.extension_manager.inspect (package, id, out staging);
             } catch (Error e) {
-                show_error (_("The extension could not be added"), e.message);
+                show_error (_("Couldn't add the extension"), e.message);
                 return;
             }
             string[] lines = ExtensionPermissions.describe (preview);
@@ -914,7 +914,7 @@ namespace Singularity.Apps.Browser {
             try {
                 services.extension_manager.install (package, id);
             } catch (Error e) {
-                show_error (_("The extension could not be added"), e.message);
+                show_error (_("Couldn't add the extension"), e.message);
                 return;
             }
             sync_extensions ();
@@ -1205,7 +1205,7 @@ namespace Singularity.Apps.Browser {
             together.message.connect ((text) => add_toast (new Toast (text)));
             together.ended.connect (() => {
                 if (tab.together == together) tab.together = null;
-                add_toast (new Toast (_("The page is no longer shared")));
+                add_toast (new Toast (_("Page no longer shared")));
             });
         }
 

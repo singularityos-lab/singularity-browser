@@ -156,7 +156,7 @@ namespace Singularity.Apps.Browser {
             foreach (uint8 c in raw) if (c == 0) throw new IOError.INVALID_DATA (_("Invalid browser dataset encoding"));
             var parser = new Json.Parser ();
             try { parser.load_from_data ((string) raw, raw.length); }
-            catch (Error e) { throw new IOError.INVALID_DATA (_("The browser dataset could not be parsed")); }
+            catch (Error e) { throw new IOError.INVALID_DATA (_("Couldn't parse the browser dataset")); }
             var root = parser.get_root ();
             if (root == null || root.get_node_type () != Json.NodeType.OBJECT) throw new IOError.INVALID_DATA (_("Invalid browser dataset"));
             var object = root.get_object ();

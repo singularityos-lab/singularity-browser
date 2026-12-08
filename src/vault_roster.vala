@@ -82,7 +82,7 @@ namespace Singularity.Apps.Browser {
             var bytes = new Bytes (generator.to_data (null).data);
             var signature = VaultCrypto.sign (administrator, bytes);
             var public_key = VaultCrypto.public_key (administrator);
-            if (signature == null || public_key == null) throw new IOError.FAILED (_("The device roster could not be signed"));
+            if (signature == null || public_key == null) throw new IOError.FAILED (_("Couldn't sign the device roster"));
             return parse (bytes, signature, public_key);
         }
 

@@ -33,7 +33,7 @@ namespace Singularity.Apps.Browser {
             if (!valid_id (dataset) || !valid_id (writer) || !valid_id (epoch) || !valid_scope (scope) || sequence == 0 || plain.get_size () > MAX_SIZE - HEADER_SIZE - 16)
                 throw new IOError.INVALID_ARGUMENT (_("Invalid encrypted snapshot metadata"));
             var nonce = VaultCrypto.random (12);
-            if (nonce == null) throw new IOError.FAILED (_("A secure nonce could not be generated"));
+            if (nonce == null) throw new IOError.FAILED (_("Couldn't generate a secure nonce"));
             var header = new ByteArray ();
             header.append ("SBV1".data);
             header.append (dataset.data);
@@ -49,7 +49,7 @@ namespace Singularity.Apps.Browser {
             var authenticated = ByteArray.free_to_bytes ((owned) header);
             var key = record_key (root, dataset, writer, epoch, scope, sequence);
             var cipher = VaultCrypto.seal (key, nonce, authenticated, plain);
-            if (cipher == null) throw new IOError.FAILED (_("The snapshot could not be encrypted"));
+            if (cipher == null) throw new IOError.FAILED (_("Couldn't encrypt the snapshot"));
             var result = new ByteArray ();
             result.append (authenticated.get_data ());
             result.append (cipher.get_data ());

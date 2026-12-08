@@ -28,9 +28,9 @@ namespace Singularity.Apps.Browser {
             this.scope = scope;
             this.administrator = administrator;
             if (DirUtils.create_with_parents (Path.get_dirname (path), 0700) != 0)
-                throw new IOError.FAILED (_("The encrypted dataset directory could not be created"));
+                throw new IOError.FAILED (_("Couldn't create the encrypted dataset directory"));
             if (Sqlite.Database.open_v2 (path, out db, Sqlite.OPEN_READWRITE | Sqlite.OPEN_CREATE | Sqlite.OPEN_FULLMUTEX) != Sqlite.OK)
-                throw new IOError.FAILED (_("The encrypted dataset journal could not be opened"));
+                throw new IOError.FAILED (_("Couldn't open the encrypted dataset journal"));
             if (FileUtils.chmod (path, 0600) != 0) throw new IOError.FAILED (_("The encrypted dataset journal could not be protected"));
             db.busy_timeout (2000);
             execute ("PRAGMA synchronous=FULL");
@@ -144,9 +144,9 @@ namespace Singularity.Apps.Browser {
                     int retired_rc;
                     while ((retired_rc = retired.step ()) == Sqlite.ROW) {
                         if (!roster.retired_epochs.contains (retired.column_text (0)))
-                            throw new IOError.INVALID_DATA (_("The retired encryption epoch policy cannot be removed"));
+                            throw new IOError.INVALID_DATA (_("Can't remove the retired encryption epoch policy"));
                     }
-                    if (retired_rc != Sqlite.DONE) throw new IOError.FAILED (_("The encryption epoch policy could not be read"));
+                    if (retired_rc != Sqlite.DONE) throw new IOError.FAILED (_("Couldn't read the encryption epoch policy"));
                     if (retired_epoch (roster.epoch)) throw new IOError.INVALID_DATA (_("A retired encryption epoch cannot be reused"));
                     if (epoch != "" && epoch != roster.epoch && !roster.retired_epochs.contains (epoch))
                         throw new IOError.INVALID_DATA (_("Rotation must retire the previous encryption epoch"));
@@ -164,7 +164,7 @@ namespace Singularity.Apps.Browser {
                                 throw new IOError.INVALID_DATA (_("Device changes require a new encryption epoch and root key"));
                             count++;
                         }
-                        if (rc != Sqlite.DONE) throw new IOError.FAILED (_("The enrolled devices could not be read"));
+                        if (rc != Sqlite.DONE) throw new IOError.FAILED (_("Couldn't read the enrolled devices"));
                         if (count != roster.devices.size)
                             throw new IOError.INVALID_DATA (_("Device changes require a new encryption epoch and root key"));
                     }
@@ -240,7 +240,7 @@ namespace Singularity.Apps.Browser {
             var known = statement ("SELECT id FROM retired_epochs WHERE id=?1");
             known.bind_text (1, epoch);
             int rc = known.step ();
-            if (rc != Sqlite.ROW && rc != Sqlite.DONE) throw new IOError.FAILED (_("The encryption epoch policy could not be read"));
+            if (rc != Sqlite.ROW && rc != Sqlite.DONE) throw new IOError.FAILED (_("Couldn't read the encryption epoch policy"));
             return rc == Sqlite.ROW;
         }
 
@@ -257,7 +257,7 @@ namespace Singularity.Apps.Browser {
             stmt.bind_text (3, epoch);
             int rc = stmt.step ();
             if (rc == Sqlite.DONE) return 0;
-            if (rc != Sqlite.ROW) throw new IOError.FAILED (_("The encrypted sequence could not be read"));
+            if (rc != Sqlite.ROW) throw new IOError.FAILED (_("Couldn't read the encrypted sequence"));
             return stmt.column_int64 (0);
         }
 
@@ -325,7 +325,7 @@ namespace Singularity.Apps.Browser {
         private VaultRecord seal (Bytes root, Bytes signing_key, Bytes plain, string epoch, uint64 sequence) throws Error {
             var envelope = VaultEnvelope.seal (root, dataset, writer, epoch, scope, sequence, plain);
             var signature = VaultCrypto.sign (signing_key, envelope.bytes ());
-            if (signature == null) throw new IOError.FAILED (_("The encrypted record could not be signed"));
+            if (signature == null) throw new IOError.FAILED (_("Couldn't sign the encrypted record"));
             var wire = new ByteArray ();
             wire.append ("SBS1".data);
             wire.append (signature.get_data ());
@@ -388,7 +388,7 @@ namespace Singularity.Apps.Browser {
                 VaultRecord[] result = {};
                 int rc;
                 while ((rc = stmt.step ()) == Sqlite.ROW) result += new VaultRecord (stmt.column_text (0), blob (stmt, 1), stmt.column_text (2));
-                if (rc != Sqlite.DONE) throw new IOError.FAILED (_("The encrypted outbox could not be read"));
+                if (rc != Sqlite.DONE) throw new IOError.FAILED (_("Couldn't read the encrypted outbox"));
                 return result;
             } finally {
                 mutex.unlock ();
@@ -403,7 +403,7 @@ namespace Singularity.Apps.Browser {
                 VaultRecord[] result = {};
                 int rc;
                 while ((rc = stmt.step ()) == Sqlite.ROW) result += new VaultRecord (stmt.column_text (0), blob (stmt, 1), stmt.column_text (2));
-                if (rc != Sqlite.DONE) throw new IOError.FAILED (_("The encrypted dataset history could not be read"));
+                if (rc != Sqlite.DONE) throw new IOError.FAILED (_("Couldn't read the encrypted dataset history"));
                 return result;
             } finally { mutex.unlock (); }
         }
@@ -439,7 +439,7 @@ namespace Singularity.Apps.Browser {
                 var stmt = statement ("SELECT id FROM records WHERE id=?1 AND direction=1");
                 stmt.bind_text (1, id);
                 int rc = stmt.step ();
-                if (rc != Sqlite.ROW && rc != Sqlite.DONE) throw new IOError.FAILED (_("The encrypted receive journal could not be read"));
+                if (rc != Sqlite.ROW && rc != Sqlite.DONE) throw new IOError.FAILED (_("Couldn't read the encrypted receive journal"));
                 return rc == Sqlite.ROW;
             } finally {
                 mutex.unlock ();
