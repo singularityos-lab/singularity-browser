@@ -23,15 +23,15 @@ namespace Singularity.Apps.Browser {
         }
 
         public static string root_dir () {
-            return Path.build_filename (Environment.get_user_data_dir (), "singularity", "browser", "webapps");
+            return GLib.Path.build_filename (Environment.get_user_data_dir (), "singularity", "browser", "webapps");
         }
 
         public string dir () {
-            return Path.build_filename (root_dir (), id);
+            return GLib.Path.build_filename (root_dir (), id);
         }
 
         public string desktop_path () {
-            return Path.build_filename (Environment.get_user_data_dir (), "applications", id + ".desktop");
+            return GLib.Path.build_filename (Environment.get_user_data_dir (), "applications", id + ".desktop");
         }
 
         public static bool valid_id (string id) {
@@ -47,7 +47,7 @@ namespace Singularity.Apps.Browser {
             if (!valid_id (id)) return null;
             var file = new KeyFile ();
             try {
-                file.load_from_file (Path.build_filename (root_dir (), id, "app.ini"), KeyFileFlags.NONE);
+                file.load_from_file (GLib.Path.build_filename (root_dir (), id, "app.ini"), KeyFileFlags.NONE);
                 var info = new WebAppInfo (id, file.get_string ("Web App", "Name"), file.get_string ("Web App", "Url"));
                 if (file.has_key ("Web App", "Scope")) info.scope = file.get_string ("Web App", "Scope");
                 if (file.has_key ("Web App", "FormFactors")) info.form_factors = file.get_string ("Web App", "FormFactors");
@@ -64,7 +64,7 @@ namespace Singularity.Apps.Browser {
             file.set_string ("Web App", "Url", url);
             file.set_string ("Web App", "Scope", scope);
             if (form_factors != null) file.set_string ("Web App", "FormFactors", form_factors);
-            file.save_to_file (Path.build_filename (dir (), "app.ini"));
+            file.save_to_file (GLib.Path.build_filename (dir (), "app.ini"));
             string exe = Environment.find_program_in_path ("singularity-browser") ?? FileUtils.read_link ("/proc/self/exe");
             var desktop = new KeyFile ();
             desktop.set_list_separator (';');
@@ -79,7 +79,7 @@ namespace Singularity.Apps.Browser {
             desktop.set_boolean ("Desktop Entry", "StartupNotify", true);
             desktop.set_string ("Desktop Entry", "X-Singularity-WebApp", id);
             if (form_factors != null) desktop.set_string ("Desktop Entry", "X-Sinty-FormFactors", form_factors);
-            DirUtils.create_with_parents (Path.get_dirname (desktop_path ()), 0755);
+            DirUtils.create_with_parents (GLib.Path.get_dirname (desktop_path ()), 0755);
             desktop.save_to_file (desktop_path ());
         }
 
@@ -107,8 +107,8 @@ namespace Singularity.Apps.Browser {
 
         public void uninstall () {
             FileUtils.unlink (desktop_path ());
-            FileUtils.unlink (Path.build_filename (dir (), "app.ini"));
-            FileUtils.unlink (Path.build_filename (dir (), "icon.png"));
+            FileUtils.unlink (GLib.Path.build_filename (dir (), "app.ini"));
+            FileUtils.unlink (GLib.Path.build_filename (dir (), "icon.png"));
             DirUtils.remove (dir ());
         }
     }
@@ -188,7 +188,7 @@ namespace Singularity.Apps.Browser {
                 tries += Uri.resolve_relative (base_uri, "/favicon.ico", UriFlags.NONE);
             } catch (Error e) {
             }
-            string png = Path.build_filename (info.dir (), "icon.png");
+            string png = GLib.Path.build_filename (info.dir (), "icon.png");
             foreach (var candidate in tries) {
                 if (yield save_icon (session, candidate, png)) {
                     icon_name = png;
@@ -203,12 +203,12 @@ namespace Singularity.Apps.Browser {
                 var message = new Soup.Message ("GET", uri);
                 var bytes = yield Singularity.HttpBody.read (session, message, 8 * 1024 * 1024);
                 if (message.status_code != 200) return false;
-                Gdk.Texture? texture = null;
+                Sit.Texture? texture = null;
                 try {
-                    texture = Gdk.Texture.from_bytes (bytes);
+                    texture = Sit.Texture.from_bytes (bytes);
                 } catch (Error e) {
                     var pixbuf = new Gdk.Pixbuf.from_stream (new MemoryInputStream.from_bytes (bytes), null);
-                    texture = Gdk.Texture.for_pixbuf (pixbuf);
+                    texture = Singularity.Imaging.texture_from_pixbuf (pixbuf);
                 }
                 return texture != null && texture.get_width () >= 32 && texture.save_to_png (png);
             } catch (Error e) {
@@ -257,7 +257,7 @@ namespace Singularity.Apps.Browser {
             box.append (buttons);
             dialog.content_box.append (box);
 
-            Gdk.Texture? hires = null;
+            Sit.Texture? hires = null;
             fetch_icon.begin (tab, (obj, res) => {
                 hires = fetch_icon.end (res);
                 if (hires != null) icon.set_from_paintable (hires);
@@ -272,7 +272,7 @@ namespace Singularity.Apps.Browser {
                     string icon_name = "dev.sinty.browser";
                     var texture = hires ?? tab.favicon;
                     if (texture != null) {
-                        string png = Path.build_filename (info.dir (), "icon.png");
+                        string png = GLib.Path.build_filename (info.dir (), "icon.png");
                         if (texture.save_to_png (png)) icon_name = png;
                     }
                     info.save (icon_name);
@@ -288,7 +288,7 @@ namespace Singularity.Apps.Browser {
             dialog.open_dialog ();
         }
 
-        private static async Gdk.Texture? fetch_icon (BrowserTab tab) {
+        private static async Sit.Texture? fetch_icon (BrowserTab tab) {
             var view = tab.view;
             if (view == null) return null;
             var resource = view.get_main_resource ();
@@ -305,7 +305,7 @@ namespace Singularity.Apps.Browser {
                 var message = new Soup.Message ("GET", icon_url);
                 var bytes = yield Singularity.HttpBody.read (session, message, 8 * 1024 * 1024);
                 if (message.status_code != 200) return null;
-                var texture = Gdk.Texture.from_bytes (bytes);
+                var texture = Sit.Texture.from_bytes (bytes);
                 return texture.get_width () >= 48 ? texture : null;
             } catch (Error e) {
                 return null;

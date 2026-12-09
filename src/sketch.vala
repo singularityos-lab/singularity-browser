@@ -10,7 +10,7 @@ namespace Singularity.Apps.Browser {
 
     private class SketchMark : Object {
         public uint tool;
-        public Gdk.RGBA color;
+        public Sit.RGBA color;
         public double width;
         public string text = "";
         public Gee.ArrayList<SketchPoint> points = new Gee.ArrayList<SketchPoint> ();
@@ -66,7 +66,7 @@ namespace Singularity.Apps.Browser {
         private const uint[] TOOL_ORDER = { 0, 7, 2, 6, 3, 4, 5, 1 };
 
         private Gdk.Pixbuf background;
-        private Gdk.Texture texture;
+        private Sit.Texture texture;
         private DrawingArea canvas;
         private ScrolledWindow scroller;
         private Singularity.Widgets.ColorPickerButton color_button;
@@ -87,11 +87,11 @@ namespace Singularity.Apps.Browser {
         private string page_uri;
         public signal void closed ();
 
-        public PageSketch (Gdk.Texture snapshot, string uri, double scroll_offset) {
+        public PageSketch (Sit.Texture snapshot, string uri, double scroll_offset) {
             Object (orientation: Orientation.VERTICAL, spacing: 0);
             texture = snapshot;
             page_uri = uri;
-            background = Gdk.pixbuf_get_from_texture (snapshot);
+            background = Singularity.Imaging.pixbuf_from_texture (snapshot);
             initial_offset = scroll_offset;
             tooltip_text = null;
 
@@ -106,7 +106,7 @@ namespace Singularity.Apps.Browser {
                 tool_toggles.add (toggle);
             }
             context.add_separator ();
-            var red = Gdk.RGBA ();
+            var red = Sit.RGBA ();
             red.parse ("#e53935");
             color_button = new Singularity.Widgets.ColorPickerButton (red);
             color_button.tooltip_text = _("Color");
@@ -156,7 +156,7 @@ namespace Singularity.Apps.Browser {
             canvas.resize.connect ((w, h) => fit_height (w));
 
             var drag = new GestureDrag ();
-            drag.button = Gdk.BUTTON_PRIMARY;
+            drag.button = Sit.BUTTON_PRIMARY;
             drag.drag_begin.connect (begin_mark);
             drag.drag_update.connect ((x, y) => {
                 if (current == null || current.tool == 5) return;
@@ -174,41 +174,41 @@ namespace Singularity.Apps.Browser {
 
             var keys = new EventControllerKey ();
             keys.key_pressed.connect ((keyval, code, state) => {
-                bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
-                if (ctrl && (keyval == Gdk.Key.z || keyval == Gdk.Key.Z)) {
-                    if ((state & Gdk.ModifierType.SHIFT_MASK) != 0) redo (); else undo ();
+                bool ctrl = (state & Sit.ModifierType.CONTROL_MASK) != 0;
+                if (ctrl && (keyval == Sit.Key.z || keyval == Sit.Key.Z)) {
+                    if ((state & Sit.ModifierType.SHIFT_MASK) != 0) redo (); else undo ();
                     return true;
                 }
-                if (ctrl && keyval == Gdk.Key.c) {
+                if (ctrl && keyval == Sit.Key.c) {
                     copy ();
                     return true;
                 }
                 var adj = scroller.vadjustment;
                 double step = adj.page_size * 0.9;
                 switch (keyval) {
-                    case Gdk.Key.Page_Down:
-                    case Gdk.Key.space:
+                    case Sit.Key.Page_Down:
+                    case Sit.Key.space:
                         adj.value = adj.value + step;
                         return true;
-                    case Gdk.Key.Page_Up:
+                    case Sit.Key.Page_Up:
                         adj.value = adj.value - step;
                         return true;
-                    case Gdk.Key.Down:
+                    case Sit.Key.Down:
                         adj.value = adj.value + 60;
                         return true;
-                    case Gdk.Key.Up:
+                    case Sit.Key.Up:
                         adj.value = adj.value - 60;
                         return true;
-                    case Gdk.Key.Home:
+                    case Sit.Key.Home:
                         adj.value = adj.lower;
                         return true;
-                    case Gdk.Key.End:
+                    case Sit.Key.End:
                         adj.value = adj.upper - adj.page_size;
                         return true;
                     default:
                         break;
                 }
-                if (keyval == Gdk.Key.Escape) {
+                if (keyval == Sit.Key.Escape) {
                     closed ();
                     return true;
                 }
@@ -310,7 +310,7 @@ namespace Singularity.Apps.Browser {
         }
 
         private void render (Cairo.Context cr) {
-            Gdk.cairo_set_source_pixbuf (cr, background, 0, 0);
+            Singularity.Imaging.cairo_set_source_pixbuf (cr, background, 0, 0);
             cr.paint ();
             var ink = new Cairo.ImageSurface (Cairo.Format.ARGB32, background.width, background.height);
             var ctx = new Cairo.Context (ink);
@@ -333,9 +333,9 @@ namespace Singularity.Apps.Browser {
 
         private void copy () {
             var surface = flatten ();
-            var pixbuf = Gdk.pixbuf_get_from_surface (surface, 0, 0, surface.get_width (), surface.get_height ());
+            var pixbuf = Singularity.Imaging.pixbuf_from_surface (surface, 0, 0, surface.get_width (), surface.get_height ());
             if (pixbuf == null) return;
-            get_clipboard ().set_texture (Gdk.Texture.for_pixbuf (pixbuf));
+            get_clipboard ().set_texture (Singularity.Imaging.texture_from_pixbuf (pixbuf));
             notify_user (_("Sketch copied"));
         }
 
@@ -345,8 +345,8 @@ namespace Singularity.Apps.Browser {
 
         private async void send_to_note_async (string? note_id) {
             string name = Singularity.Notes.NotePicker.attachment_name ("sketch", "png");
-            string dir = Path.build_filename (Environment.get_user_cache_dir (), "dev.sinty.browser", "sketches");
-            string path = Path.build_filename (dir, name);
+            string dir = GLib.Path.build_filename (Environment.get_user_cache_dir (), "dev.sinty.browser", "sketches");
+            string path = GLib.Path.build_filename (dir, name);
             try {
                 DirUtils.create_with_parents (dir, 0700);
                 if (flatten ().write_to_png (path) != Cairo.Status.SUCCESS) throw new IOError.FAILED (_("Couldn't save the sketch"));

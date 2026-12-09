@@ -1038,7 +1038,7 @@ namespace Singularity.Apps.Browser {
 
         private void show_strip_menu (BrowserTile tile, Widget anchor, double x, double y) {
             var menu = new Singularity.Widgets.ContextMenu (anchor);
-            Gdk.Rectangle rect = { (int) x, (int) y, 1, 1 };
+            Sit.Rectangle rect = { (int) x, (int) y, 1, 1 };
             menu.set_pointing_to (rect);
             menu.add_item (_("New Tab"), "tab-new-symbolic", () => new_tab_in (tile));
             menu.add_item (_("Search Tabs…"), "system-search-symbolic", open_tab_search);
@@ -1091,7 +1091,7 @@ namespace Singularity.Apps.Browser {
             if (host == anchor) return;
             Graphene.Rect bounds;
             if (!anchor.compute_bounds (host, out bounds)) return;
-            Gdk.Rectangle rect = { (int) bounds.origin.x, (int) bounds.origin.y, (int) bounds.size.width, (int) bounds.size.height };
+            Sit.Rectangle rect = { (int) bounds.origin.x, (int) bounds.origin.y, (int) bounds.size.width, (int) bounds.size.height };
             popover.set_pointing_to (rect);
         }
 
@@ -1417,7 +1417,7 @@ namespace Singularity.Apps.Browser {
                             rename_click.released.connect (() => rename_group (renamed, label));
                             label.add_controller (rename_click);
                             var group_menu = new GestureClick ();
-                            group_menu.button = Gdk.BUTTON_SECONDARY;
+                            group_menu.button = Sit.BUTTON_SECONDARY;
                             group_menu.pressed.connect (() => show_group_menu (renamed, label));
                             label.add_controller (group_menu);
                             var dot = new Box (Orientation.HORIZONTAL, 0);
@@ -1466,7 +1466,7 @@ namespace Singularity.Apps.Browser {
             });
             row.add_controller (click);
             var secondary = new GestureClick ();
-            secondary.button = Gdk.BUTTON_SECONDARY;
+            secondary.button = Sit.BUTTON_SECONDARY;
             secondary.pressed.connect (() => show_tab_menu (tab, row));
             row.add_controller (secondary);
             var middle = new GestureClick ();
@@ -1512,8 +1512,8 @@ namespace Singularity.Apps.Browser {
             }
         }
 
-        private bool on_key (uint keyval, uint keycode, Gdk.ModifierType state) {
-            if (keyval == Gdk.Key.Escape) {
+        private bool on_key (uint keyval, uint keycode, Sit.ModifierType state) {
+            if (keyval == Sit.Key.Escape) {
                 if (immersive && !web_fullscreen && !kiosk) {
                     leave_fullscreen ();
                     set_immersive (false);
@@ -1529,14 +1529,14 @@ namespace Singularity.Apps.Browser {
                     return false;
                 }
             }
-            bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
-            bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
-            if (ctrl && (keyval == Gdk.Key.Tab || keyval == Gdk.Key.ISO_Left_Tab)) {
-                cycle_tab (shift || keyval == Gdk.Key.ISO_Left_Tab ? -1 : 1);
+            bool ctrl = (state & Sit.ModifierType.CONTROL_MASK) != 0;
+            bool shift = (state & Sit.ModifierType.SHIFT_MASK) != 0;
+            if (ctrl && (keyval == Sit.Key.Tab || keyval == Sit.Key.ISO_Left_Tab)) {
+                cycle_tab (shift || keyval == Sit.Key.ISO_Left_Tab ? -1 : 1);
                 return true;
             }
-            if (ctrl && (keyval == Gdk.Key.Page_Down || keyval == Gdk.Key.Page_Up)) {
-                cycle_tab (keyval == Gdk.Key.Page_Down ? 1 : -1);
+            if (ctrl && (keyval == Sit.Key.Page_Down || keyval == Sit.Key.Page_Up)) {
+                cycle_tab (keyval == Sit.Key.Page_Down ? 1 : -1);
                 return true;
             }
             return false;

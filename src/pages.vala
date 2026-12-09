@@ -511,7 +511,7 @@ namespace Singularity.Apps.Browser {
                     var file = dialog.open.end (res);
                     string path = file.get_path ();
                     bool firefox = path.has_suffix (".sqlite");
-                    import_requested (new ImportSource (Path.get_basename (path), "document-import-symbolic", path, firefox));
+                    import_requested (new ImportSource (GLib.Path.get_basename (path), "document-import-symbolic", path, firefox));
                 } catch (Error e) {
                 }
             });

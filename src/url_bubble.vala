@@ -263,25 +263,25 @@ namespace Singularity.Apps.Browser {
             password_button.visible = available;
         }
 
-        private bool on_key (uint keyval, uint keycode, Gdk.ModifierType state) {
-            bool alt = (state & Gdk.ModifierType.ALT_MASK) != 0;
-            bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
+        private bool on_key (uint keyval, uint keycode, Sit.ModifierType state) {
+            bool alt = (state & Sit.ModifierType.ALT_MASK) != 0;
+            bool ctrl = (state & Sit.ModifierType.CONTROL_MASK) != 0;
             switch (keyval) {
-                case Gdk.Key.Down:
-                case Gdk.Key.KP_Down:
+                case Sit.Key.Down:
+                case Sit.Key.KP_Down:
                     move_selection (1);
                     return true;
-                case Gdk.Key.Up:
-                case Gdk.Key.KP_Up:
+                case Sit.Key.Up:
+                case Sit.Key.KP_Up:
                     move_selection (-1);
                     return true;
-                case Gdk.Key.Tab:
+                case Sit.Key.Tab:
                     if (popover.visible) {
-                        move_selection ((state & Gdk.ModifierType.SHIFT_MASK) != 0 ? -1 : 1);
+                        move_selection ((state & Sit.ModifierType.SHIFT_MASK) != 0 ? -1 : 1);
                         return true;
                     }
                     return false;
-                case Gdk.Key.Escape:
+                case Sit.Key.Escape:
                     if (popover.visible) {
                         hide_suggestions ();
                         return true;
@@ -289,8 +289,8 @@ namespace Singularity.Apps.Browser {
                     end_editing ();
                     escaped ();
                     return true;
-                case Gdk.Key.Return:
-                case Gdk.Key.KP_Enter:
+                case Sit.Key.Return:
+                case Sit.Key.KP_Enter:
                     TabOpen mode = alt ? TabOpen.FOREGROUND : TabOpen.FOREGROUND;
                     if (alt) mode = TabOpen.BACKGROUND;
                     var selected = list.get_selected_row ();
