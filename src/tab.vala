@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Browser {
@@ -64,7 +64,7 @@ namespace Singularity.Apps.Browser {
         private DevToolsPanel? devtools = null;
         private Overlay? devtools_overlay = null;
         private Gdk.Rectangle? page_bounds = null;
-        private Gtk.Window? devtools_window = null;
+        private Sit.Window? devtools_window = null;
         private SimpleAction? inspect_action = null;
         private double pointer_x = -1;
         private double pointer_y = -1;
@@ -596,7 +596,7 @@ namespace Singularity.Apps.Browser {
             return !services.settings.get_boolean ("block-popups");
         }
 
-        private Gtk.Widget on_create (WebKit.NavigationAction nav) {
+        private Sit.Widget on_create (WebKit.NavigationAction nav) {
             string target = nav.get_request ().get_uri () ?? "";
             if (!nav.is_user_gesture () && !site_allows_popups ()) {
                 popup_blocked (target);
@@ -741,7 +741,7 @@ namespace Singularity.Apps.Browser {
         }
 
         private bool on_context_menu (WebKit.ContextMenu menu, WebKit.HitTestResult hit) {
-            var win = get_root () as Gtk.ApplicationWindow;
+            var win = get_root () as Sit.ApplicationWindow;
             if (win == null) return false;
             if (DevTools.available) {
                 if (inspect_action == null) {
@@ -759,7 +759,7 @@ namespace Singularity.Apps.Browser {
                 string link = hit.get_link_uri ();
                 var tab_action = win.lookup_action ("open-link-tab");
                 var tile_action = win.lookup_action ("open-link-tile");
-                var private_action = ((Gtk.Application) win.application).lookup_action ("open-private");
+                var private_action = ((Sit.Application) win.application).lookup_action ("open-private");
                 int index = 0;
                 if (tab_action != null)
                     menu.insert (new WebKit.ContextMenuItem.from_gaction (tab_action, _("Open Link in New Tab"), new Variant.string (link)), index++);
@@ -796,7 +796,7 @@ namespace Singularity.Apps.Browser {
         private SimpleAction? follow_action = null;
         private SimpleAction? unnote_action = null;
 
-        private void add_together_items (WebKit.ContextMenu menu, WebKit.HitTestResult hit, Gtk.ApplicationWindow win) {
+        private void add_together_items (WebKit.ContextMenu menu, WebKit.HitTestResult hit, Sit.ApplicationWindow win) {
             menu.append (new WebKit.ContextMenuItem.separator ());
             var note = win.lookup_action ("shared-note");
             if (hit.context_is_selection () && note != null) {
@@ -855,7 +855,7 @@ namespace Singularity.Apps.Browser {
         }
 
         private bool on_webauthn_message (JSC.Value value, WebKit.ScriptMessageReply reply) {
-            var window = get_root () as Gtk.Window;
+            var window = get_root () as Sit.Window;
             string? origin = Address.origin_of (uri);
             if (window == null || window.application == null || origin == null || !value.is_string ()) {
                 reply.return_value (new JSC.Value.string (value.get_context (), WebAuthnPrompt.error_reply ("NotAllowedError", _("Passkeys are not available here"))));
@@ -956,7 +956,7 @@ namespace Singularity.Apps.Browser {
                     client.notify_call ("Use", new Variant ("(u)", code.id));
                 });
                 menu.set_pointing_to (rect);
-                menu.position = Gtk.PositionType.BOTTOM;
+                menu.position = Sit.PositionType.BOTTOM;
                 menu.autohide = true;
                 menu.closed.connect (() => {
                     Idle.add (() => {
@@ -1008,7 +1008,7 @@ namespace Singularity.Apps.Browser {
                 });
             }
             menu.set_pointing_to (rect);
-            menu.position = Gtk.PositionType.BOTTOM;
+            menu.position = Sit.PositionType.BOTTOM;
             menu.autohide = true;
             menu.closed.connect (() => {
                 choice_closed_at = get_monotonic_time ();
@@ -1444,7 +1444,7 @@ namespace Singularity.Apps.Browser {
         private void detach_devtools () {
             if (devtools == null || devtools_window != null) return;
             undock_devtools ();
-            var window = new Gtk.Window ();
+            var window = new Sit.Window ();
             window.title = _("Developer Tools: %s").printf (title != "" ? title : uri);
             window.set_default_size (1000, 720);
             window.add_css_class ("singularity");

@@ -76,7 +76,7 @@ int main (string[] args) {
     assert (Environment.get_variable ("DISPLAY") == null);
     assert (Environment.get_variable ("GDK_BACKEND") == "wayland");
     assert (Environment.get_variable ("SINGULARITY_SYSTEM_BUS") == Environment.get_variable ("DBUS_SYSTEM_BUS_ADDRESS"));
-    Gtk.init ();
+    Sit.init ();
     assert (Passwords.eligible ("https://example.invalid"));
     assert (Passwords.eligible ("http://127.0.0.1:8123"));
     assert (Passwords.eligible ("http://[::1]:8123"));
@@ -109,7 +109,7 @@ int main (string[] args) {
     var settings = new WebKit.Settings ();
     settings.hardware_acceleration_policy = WebKit.HardwareAccelerationPolicy.NEVER;
     view = (WebKit.WebView) Object.new (typeof (WebKit.WebView), "network-session", new WebKit.NetworkSession.ephemeral (), "user-content-manager", manager, "settings", settings);
-    var window = new Gtk.Window ();
+    var window = new Sit.Window ();
     window.set_default_size (600, 500);
     window.child = view;
     window.present ();

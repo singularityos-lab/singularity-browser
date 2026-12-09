@@ -184,7 +184,7 @@ private async void audit (string account_id) throws Error {
 }
 
 private int main (string[] args) {
-    Gtk.init ();
+    Sit.init ();
     var loop = new MainLoop ();
     int status = 0;
     if (args.length == 3 && args[1] == "--audit") {

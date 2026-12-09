@@ -373,7 +373,7 @@ private async void check (string stage) throws Error {
 }
 
 private int main (string[] args) {
-    Gtk.init ();
+    Sit.init ();
     assert (args.length == 2);
     shared = Environment.get_variable ("BROWSER_ENROLLMENT_SHARED");
     assert (shared != null && shared.has_prefix (Environment.get_variable ("TMPDIR")));

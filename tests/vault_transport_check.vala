@@ -157,7 +157,7 @@ private async void provider_check (string provider, Accounts.Account account) th
 }
 
 int main (string[] args) {
-    Gtk.init ();
+    Sit.init ();
     assert (Environment.get_variable ("GDK_BACKEND") == "wayland");
     assert (Environment.get_variable ("DISPLAY") == null);
     assert (Environment.get_variable ("DBUS_SYSTEM_BUS_ADDRESS") == Environment.get_variable ("SINGULARITY_SYSTEM_BUS"));

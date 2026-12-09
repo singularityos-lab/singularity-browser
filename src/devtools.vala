@@ -115,7 +115,7 @@ namespace Singularity.Apps.Browser {
         }
     }
 
-    public class DevToolsPanel : Gtk.Box {
+    public class DevToolsPanel : Sit.Box {
         public signal void dock_requested (bool docked);
         public signal void close_requested ();
         public signal void open_uri (string uri);
@@ -130,7 +130,7 @@ namespace Singularity.Apps.Browser {
         private bool pending_pick = false;
 
         construct {
-            orientation = Gtk.Orientation.VERTICAL;
+            orientation = Sit.Orientation.VERTICAL;
             add_css_class ("devtools-panel");
             var content = new WebKit.UserContentManager ();
             foreach (string name in new string[] { "host.js", "compatibility", "translator.js" }) {
@@ -253,7 +253,7 @@ namespace Singularity.Apps.Browser {
                     if (args.get_length () > 0) message ("devtools: %s", args.get_string_element (0));
                     break;
                 case "bringToFront":
-                    var window = get_root () as Gtk.Window;
+                    var window = get_root () as Sit.Window;
                     if (window != null) window.present ();
                     break;
                 default:
@@ -262,11 +262,11 @@ namespace Singularity.Apps.Browser {
         }
 
         private async void save (string url, string content) {
-            var dialog = new Gtk.FileDialog ();
+            var dialog = new Sit.FileDialog ();
             string name = Path.get_basename (url);
             dialog.initial_name = name != "" && name != "/" ? name : "devtools.txt";
             try {
-                var file = yield dialog.save (get_root () as Gtk.Window, null);
+                var file = yield dialog.save (get_root () as Sit.Window, null);
                 if (file != null) yield file.replace_contents_async (content.data, null, false, FileCreateFlags.REPLACE_DESTINATION, null, null);
             } catch (Error e) {
             }

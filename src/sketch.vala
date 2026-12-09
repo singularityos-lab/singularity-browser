@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Browser {
     private delegate void SketchAction ();
@@ -373,13 +373,13 @@ namespace Singularity.Apps.Browser {
             filters.append (filter);
             dialog.filters = filters;
             try {
-                var file = yield dialog.save ((Gtk.Window) get_root (), null);
+                var file = yield dialog.save ((Sit.Window) get_root (), null);
                 string? path = file.get_path ();
                 if (path == null || flatten ().write_to_png (path) != Cairo.Status.SUCCESS) {
                     notify_user (_("The sketch could not be saved. Choose a local PNG file."));
                 } else notify_user (_("Sketch saved"));
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED)) notify_user (e.message);
+                if (!(e is Sit.DialogError.DISMISSED)) notify_user (e.message);
             }
         }
     }

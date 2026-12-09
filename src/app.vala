@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Browser {
@@ -255,15 +255,15 @@ namespace Singularity.Apps.Browser {
         public async void restore_model (Variant model) throws Error {
         }
 
-        public string window_kind (Gtk.Window w) {
+        public string window_kind (Sit.Window w) {
             return (w is BrowserWindow) ? "browser" : "";
         }
 
-        public Variant save_window (Gtk.Window w) {
+        public Variant save_window (Sit.Window w) {
             return ((BrowserWindow) w).save_migration ();
         }
 
-        public async Gtk.Window? rebuild_window (string kind, Variant data) throws Error {
+        public async Sit.Window? rebuild_window (string kind, Variant data) throws Error {
             if (kind != "browser") return null;
             var is_private = new VariantDict (data).lookup_value ("private", VariantType.BOOLEAN);
             var win = create_window (is_private != null && is_private.get_boolean ());
@@ -964,7 +964,7 @@ namespace Singularity.Apps.Browser {
             add_app_action ("new-private-window", () => new_window (null, true));
             add_app_action ("quit", () => {
                 save_session ();
-                var windows = new Gee.ArrayList<Gtk.Window> ();
+                var windows = new Gee.ArrayList<Sit.Window> ();
                 foreach (var w in get_windows ().copy ()) windows.add (w);
                 foreach (var w in windows) w.close ();
             });
