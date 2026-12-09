@@ -2,30 +2,24 @@ namespace Singularity.Apps.Browser {
 
     public class PagePrinter : Object {
 
-        public static async bool to_pdf (WebKit.WebView view, string path, Sit.PageSetup? setup = null) {
+        public static async bool to_pdf (Sit.WebView view, string path, Sit.PageSetup? setup = null) {
             var settings = new Sit.PrintSettings ();
             settings.set_printer (GLib.dgettext ("sit1", "Print to File"));
             settings.set (Sit.PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf");
             settings.set (Sit.PRINT_SETTINGS_OUTPUT_URI, File.new_for_path (path).get_uri ());
-            var operation = new WebKit.PrintOperation (view);
-            operation.print_settings = settings;
             var page = setup ?? new Sit.PageSetup ();
             if (setup == null) page.set_paper_size (new Sit.PaperSize (Sit.PAPER_NAME_A4));
-            operation.page_setup = page;
-            bool ok = true;
-            ulong finished = operation.finished.connect (() => Idle.add (to_pdf.callback));
-            ulong failed = operation.failed.connect ((err) => {
-                ok = false;
-                warning ("Printing failed: %s", err.message);
+            bool ok = false;
+            view.print (null, settings, page, false, (printed) => {
+                ok = printed;
+                Idle.add (to_pdf.callback);
             });
-            operation.print ();
             yield;
-            operation.disconnect (finished);
-            operation.disconnect (failed);
+            if (!ok) warning ("Printing failed");
             return ok && FileUtils.test (path, FileTest.IS_REGULAR);
         }
 
-        public static async void print_with_dialog (Sit.Window window, WebKit.WebView view, string title) {
+        public static async void print_with_dialog (Sit.Window window, Sit.WebView view, string title) {
             string dir = Path.build_filename (Environment.get_user_cache_dir (), "singularity", "browser", "print");
             DirUtils.create_with_parents (dir, 0700);
             string path = Path.build_filename (dir, "page-%s.pdf".printf (Uuid.string_random ().substring (0, 8)));

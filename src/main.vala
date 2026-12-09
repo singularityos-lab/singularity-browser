@@ -51,7 +51,6 @@ namespace Singularity.Apps.Browser {
             }
         }
         Automation.parse (args);
-        if (webapp == null && !Automation.requested) DevTools.prepare ();
         var app = new BrowserApp (webapp);
         if (webapp == null && !Automation.requested) new BrowserSearchProvider (app).export (app);
         return app.run (args);

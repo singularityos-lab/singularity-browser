@@ -370,7 +370,7 @@ namespace Singularity.Apps.Browser {
         }
 
         public void print_tab (BrowserWindow win, BrowserTab tab) {
-            var view = tab.printable_view ();
+            var view = tab.printable_frame ();
             if (view == null) return;
             PagePrinter.print_with_dialog.begin (win, view, tab.display_title);
         }
@@ -1008,7 +1008,7 @@ namespace Singularity.Apps.Browser {
             print_pdf.activate.connect ((p) => {
                 var win = get_active_window () as BrowserWindow ?? main_window ();
                 var tab = win != null ? win.current_tab () : null;
-                var view = tab != null ? tab.printable_view () : null;
+                var view = tab != null ? tab.printable_frame () : null;
                 if (view == null) return;
                 string target = p.get_string ();
                 hold ();

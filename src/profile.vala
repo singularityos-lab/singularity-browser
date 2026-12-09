@@ -57,7 +57,6 @@ namespace Singularity.Apps.Browser {
             web_settings = new WebKit.Settings ();
             web_settings.enable_media_stream = true;
             web_settings.enable_webrtc = true;
-            web_settings.enable_back_forward_navigation_gestures = true;
             web_settings.enable_smooth_scrolling = true;
             web_settings.javascript_can_open_windows_automatically = true;
             web_settings.enable_encrypted_media = true;

@@ -36,6 +36,8 @@ namespace Singularity.Apps.Browser {
         public uint password_revision { get; private set; default = 0; }
 
         public WebKit.WebView? view { get; private set; default = null; }
+        public Sit.WebView? frame { get; private set; default = null; }
+        private Sit.WebView? reader_frame = null;
         private WebKit.WebView? related;
         private WebKit.UserContentManager? content_manager;
         public BrowseTogether? together { get; set; default = null; }
@@ -61,16 +63,9 @@ namespace Singularity.Apps.Browser {
         private uint reader_probe = 0;
         private PageSketch? sketch;
         private bool capturing_sketch = false;
-        private DevToolsPanel? devtools = null;
-        private Overlay? devtools_overlay = null;
-        private Gdk.Rectangle? page_bounds = null;
-        private Sit.Window? devtools_window = null;
-        private SimpleAction? inspect_action = null;
-        private double pointer_x = -1;
-        private double pointer_y = -1;
 
         public signal void open_requested (string uri, TabOpen mode);
-        public signal Widget? popup_requested (WebKit.WebView related_view);
+        public signal WebKit.WebView? popup_requested (WebKit.WebView related_view);
         public signal void close_requested ();
         public signal void fullscreen_changed (bool fullscreen);
         public signal void import_requested (ImportSource source);
@@ -195,11 +190,13 @@ namespace Singularity.Apps.Browser {
             }
             if (related != null) {
                 view = (WebKit.WebView) Object.new (typeof (WebKit.WebView),
+                    "display", Sit.WebView.get_display (),
                     "related-view", related,
                     "user-content-manager", content_manager,
                     "settings", profile.web_settings);
             } else if (automated) {
                 view = (WebKit.WebView) Object.new (typeof (WebKit.WebView),
+                    "display", Sit.WebView.get_display (),
                     "network-session", profile.session,
                     "web-context", profile.context,
                     "user-content-manager", content_manager,
@@ -207,14 +204,16 @@ namespace Singularity.Apps.Browser {
                     "is-controlled-by-automation", true);
             } else {
                 view = (WebKit.WebView) Object.new (typeof (WebKit.WebView),
+                    "display", Sit.WebView.get_display (),
                     "network-session", profile.session,
                     "web-context", profile.context,
                     "user-content-manager", content_manager,
                     "settings", profile.web_settings,
                     "website-policies", policies_for (""));
             }
-            view.hexpand = true;
-            view.vexpand = true;
+            frame = (Sit.WebView) new Sit.WebView.with_web_view (view);
+            frame.hexpand = true;
+            frame.vexpand = true;
             apply_blocker ();
             if (!profile.ephemeral) services.extensions.attach (this, content_manager);
 
@@ -239,8 +238,8 @@ namespace Singularity.Apps.Browser {
                 if (title != "" && uri != "") profile.record_title (uri, title);
                 state_changed ();
             });
-            view.notify["favicon"].connect (() => {
-                favicon = view.get_favicon ();
+            view.notify["page-icons"].connect (() => {
+                favicon = Sit.WebView.texture_from_icons (view.get_page_icons ());
                 state_changed ();
             });
             view.notify["estimated-load-progress"].connect (() => {
@@ -277,24 +276,16 @@ namespace Singularity.Apps.Browser {
                 return false;
             });
             view.context_menu.connect (on_context_menu);
-            var secondary = new GestureClick ();
-            secondary.button = Gdk.BUTTON_SECONDARY;
-            secondary.propagation_phase = PropagationPhase.CAPTURE;
-            secondary.pressed.connect ((n, x, y) => {
-                pointer_x = x / view.zoom_level;
-                pointer_y = y / view.zoom_level;
-            });
-            view.add_controller (secondary);
             view.close.connect (() => close_requested ());
             view.mouse_target_changed.connect ((hit, modifiers) => {
-                view.tooltip_text = hit.context_is_link () ? hit.get_link_uri () : null;
+                frame.tooltip_text = hit.context_is_link () ? hit.get_link_uri () : null;
             });
             view.get_back_forward_list ().changed.connect (() => {
                 can_go_back = view.can_go_back () || native_back != "";
                 can_go_forward = view.can_go_forward ();
                 state_changed ();
             });
-            stack.add_named (view, "web");
+            stack.add_named (frame, "web");
         }
 
         private WebKit.WebsitePolicies policies_for (string site) {
@@ -409,7 +400,7 @@ namespace Singularity.Apps.Browser {
 
         public void focus_page () {
             if (native_page != null && native_page.get_visible ()) native_page.focus_primary ();
-            else if (view != null) view.grab_focus ();
+            else if (frame != null) frame.grab_focus ();
         }
 
         public void go_back () {
@@ -596,7 +587,7 @@ namespace Singularity.Apps.Browser {
             return !services.settings.get_boolean ("block-popups");
         }
 
-        private Sit.Widget on_create (WebKit.NavigationAction nav) {
+        private WebKit.WebView on_create (WebKit.NavigationAction nav) {
             string target = nav.get_request ().get_uri () ?? "";
             if (!nav.is_user_gesture () && !site_allows_popups ()) {
                 popup_blocked (target);
@@ -743,18 +734,6 @@ namespace Singularity.Apps.Browser {
         private bool on_context_menu (WebKit.ContextMenu menu, WebKit.HitTestResult hit) {
             var win = get_root () as Sit.ApplicationWindow;
             if (win == null) return false;
-            if (DevTools.available) {
-                if (inspect_action == null) {
-                    inspect_action = new SimpleAction ("devtools-inspect-at", null);
-                    inspect_action.activate.connect (() => open_devtools (true, pointer_x, pointer_y));
-                }
-                foreach (var item in menu.get_items ().copy ()) {
-                    if (item.get_stock_action () != WebKit.ContextMenuAction.INSPECT_ELEMENT) continue;
-                    int position = menu.get_items ().index (item);
-                    menu.remove (item);
-                    menu.insert (new WebKit.ContextMenuItem.from_gaction (inspect_action, _("Inspect"), null), position);
-                }
-            }
             if (hit.context_is_link ()) {
                 string link = hit.get_link_uri ();
                 var tab_action = win.lookup_action ("open-link-tab");
@@ -926,7 +905,7 @@ namespace Singularity.Apps.Browser {
             string host = value.object_get_property ("host").to_string ();
             bool top = value.object_get_property ("top").to_boolean ();
             double zoom = view.zoom_level;
-            Gdk.Rectangle rect = { view.get_width () / 2, 0, 1, 1 };
+            Gdk.Rectangle rect = { frame.get_width () / 2, 0, 1, 1 };
             if (top) {
                 rect = {
                     (int) (value.object_get_property ("x").to_double () * zoom),
@@ -948,7 +927,7 @@ namespace Singularity.Apps.Browser {
                 else if (code.service != "") label = _("Use Code %s from %s").printf (code.code, code.service);
                 else label = _("Use Code %s").printf (code.code);
                 bool answered = false;
-                var menu = new Singularity.Widgets.ContextMenu (view);
+                var menu = new Singularity.Widgets.ContextMenu (frame);
                 menu.add_item (label, fits ? "dialog-password-symbolic" : "dialog-warning-symbolic", () => {
                     if (answered) return;
                     answered = true;
@@ -999,7 +978,7 @@ namespace Singularity.Apps.Browser {
                 int.max (1, (int) (value.object_get_property ("width").to_double () * zoom)),
                 int.max (1, (int) (value.object_get_property ("height").to_double () * zoom))
             };
-            var menu = new Singularity.Widgets.ContextMenu (view);
+            var menu = new Singularity.Widgets.ContextMenu (frame);
             uint revision = password_revision;
             foreach (var credential in password_choices) {
                 var chosen = credential;
@@ -1200,7 +1179,8 @@ namespace Singularity.Apps.Browser {
             var target = find_target ();
             if (target != null) {
                 target.get_find_controller ().search_finish ();
-                target.grab_focus ();
+                var focus = reader_active ? reader_frame : frame;
+                if (focus != null) focus.grab_focus ();
             }
             find_count.label = "";
         }
@@ -1310,10 +1290,10 @@ namespace Singularity.Apps.Browser {
                 }
                 Gdk.Texture snapshot;
                 try {
-                    snapshot = yield target.get_snapshot (WebKit.SnapshotRegion.FULL_DOCUMENT, WebKit.SnapshotOptions.NONE, null);
+                    snapshot = Sit.WebView.texture_from_image (yield target.get_snapshot (WebKit.SnapshotRegion.FULL_DOCUMENT, WebKit.SnapshotOptions.NONE, null));
                 } catch (Error e) {
                     warning ("Full page sketch: %s", e.message);
-                    snapshot = yield target.get_snapshot (WebKit.SnapshotRegion.VISIBLE, WebKit.SnapshotOptions.NONE, null);
+                    snapshot = Sit.WebView.texture_from_image (yield target.get_snapshot (WebKit.SnapshotRegion.VISIBLE, WebKit.SnapshotOptions.NONE, null));
                     offset = 0;
                 }
                 if (uri != captured_uri || loading) return;
@@ -1337,11 +1317,13 @@ namespace Singularity.Apps.Browser {
                     settings.enable_javascript = false;
                     settings.enable_developer_extras = profile.web_settings.enable_developer_extras;
                     reader_view = (WebKit.WebView) Object.new (typeof (WebKit.WebView),
+                        "display", Sit.WebView.get_display (),
                         "network-session", profile.session,
                         "web-context", profile.context,
                         "settings", settings);
-                    reader_view.hexpand = true;
-                    reader_view.vexpand = true;
+                    reader_frame = (Sit.WebView) new Sit.WebView.with_web_view (reader_view);
+                    reader_frame.hexpand = true;
+                    reader_frame.vexpand = true;
                     reader_view.decide_policy.connect ((decision, type) => {
                         if (type != WebKit.PolicyDecisionType.NAVIGATION_ACTION && type != WebKit.PolicyDecisionType.NEW_WINDOW_ACTION) return false;
                         var nav = ((WebKit.NavigationPolicyDecision) decision).get_navigation_action ();
@@ -1354,7 +1336,7 @@ namespace Singularity.Apps.Browser {
                         }
                         return false;
                     });
-                    stack.add_named (reader_view, "reader");
+                    stack.add_named (reader_frame, "reader");
                 }
                 reader_view.zoom_level = zoom;
                 reader_view.load_html (Reader.render (article, Services.accent_hex ()), view.get_uri ());
@@ -1373,110 +1355,18 @@ namespace Singularity.Apps.Browser {
             return reader_active ? reader_view : view;
         }
 
+        public Sit.WebView? printable_frame () {
+            if (native_page != null) return null;
+            return reader_active ? reader_frame : frame;
+        }
+
         public void show_inspector () {
-            var target = printable_view ();
-            if (target == null) return;
-            if (DevTools.available) {
-                open_devtools (false);
-                return;
-            }
-            profile.web_settings.enable_developer_extras = true;
-            if (reader_view != null) reader_view.get_settings ().enable_developer_extras = true;
-            target.get_inspector ().show ();
+            var target = printable_frame ();
+            if (target != null) target.show_devtools ();
         }
 
         public void inspect_element () {
-            if (DevTools.available) open_devtools (true);
-            else show_inspector ();
-        }
-
-        private void open_devtools (bool pick, double x = -1, double y = -1) {
-            var target = printable_view ();
-            if (target == null) return;
-            if (devtools == null) {
-                devtools = new DevToolsPanel ();
-                devtools.dock_requested.connect ((docked) => {
-                    if (docked) dock_devtools ();
-                    else detach_devtools ();
-                });
-                devtools.close_requested.connect (close_devtools);
-                devtools.open_uri.connect ((link) => open_requested (link, TabOpen.FOREGROUND));
-                devtools.page_bounds_changed.connect (place_page);
-                dock_devtools ();
-                devtools.attach.begin (target);
-            } else if (devtools_window != null) {
-                devtools_window.present ();
-            }
-            if (pick) devtools.inspect_at (x, y);
-        }
-
-        private void dock_devtools () {
-            if (devtools == null) return;
-            if (devtools_window != null) {
-                devtools_window.child = null;
-                var window = devtools_window;
-                devtools_window = null;
-                window.destroy ();
-            }
-            if (devtools_overlay == null) {
-                devtools_overlay = new Overlay ();
-                devtools_overlay.hexpand = true;
-                devtools_overlay.vexpand = true;
-                devtools_overlay.get_child_position.connect ((widget, out allocation) => {
-                    allocation = { 0, 0, devtools_overlay.get_width (), devtools_overlay.get_height () };
-                    if (widget != stack || page_bounds == null) return widget == stack;
-                    allocation = page_bounds;
-                    return true;
-                });
-                remove (stack);
-                devtools_overlay.add_overlay (stack);
-                insert_child_after (devtools_overlay, prompts);
-            }
-            devtools_overlay.child = devtools;
-            devtools.docked = true;
-        }
-
-        private void place_page (int x, int y, int width, int height) {
-            page_bounds = { x, y, int.max (width, 0), int.max (height, 0) };
-            if (devtools_overlay != null) devtools_overlay.queue_allocate ();
-        }
-
-        private void detach_devtools () {
-            if (devtools == null || devtools_window != null) return;
-            undock_devtools ();
-            var window = new Sit.Window ();
-            window.title = _("Developer Tools: %s").printf (title != "" ? title : uri);
-            window.set_default_size (1000, 720);
-            window.add_css_class ("singularity");
-            window.child = devtools;
-            devtools.docked = false;
-            window.close_request.connect (() => {
-                window.child = null;
-                devtools_window = null;
-                devtools = null;
-                return false;
-            });
-            devtools_window = window;
-            window.present ();
-        }
-
-        private void undock_devtools () {
-            if (devtools_overlay == null) return;
-            devtools_overlay.child = null;
-            devtools_overlay.remove_overlay (stack);
-            remove (devtools_overlay);
-            devtools_overlay = null;
-            page_bounds = null;
-            insert_child_after (stack, prompts);
-        }
-
-        private void close_devtools () {
-            if (devtools_window != null) {
-                devtools_window.close ();
-                return;
-            }
-            undock_devtools ();
-            devtools = null;
+            show_inspector ();
         }
 
         public string? session_uri () {

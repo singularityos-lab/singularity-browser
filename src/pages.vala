@@ -45,9 +45,9 @@ namespace Singularity.Apps.Browser {
             image.add_css_class ("browser-site-icon");
             var db = services.main_profile.favicons ();
             if (db != null) {
-                db.get_favicon.begin (url, null, (obj, res) => {
+                db.get_page_icons.begin (url, null, (obj, res) => {
                     try {
-                        var texture = db.get_favicon.end (res);
+                        var texture = Sit.WebView.texture_from_icons (db.get_page_icons.end (res));
                         if (texture != null) image.set_from_paintable (texture);
                     } catch (Error e) {
                     }

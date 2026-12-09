@@ -7,6 +7,7 @@ namespace Singularity.Apps.Browser {
         private Services services;
         private Stack stack;
         private WebKit.WebView? popup_view;
+        private Sit.WebView? popup_frame;
 
         public signal void open_url (string url);
 
@@ -125,7 +126,9 @@ namespace Singularity.Apps.Browser {
             box.append (back_button ());
             if (popup_view != null) popup_view.try_close ();
             popup_view = services.extensions.create_page_view (extension);
-            popup_view.set_size_request (380, 480);
+            popup_frame = (Sit.WebView) new Sit.WebView.with_web_view (popup_view);
+            popup_frame.set_size_request (380, 480);
+            var frame = popup_frame;
             popup_view.load_uri (services.extensions.page_url (extension, extension.popup));
             var view = popup_view;
             view.load_changed.connect ((event) => {
@@ -135,13 +138,13 @@ namespace Singularity.Apps.Browser {
                         var size = view.evaluate_javascript.end (res);
                         int width = size.object_get_property_at_index (0).to_int32 ();
                         int height = size.object_get_property_at_index (1).to_int32 ();
-                        view.set_size_request (width.clamp (200, 800), height.clamp (80, 600));
+                        frame.set_size_request (width.clamp (200, 800), height.clamp (80, 600));
                     } catch (Error e) {
                     }
                 });
             });
             view.close.connect (() => popdown ());
-            box.append (view);
+            box.append (frame);
             replace (box);
         }
 

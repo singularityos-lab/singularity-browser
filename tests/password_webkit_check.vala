@@ -107,11 +107,10 @@ int main (string[] args) {
     });
     manager.add_script (new WebKit.UserScript.for_world (Passwords.capture_script (), WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.END, Passwords.WORLD, null, null));
     var settings = new WebKit.Settings ();
-    settings.hardware_acceleration_policy = WebKit.HardwareAccelerationPolicy.NEVER;
-    view = (WebKit.WebView) Object.new (typeof (WebKit.WebView), "network-session", new WebKit.NetworkSession.ephemeral (), "user-content-manager", manager, "settings", settings);
+    view = (WebKit.WebView) Object.new (typeof (WebKit.WebView), "display", Sit.WebView.get_display (), "network-session", new WebKit.NetworkSession.ephemeral (), "user-content-manager", manager, "settings", settings);
     var window = new Sit.Window ();
     window.set_default_size (600, 500);
-    window.child = view;
+    window.child = new Sit.WebView.with_web_view (view);
     window.present ();
     loop = new MainLoop ();
     Timeout.add_seconds (60, () => { error ("Password checks timed out"); });

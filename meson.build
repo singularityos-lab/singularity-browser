@@ -14,7 +14,7 @@ json_dep    = dependency('json-glib-1.0')
 xml_dep     = dependency('libxml-2.0')
 sqlite_dep  = dependency('sqlite3')
 soup_dep    = dependency('libsoup-3.0')
-webkit_dep  = dependency('webkitgtk-6.0')
+webview_dep = dependency('sit-web-view')
 secret_dep  = dependency('libsecret-1')
 gnutls_dep  = dependency('gnutls')
 polkit_dep  = dependency('polkit-gobject-1')
@@ -91,8 +91,7 @@ executable('singularity-browser',
     'src/extension_ui.vala',
     'src/downloads.vala',
     'src/pages.vala',
-    'src/devtools.vala',
-    'src/one_time_code.vala',
+      'src/one_time_code.vala',
     'src/tab.vala',
     'src/together.vala',
     'src/collab_bus.vala',
@@ -107,7 +106,7 @@ executable('singularity-browser',
     'src/agent_intents.vala',
     'src/automation.vala',
   ) + resources,
-  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, soup_dep, webkit_dep,
+  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, soup_dep, webview_dep,
                  secret_dep, poppler_dep, math_dep, gio_unix_dep, libsingularity_dep, gnutls_dep, polkit_dep],
   link_with: fido_lib,
   include_directories: include_directories('src'),
@@ -127,7 +126,7 @@ endforeach
 
 filter_check = executable('filter-webkit-check',
   core + files('tests/filter_webkit_check.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, webkit_dep, math_dep],
+  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, webview_dep, math_dep],
 )
 test('filters-webkit', filter_check,
   env: ['TMPDIR=' + meson.current_build_dir(), 'BROWSER_FIXTURES=' + meson.current_source_dir() / 'tests' / 'fixtures'],
@@ -135,7 +134,7 @@ test('filters-webkit', filter_check,
 
 password_check = executable('password-webkit-check',
   core + files('src/keyring.vala', 'src/passwords.vala', 'tests/password_webkit_check.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, webkit_dep, soup_dep, secret_dep, math_dep],
+  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, webview_dep, soup_dep, secret_dep, math_dep],
 )
 
 secret_check = executable('password-secret-check',
@@ -198,25 +197,25 @@ vault_transport_check = executable('vault-transport-check',
 
 vault_keys_check = executable('vault-keys-check',
   core + files('src/profile.vala', 'src/vault_crypto.vapi', 'src/vault_crypto.c', 'src/vault_envelope.vala', 'src/vault_roster.vala', 'src/vault_ledger.vala', 'src/vault_transport.vala', 'src/keyring.vala', 'src/vault_keys.vala', 'tests/vault_keys_check.vala'),
-  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webkit_dep, xml_dep, math_dep],
+  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
   include_directories: include_directories('src'),
 )
 
 vault_sync_check = executable('vault-sync-check',
   core + files('src/profile.vala', 'src/vault_crypto.vapi', 'src/vault_crypto.c', 'src/vault_envelope.vala', 'src/vault_roster.vala', 'src/vault_ledger.vala', 'src/vault_dataset.vala', 'src/vault_transport.vala', 'src/keyring.vala', 'src/vault_keys.vala', 'src/vault_sync.vala', 'tests/vault_sync_check.vala'),
-  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webkit_dep, xml_dep, math_dep],
+  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
   include_directories: include_directories('src'),
 )
 
 vault_bridge_check = executable('vault-bridge-check',
   core + files('src/profile.vala', 'src/keyring.vala', 'src/passwords.vala', 'src/vault_crypto.vapi', 'src/vault_crypto.c', 'src/vault_envelope.vala', 'src/vault_roster.vala', 'src/vault_ledger.vala', 'src/vault_dataset.vala', 'src/vault_transport.vala', 'src/vault_keys.vala', 'src/vault_sync.vala', 'src/vault_bridge.vala', 'tests/vault_bridge_check.vala'),
-  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webkit_dep, xml_dep, math_dep],
+  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
   include_directories: include_directories('src'),
 )
 
 vault_enrollment_check = executable('vault-enrollment-check',
   core + files('src/profile.vala', 'src/keyring.vala', 'src/passwords.vala', 'src/vault_crypto.vapi', 'src/vault_crypto.c', 'src/vault_envelope.vala', 'src/vault_roster.vala', 'src/vault_ledger.vala', 'src/vault_dataset.vala', 'src/vault_transport.vala', 'src/vault_keys.vala', 'src/vault_sync.vala', 'src/vault_bridge.vala', 'src/vault_enrollment.vala', 'tests/vault_enrollment_check.vala'),
-  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webkit_dep, xml_dep, math_dep],
+  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
   include_directories: include_directories('src'),
 )
 
@@ -251,14 +250,6 @@ configure_file(
 install_data('data/dev.sinty.browser.passkey.policy',
   install_dir: get_option('datadir') / 'polkit-1' / 'actions'
 )
-
-devtools_frontend = get_option('devtools_frontend')
-if devtools_frontend != ''
-  install_subdir(devtools_frontend,
-    install_dir: get_option('datadir') / 'singularity-browser' / 'devtools',
-    strip_directory: true
-  )
-endif
 
 install_data('data/dev.sinty.browser.gschema.xml',
   install_dir: get_option('datadir') / 'glib-2.0' / 'schemas'

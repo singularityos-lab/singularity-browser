@@ -181,6 +181,7 @@ namespace Singularity.Apps.Browser {
             content.add_script (new WebKit.UserScript (ExtensionScript.source (extension, ExtensionContext.PAGE, messages_json (extension)),
                 WebKit.UserContentInjectedFrames.ALL_FRAMES, WebKit.UserScriptInjectionTime.START, own_pages, null));
             created = (WebKit.WebView) Object.new (typeof (WebKit.WebView),
+                "display", Sit.WebView.get_display (),
                 "network-session", profile.session,
                 "web-context", profile.context,
                 "user-content-manager", content,
@@ -250,6 +251,7 @@ namespace Singularity.Apps.Browser {
             content.add_script (new WebKit.UserScript (ExtensionScript.source (extension, ExtensionContext.BACKGROUND, messages_json (extension)),
                 WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START, own_pages, null));
             created = (WebKit.WebView) Object.new (typeof (WebKit.WebView),
+                "display", Sit.WebView.get_display (),
                 "network-session", profile.session,
                 "web-context", profile.context,
                 "user-content-manager", content,
@@ -520,7 +522,7 @@ namespace Singularity.Apps.Browser {
                     var shot_tab = active_tab;
                     if (shot_tab == null || shot_tab.view == null) throw new IOError.NOT_FOUND ("No tab to capture");
                     var texture = yield shot_tab.view.get_snapshot (WebKit.SnapshotRegion.VISIBLE, WebKit.SnapshotOptions.NONE, null);
-                    var png = texture.save_to_png_bytes ();
+                    var png = Sit.WebView.texture_from_image (texture).save_to_png_bytes ();
                     return Json.to_string (string_node ("data:image/png;base64," + Base64.encode (png.get_data ())), false);
                 case "dnr.enabled":
                     return Json.to_string (dnr_state (extension).get_member ("enabled"), false);
