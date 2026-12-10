@@ -36,7 +36,7 @@ namespace Singularity.Apps.Browser {
 
         public Store read_store () {
             if (readonly_store == null) {
-                string path = Path.build_filename (Environment.get_user_data_dir (), "singularity", "browser", "browser.db");
+                string path = GLib.Path.build_filename (Environment.get_user_data_dir (), "singularity", "browser", "browser.db");
                 readonly_store = new Store (FileUtils.test (path, FileTest.EXISTS) ? path : null, FileUtils.test (path, FileTest.EXISTS));
             }
             return readonly_store;
@@ -47,8 +47,8 @@ namespace Singularity.Apps.Browser {
             if (source == null || source.lookup (APP_ID, true) == null) {
                 try {
                     string exe = FileUtils.read_link ("/proc/self/exe");
-                    string dir = Path.build_filename (Path.get_dirname (exe), "data");
-                    if (FileUtils.test (Path.build_filename (dir, "gschemas.compiled"), FileTest.EXISTS)) {
+                    string dir = GLib.Path.build_filename (GLib.Path.get_dirname (exe), "data");
+                    if (FileUtils.test (GLib.Path.build_filename (dir, "gschemas.compiled"), FileTest.EXISTS)) {
                         var compiled = new SettingsSchemaSource.from_directory (dir, source, true);
                         var schema = compiled.lookup (APP_ID, true);
                         if (schema != null) return new GLib.Settings.full (schema, null, null);
@@ -66,8 +66,8 @@ namespace Singularity.Apps.Browser {
             settings = load_settings ();
             var provider = new CssProvider ();
             provider.load_from_resource ("/dev/sinty/browser/browser.css");
-            StyleContext.add_provider_for_display (Gdk.Display.get_default (), provider, STYLE_PROVIDER_PRIORITY_USER + 1);
-            IconTheme.get_for_display (Gdk.Display.get_default ()).add_resource_path ("/dev/sinty/browser/icons");
+            StyleContext.add_provider_for_display (Sit.Display.get_default (), provider, STYLE_PROVIDER_PRIORITY_USER + 1);
+            IconTheme.get_for_display (Sit.Display.get_default ()).add_resource_path ("/dev/sinty/browser/icons");
 
             services = new Services (settings, webapp != null ? "webapp-" + webapp.id.substring (WebApps.PREFIX.length) : "default", Automation.requested);
             if (Automation.requested) automation = new Automation (this, services.main_profile);
@@ -838,7 +838,7 @@ namespace Singularity.Apps.Browser {
         }
 
         private string session_path () {
-            return Path.build_filename (Environment.get_user_state_dir (), "singularity", "browser", "session.json");
+            return GLib.Path.build_filename (Environment.get_user_state_dir (), "singularity", "browser", "session.json");
         }
 
         private void queue_save () {
@@ -880,7 +880,7 @@ namespace Singularity.Apps.Browser {
             var generator = new Json.Generator ();
             generator.set_root (builder.get_root ());
             string path = session_path ();
-            DirUtils.create_with_parents (Path.get_dirname (path), 0700);
+            DirUtils.create_with_parents (GLib.Path.get_dirname (path), 0700);
             try {
                 FileUtils.set_contents_full (path, generator.to_data (null), -1,
                     FileSetContentsFlags.CONSISTENT | FileSetContentsFlags.ONLY_EXISTING, 0600);

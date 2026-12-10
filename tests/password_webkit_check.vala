@@ -74,7 +74,7 @@ async void run_checks () {
 
 int main (string[] args) {
     assert (Environment.get_variable ("DISPLAY") == null);
-    assert (Environment.get_variable ("GDK_BACKEND") == "wayland");
+    assert (Environment.get_variable ("SIT_BACKEND") == "wayland");
     assert (Environment.get_variable ("SINGULARITY_SYSTEM_BUS") == Environment.get_variable ("DBUS_SYSTEM_BUS_ADDRESS"));
     Sit.init ();
     assert (Passwords.eligible ("https://example.invalid"));

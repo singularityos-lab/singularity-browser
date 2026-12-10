@@ -47,8 +47,8 @@ namespace Singularity.Apps.Browser.Util {
         return GLib.format_size ((uint64) int64.max (0, bytes));
     }
 
-    public Gdk.RGBA rgba (string spec) {
-        var color = Gdk.RGBA ();
+    public Sit.RGBA rgba (string spec) {
+        var color = Sit.RGBA ();
         color.parse (spec);
         return color;
     }

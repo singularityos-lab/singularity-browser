@@ -129,7 +129,7 @@ async void run_checks () {
 
 int main (string[] args) {
     assert (Environment.get_variable ("DISPLAY") == null);
-    assert (Environment.get_variable ("GDK_BACKEND") == "wayland");
+    assert (Environment.get_variable ("SIT_BACKEND") == "wayland");
     assert (Environment.get_variable ("SINGULARITY_SYSTEM_BUS") == Environment.get_variable ("DBUS_SYSTEM_BUS_ADDRESS"));
     origin = args.length > 1 ? args[1] : "https://synthetic.example.invalid";
     verify_ui = args.length > 2 && args[2] == "verify-ui";

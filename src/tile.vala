@@ -74,8 +74,8 @@ namespace Singularity.Apps.Browser {
             grip.tooltip_text = _("Move Tile");
             grip.valign = Align.CENTER;
             var drag = new DragSource ();
-            drag.actions = Gdk.DragAction.MOVE;
-            drag.prepare.connect ((x, y) => new Gdk.ContentProvider.for_value (new TileDragPayload (tile_id)));
+            drag.actions = Sit.DragAction.MOVE;
+            drag.prepare.connect ((x, y) => new Sit.ContentProvider.for_value (new TileDragPayload (tile_id)));
             drag.drag_begin.connect ((d) => {
                 drag.set_icon (new WidgetPaintable (this), 24, 24);
                 add_css_class ("dragging");
@@ -132,7 +132,7 @@ namespace Singularity.Apps.Browser {
             header.append (strip_space);
 
             var strip_middle = new GestureClick ();
-            strip_middle.button = Gdk.BUTTON_MIDDLE;
+            strip_middle.button = Sit.BUTTON_MIDDLE;
             strip_middle.released.connect ((n, x, y) => {
                 var tab = tab_at (x, y);
                 if (tab != null) tab_close_requested (tab);
@@ -140,7 +140,7 @@ namespace Singularity.Apps.Browser {
             });
             header.add_controller (strip_middle);
             var strip_menu = new GestureClick ();
-            strip_menu.button = Gdk.BUTTON_SECONDARY;
+            strip_menu.button = Sit.BUTTON_SECONDARY;
             strip_menu.pressed.connect ((n, x, y) => {
                 if (tab_at (x, y) != null || over_control (x, y)) return;
                 strip_menu.set_state (EventSequenceState.CLAIMED);
@@ -227,7 +227,7 @@ namespace Singularity.Apps.Browser {
         }
 
         private void install_drop_targets (Widget widget, PropagationPhase phase, bool below_header) {
-            var tab_target = new DropTarget (typeof (Singularity.Widgets.ChipDragPayload), Gdk.DragAction.MOVE);
+            var tab_target = new DropTarget (typeof (Singularity.Widgets.ChipDragPayload), Sit.DragAction.MOVE);
             tab_target.propagation_phase = phase;
             tab_target.motion.connect ((x, y) => on_drag_motion (x, below_header ? y - header_offset () : y));
             tab_target.leave.connect (() => drop_overlay.visible = false);
@@ -241,7 +241,7 @@ namespace Singularity.Apps.Browser {
             });
             widget.add_controller (tab_target);
 
-            var tile_target = new DropTarget (typeof (TileDragPayload), Gdk.DragAction.MOVE);
+            var tile_target = new DropTarget (typeof (TileDragPayload), Sit.DragAction.MOVE);
             tile_target.propagation_phase = phase;
             tile_target.motion.connect ((x, y) => on_drag_motion (x, below_header ? y - header_offset () : y));
             tile_target.leave.connect (() => drop_overlay.visible = false);
@@ -259,11 +259,11 @@ namespace Singularity.Apps.Browser {
             return Singularity.TileZone.at (x, y, bin.get_width (), bin.get_height ());
         }
 
-        private Gdk.DragAction on_drag_motion (double x, double y) {
+        private Sit.DragAction on_drag_motion (double x, double y) {
             drop_zone = zone_at (x, y);
             drop_overlay.visible = true;
             drop_overlay.queue_draw ();
-            return Gdk.DragAction.MOVE;
+            return Sit.DragAction.MOVE;
         }
 
         private void draw_drop_zone (DrawingArea area, Cairo.Context cr, int width, int height) {

@@ -18,7 +18,7 @@ namespace Singularity.Apps.Browser {
         public bool automated { get; construct; }
         public string uri { get; private set; default = ""; }
         public string title { get; private set; default = ""; }
-        public Gdk.Texture? favicon { get; private set; default = null; }
+        public Sit.Texture? favicon { get; private set; default = null; }
         public bool loading { get; private set; default = false; }
         public bool auto_recover { get; set; default = false; }
         public double progress { get; private set; default = 0; }
@@ -549,7 +549,7 @@ namespace Singularity.Apps.Browser {
             string target = nav.get_request ().get_uri ();
             if (type == WebKit.PolicyDecisionType.NEW_WINDOW_ACTION) {
                 if (nav.is_user_gesture () || site_allows_popups ()) {
-                    bool background = (nav.get_modifiers () & Gdk.ModifierType.CONTROL_MASK) != 0 || nav.get_mouse_button () == 2;
+                    bool background = (nav.get_modifiers () & Sit.ModifierType.CONTROL_MASK) != 0 || nav.get_mouse_button () == 2;
                     open_requested (target, background ? TabOpen.BACKGROUND : TabOpen.FOREGROUND);
                 } else {
                     popup_blocked (target);
@@ -559,8 +559,8 @@ namespace Singularity.Apps.Browser {
             }
             if (nav.get_navigation_type () == WebKit.NavigationType.LINK_CLICKED) {
                 uint mods = nav.get_modifiers ();
-                if (nav.get_mouse_button () == 2 || (mods & Gdk.ModifierType.CONTROL_MASK) != 0) {
-                    open_requested (target, (mods & Gdk.ModifierType.SHIFT_MASK) != 0 ? TabOpen.FOREGROUND : TabOpen.BACKGROUND);
+                if (nav.get_mouse_button () == 2 || (mods & Sit.ModifierType.CONTROL_MASK) != 0) {
+                    open_requested (target, (mods & Sit.ModifierType.SHIFT_MASK) != 0 ? TabOpen.FOREGROUND : TabOpen.BACKGROUND);
                     decision.ignore ();
                     return true;
                 }
@@ -909,7 +909,7 @@ namespace Singularity.Apps.Browser {
             string host = value.object_get_property ("host").to_string ();
             bool top = value.object_get_property ("top").to_boolean ();
             double zoom = view.zoom_level;
-            Gdk.Rectangle rect = { frame.get_width () / 2, 0, 1, 1 };
+            Sit.Rectangle rect = { frame.get_width () / 2, 0, 1, 1 };
             if (top) {
                 rect = {
                     (int) (value.object_get_property ("x").to_double () * zoom),
@@ -976,7 +976,7 @@ namespace Singularity.Apps.Browser {
             if (password_choices.length < 2 || view == null) return;
             if (choice_menu != null || get_monotonic_time () - choice_closed_at < 1000000) return;
             double zoom = view.zoom_level;
-            Gdk.Rectangle rect = {
+            Sit.Rectangle rect = {
                 (int) (value.object_get_property ("x").to_double () * zoom),
                 (int) (value.object_get_property ("y").to_double () * zoom),
                 int.max (1, (int) (value.object_get_property ("width").to_double () * zoom)),
@@ -1126,11 +1126,11 @@ namespace Singularity.Apps.Browser {
             find_entry.entry.activate.connect (() => find_next ());
             var keys = new EventControllerKey ();
             keys.key_pressed.connect ((keyval, code, state) => {
-                if (keyval == Gdk.Key.Escape) {
+                if (keyval == Sit.Key.Escape) {
                     close_find ();
                     return true;
                 }
-                if (keyval == Gdk.Key.Return && (state & Gdk.ModifierType.SHIFT_MASK) != 0) {
+                if (keyval == Sit.Key.Return && (state & Sit.ModifierType.SHIFT_MASK) != 0) {
                     find_previous ();
                     return true;
                 }
@@ -1292,7 +1292,7 @@ namespace Singularity.Apps.Browser {
                     if (position.is_number ()) offset = position.to_double ();
                 } catch (Error e) {
                 }
-                Gdk.Texture snapshot;
+                Sit.Texture snapshot;
                 try {
                     snapshot = Sit.WebView.texture_from_image (yield target.get_snapshot (WebKit.SnapshotRegion.FULL_DOCUMENT, WebKit.SnapshotOptions.NONE, null));
                 } catch (Error e) {
