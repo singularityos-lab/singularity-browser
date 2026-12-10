@@ -6,7 +6,6 @@ namespace Singularity.Apps.Browser {
     public class ExtensionsPopover : Popover {
         private Services services;
         private Stack stack;
-        private WebKit.WebView? popup_view;
         private Sit.WebView? popup_frame;
 
         public signal void open_url (string url);
@@ -22,9 +21,9 @@ namespace Singularity.Apps.Browser {
             stack.hhomogeneous = false;
             child = stack;
             closed.connect (() => {
-                if (popup_view != null) {
-                    popup_view.try_close ();
-                    popup_view = null;
+                if (popup_frame != null) {
+                    popup_frame.get_web_view ().try_close ();
+                    popup_frame = null;
                 }
             });
         }
@@ -45,8 +44,7 @@ namespace Singularity.Apps.Browser {
                 }
                 row.activatable = true;
                 row.activated.connect (() => {
-                    if (extension.popup != null) show_popup (extension);
-                    else {
+                    if (!show_popup (extension)) {
                         services.extensions.action_clicked (extension);
                         popdown ();
                     }
@@ -86,14 +84,15 @@ namespace Singularity.Apps.Browser {
             foreach (var extension in services.extension_manager.extensions) {
                 var row = new ActionRow (extension.name, _("Version %s").printf (extension.version));
                 row.add_prefix (extension_icon (extension, 24));
-                if (extension.options_page != null) {
+                string? options_url = extension.options_page != null ? services.extensions.page_url (extension, extension.options_page) : null;
+                if (options_url != null) {
                     var options = new Button.from_icon_name ("emblem-system-symbolic");
                     options.tooltip_text = _("Options");
                     options.valign = Align.CENTER;
                     options.add_css_class ("flat");
                     options.clicked.connect (() => {
                         popdown ();
-                        open_url (services.extensions.page_url (extension, extension.options_page));
+                        open_url (options_url);
                     });
                     row.add_suffix (options);
                 }
@@ -121,16 +120,17 @@ namespace Singularity.Apps.Browser {
             replace (box);
         }
 
-        private void show_popup (Extension extension) {
+        public bool show_popup (Extension extension) {
+            string? url = services.extensions.popup_url (extension.id);
+            if (url == null) return false;
             var box = new Box (Orientation.VERTICAL, 0);
             box.append (back_button ());
-            if (popup_view != null) popup_view.try_close ();
-            popup_view = services.extensions.create_page_view (extension);
-            popup_frame = (Sit.WebView) new Sit.WebView.with_web_view (popup_view);
+            if (popup_frame != null) popup_frame.get_web_view ().try_close ();
+            popup_frame = services.extensions.create_page_view ();
             popup_frame.set_size_request (380, 480);
             var frame = popup_frame;
-            popup_view.load_uri (services.extensions.page_url (extension, extension.popup));
-            var view = popup_view;
+            unowned WebKit.WebView view = frame.get_web_view ();
+            view.load_uri (url);
             view.load_changed.connect ((event) => {
                 if (event != WebKit.LoadEvent.FINISHED) return;
                 view.evaluate_javascript.begin ("[document.documentElement.scrollWidth, document.documentElement.scrollHeight]", -1, null, null, null, (obj, res) => {
@@ -146,6 +146,7 @@ namespace Singularity.Apps.Browser {
             view.close.connect (() => popdown ());
             box.append (frame);
             replace (box);
+            return true;
         }
 
         private Widget back_button () {

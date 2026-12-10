@@ -5,7 +5,7 @@ namespace Singularity.Apps.Browser {
         private WebKit.UserContentFilterStore filter_store;
         private string lists_dir;
         private Gee.HashMap<string, WebKit.UserContentFilter> filters = new Gee.HashMap<string, WebKit.UserContentFilter> ();
-        private Gee.HashMap<string, WebKit.UserContentFilter> extension_filters = new Gee.HashMap<string, WebKit.UserContentFilter> ();
+        private Gee.HashSet<string> retired = new Gee.HashSet<string> ();
         private Soup.Session http;
         private bool refreshing = false;
 
@@ -35,31 +35,10 @@ namespace Singularity.Apps.Browser {
         }
 
         public void apply (WebKit.UserContentManager manager, bool allowed_on_site) {
-            manager.remove_all_filters ();
-            foreach (var filter in extension_filters.values) manager.add_filter (filter);
+            foreach (string id in retired) manager.remove_filter_by_id (id);
+            foreach (string id in filters.keys) manager.remove_filter_by_id (id);
             if (!enabled || allowed_on_site) return;
             foreach (var filter in filters.values) manager.add_filter (filter);
-        }
-
-        public async void set_extension_rules (string id, string? json) {
-            string key = "ext-" + id;
-            if (json == null) {
-                if (!extension_filters.has_key (id)) return;
-                extension_filters.unset (id);
-                try {
-                    yield filter_store.remove (key, null);
-                } catch (Error e) {
-                }
-                changed ();
-                return;
-            }
-            try {
-                extension_filters[id] = yield filter_store.save (key, new Bytes (json.data), null);
-            } catch (Error e) {
-                warning ("Rules of extension %s could not be compiled: %s", id, e.message);
-                return;
-            }
-            changed ();
         }
 
         public async void start () {
@@ -132,6 +111,7 @@ namespace Singularity.Apps.Browser {
             foreach (var id in filters.keys.to_array ()) {
                 if (!wanted.contains (id)) {
                     filters.unset (id);
+                    retired.add (id);
                     try {
                         yield filter_store.remove (id, null);
                     } catch (Error e) {

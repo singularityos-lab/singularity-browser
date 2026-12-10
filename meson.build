@@ -48,7 +48,6 @@ core = files(
   'src/store.vala',
   'src/bookmark_import.vala',
   'src/filter_compiler.vala',
-  'src/dnr.vala',
   'src/reader.vala',
 )
 
@@ -86,7 +85,6 @@ executable('singularity-browser',
     'src/zip_archive.vala',
     'src/extension.vala',
     'src/extension_manager.vala',
-    'src/extension_script.vala',
     'src/extension_host.vala',
     'src/extension_ui.vala',
     'src/downloads.vala',

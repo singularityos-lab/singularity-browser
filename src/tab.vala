@@ -67,12 +67,18 @@ namespace Singularity.Apps.Browser {
         public signal void open_requested (string uri, TabOpen mode);
         public signal WebKit.WebView? popup_requested (WebKit.WebView related_view);
         public signal void close_requested ();
+        public signal void activate_requested ();
         public signal void fullscreen_changed (bool fullscreen);
         public signal void import_requested (ImportSource source);
         public signal void focus_address ();
         public signal void state_changed ();
         public signal void download_only ();
         public signal void extension_install (string id);
+
+        public static BrowserTab? of_frame (Sit.WebView frame) {
+            void* tab = frame.get_data<void*> ("browser-tab");
+            return tab != null ? (BrowserTab) tab : null;
+        }
 
         public BrowserTab (Services services, Profile profile, string? uri = null, WebKit.WebView? related = null, bool automated = false, string? id = null) {
             Object (tab_id: id ?? Uuid.string_random (), services: services, profile: profile, automated: automated,
@@ -214,8 +220,9 @@ namespace Singularity.Apps.Browser {
             frame = (Sit.WebView) new Sit.WebView.with_web_view (view);
             frame.hexpand = true;
             frame.vexpand = true;
+            frame.set_data<void*> ("browser-tab", this);
             apply_blocker ();
-            if (!profile.ephemeral) services.extensions.attach (this, content_manager);
+            frame.set_tab (true);
 
             view.notify["uri"].connect (() => {
                 string? u = view.get_uri ();
@@ -478,10 +485,7 @@ namespace Singularity.Apps.Browser {
                 case WebKit.LoadEvent.FINISHED:
                     string? u = view.get_uri ();
                     if (u != null) profile.record_visit (u, view.get_title () ?? "");
-                    if (!profile.ephemeral) {
-                        services.extensions.tab_updated (this);
-                        offer_extension (u);
-                    }
+                    if (!profile.ephemeral) offer_extension (u);
                     schedule_reader_probe ();
                     auto_fill.begin (password_revision);
                     break;

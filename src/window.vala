@@ -94,6 +94,7 @@ namespace Singularity.Apps.Browser {
                 extensions_bubble = add_bubble_icon ("application-x-addon-symbolic", _("Extensions"), show_extensions_popover);
                 services.extension_manager.changed.connect (sync_extensions);
                 services.extensions.action_changed.connect (() => sync_extensions ());
+                services.extensions.popup_requested.connect (show_extension_popup);
                 sync_extensions ();
             }
 
@@ -252,6 +253,7 @@ namespace Singularity.Apps.Browser {
                 return popup.view;
             });
             tab.close_requested.connect (() => close_tab (tab));
+            tab.activate_requested.connect (() => focus_tab (tab));
             tab.download_only.connect (() => {
                 var tile = tile_of (tab);
                 if (tile != null && (tile.tabs.size > 1 || tiles.size > 1)) close_tab (tab);
@@ -667,7 +669,6 @@ namespace Singularity.Apps.Browser {
         private void on_current_changed () {
             var tab = current_tab ();
             if (tab == null) return;
-            if (!is_private) services.extensions.tab_activated (tab);
             url.show_tab (tab);
             sync_bubbles ();
             string window_title = webapp != null ? webapp.name : tab.display_title;
@@ -867,13 +868,27 @@ namespace Singularity.Apps.Browser {
             extensions_bubble.visible = !services.extension_manager.extensions.is_empty;
         }
 
-        private void show_extensions_popover () {
+        private ExtensionsPopover extensions_popover_for_bubble () {
             if (extensions_popover == null) {
                 extensions_popover = new ExtensionsPopover (services, extensions_bubble);
                 extensions_popover.open_url.connect ((url) => open (url, TabOpen.FOREGROUND));
             }
-            extensions_popover.show_list ();
-            extensions_popover.popup ();
+            return extensions_popover;
+        }
+
+        private void show_extensions_popover () {
+            var popover = extensions_popover_for_bubble ();
+            popover.show_list ();
+            popover.popup ();
+        }
+
+        private void show_extension_popup (string id) {
+            if (extensions_bubble == null || !is_active) return;
+            var extension = services.extension_manager.get_extension (id);
+            if (extension == null) return;
+            var popover = extensions_popover_for_bubble ();
+            if (!popover.show_popup (extension)) return;
+            popover.popup ();
         }
 
         public async void install_extension (string id) {

@@ -72,10 +72,13 @@ namespace Singularity.Apps.Browser {
             services = new Services (settings, webapp != null ? "webapp-" + webapp.id.substring (WebApps.PREFIX.length) : "default", Automation.requested);
             if (Automation.requested) automation = new Automation (this, services.main_profile);
             services.blocker.start.begin ();
-            services.extensions.open_url.connect ((url) => {
+            services.extensions.opener = (url, active) => {
                 var win = get_active_window () as BrowserWindow ?? main_window ();
-                if (win != null) win.open (url, TabOpen.FOREGROUND);
-            });
+                if (win == null) return null;
+                var tab = win.add_tab (url, null, -1, active);
+                if (!tab.materialized) tab.materialize ();
+                return tab;
+            };
             services.closed_changed.connect (queue_save);
             build_menu ();
             install_actions ();
