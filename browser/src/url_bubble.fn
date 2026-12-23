@@ -314,7 +314,6 @@ struct UrlBubble implements cells.Handle<UrlBubble> {
             self.Popover().Unparent()
             self.SetPopover(.None)
         }
-        unported("url_bubble:172", "call GLib.Object.dispose")
     }
 
     fn SmallButton(self, icon String, tooltip String) sit.Button {

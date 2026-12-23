@@ -5,74 +5,13 @@ import sinty.cells
 import sinty.i18n
 import sinty.jsondoc
 import sinty.platform
+import sinty.services
 import sinty.sqlite
 import sinty.streams
 import sinty.values
 import sit.gio
 import std.format
 import std.text as strings
-
-struct enrollmentSinkData {
-    data values.Octets
-}
-
-struct EnrollmentSink implements cells.Handle<EnrollmentSink> {
-    base streams.OutputStream
-    cell cells.Cell<enrollmentSinkData>
-
-    fn Clone(self) EnrollmentSink { EnrollmentSink { base = self.base cell = self.cell.Clone() } }
-
-    fn Same(self, other EnrollmentSink) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn Data(self) values.Octets { cells.Read(self.cell, fn(data enrollmentSinkData) values.Octets { data.data.Clone() }) }
-
-    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data enrollmentSinkData) void capture(value) { data.data = value.Clone() }) }
-
-    fn Write(self, buffer values.Octets, cancel streams.Cancellable) Result<i64, values.Fault> {
-        if !cancel.IsNull() {
-            const got = cancel.Check() else fault { return .Err(fault) }
-        }
-        if buffer.Size() > 262144 - self.Data().Size() {
-            return .Err(values.NewFault("GLib.IOError.NO_SPACE", i18n.Tr("The stored device code is too large")))
-        }
-        self.Data().AddAll(buffer)
-        return .Ok(i64.From(buffer.Size()))
-    }
-
-    fn Close(self, cancel streams.Cancellable) Result<bool, values.Fault> {
-        if !cancel.IsNull() {
-            const got = cancel.Check() else fault { return .Err(fault) }
-        }
-        return .Ok(true)
-    }
-
-    fn Bytes(self) values.Octets {
-        return self.Data()
-    }
-}
-
-fn NoEnrollmentSink() EnrollmentSink { EnrollmentSink { base = streams.NoOutputStream() cell = cells.NullCell<enrollmentSinkData>() } }
-
-fn enrollmentSinkFields() enrollmentSinkData {
-
-    enrollmentSinkData {
-        data = values.NewOctets(0)
-    }
-}
-
-fn freshEnrollmentSink() EnrollmentSink {
-    const base = unported("vault_enrollment:1", "base widget GLib.OutputStream")
-    EnrollmentSink { base = base cell = cells.NewCell(enrollmentSinkFields()) }
-}
-
-fn NewEnrollmentSink() EnrollmentSink {
-    const made = freshEnrollmentSink()
-    made
-}
 
 struct vaultEnrollmentData {
     account Option<sinty.Account>
@@ -522,167 +461,120 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         return .Ok(roster)
     }
 
-    fn Drive(self, cancel streams.Cancellable) Result<Unported_Singularity_Accounts_CloudDrive, values.Fault> {
-        const done = self.Check() else fault { return .Err(fault) }
-        discard done
-        const result = unported("vault_enrollment:297", "function Singularity.Accounts.CloudDrive.for_app_data")
-        const done2 = self.Check() else fault { return .Err(fault) }
-        discard done2
-        if result.IsNone() {
-            return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.Tr("This account has no Browser app-data storage")))
+    fn Drive(self, cancel streams.Cancellable) Result<SyncDrive, values.Fault> {
+        const before = self.Check() else fault { return .Err(fault) }
+        discard before
+        const result = OpenSyncDrive(self.Account(), cancel) else fault { return .Err(fault) }
+        const after = self.Check() else fault { return .Err(fault) }
+        discard after
+        if result.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", Tr("This account has no Browser app-data storage")))
         }
-        return .Ok(values.Must(result))
+        .Ok(result)
     }
 
-    fn Folder(self, drive Unported_Singularity_Accounts_CloudDrive, dataset String, create bool, cancel streams.Cancellable) Result<Unported_Singularity_Accounts_CloudEntry, values.Fault> {
-        var found Unported_Singularity_Accounts_CloudEntry_ = .None
-        for entry in unported("vault_enrollment:305", "call Singularity.Accounts.CloudDrive.list on Singularity.Accounts.CloudDrive").Items() {
-            if unported("vault_enrollment:306", "member Singularity.Accounts.CloudEntry.name of Singularity.Accounts.CloudEntry") != "browser-" + dataset continue
-            if !found.IsNone() || !unported("vault_enrollment:307", "member Singularity.Accounts.CloudEntry.is_folder of Singularity.Accounts.CloudEntry") {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The Browser dataset folder is ambiguous")))
+    fn Folder(self, drive SyncDrive, dataset String, create bool, cancel streams.Cancellable) Result<services.CloudEntry, values.Fault> {
+        const name = "browser-" + dataset
+        const entries = drive.List(drive.RootId(), cancel) else fault { return .Err(fault) }
+        var found Option<services.CloudEntry> = .None
+        for entry in entries.Items() {
+            if entry.Name != name continue
+            if found.IsSome() || !entry.IsFolder {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The Browser dataset folder is ambiguous")))
             }
-            found = .Some(entry)
+            found = .Some(entry.Clone())
         }
-        const done = self.Check() else fault { return .Err(fault) }
-        discard done
+        const before = self.Check() else fault { return .Err(fault) }
+        discard before
         if found.IsNone() {
             if !create {
-                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("The encrypted Browser dataset is missing from the account")))
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("The encrypted Browser dataset is missing from the account")))
             }
-            found = .Some(unported("vault_enrollment:313", "call Singularity.Accounts.CloudDrive.create_folder on Singularity.Accounts.CloudDrive"))
+            const made = drive.CreateFolder(drive.RootId(), name, cancel) else fault { return .Err(fault) }
+            found = .Some(made.Clone())
         }
-        const done2 = self.Check() else fault { return .Err(fault) }
-        discard done2
-        if !unported("vault_enrollment:316", "member Singularity.Accounts.CloudEntry.is_folder of Singularity.Accounts.CloudEntry?") || unported("vault_enrollment:316", "member Singularity.Accounts.CloudEntry.name of Singularity.Accounts.CloudEntry?") != "browser-" + dataset {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The account returned another dataset folder")))
+        const after = self.Check() else fault { return .Err(fault) }
+        discard after
+        const folder = values.Must(found)
+        if !folder.IsFolder || folder.Name != name {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The account returned another dataset folder")))
         }
-        return .Ok(values.Must(found))
+        .Ok(folder)
     }
 
-    fn Read(self, drive Unported_Singularity_Accounts_CloudDrive, entry Unported_Singularity_Accounts_CloudEntry, cancel streams.Cancellable) Result<values.Octets, values.Fault> {
-        if unported("vault_enrollment:321", "member Singularity.Accounts.CloudEntry.is_folder of Singularity.Accounts.CloudEntry") || unported("vault_enrollment:321", "member Singularity.Accounts.CloudEntry.size of Singularity.Accounts.CloudEntry") > 262144 {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The stored device code is invalid")))
+    fn Read(self, drive SyncDrive, entry services.CloudEntry, cancel streams.Cancellable) Result<values.Octets, values.Fault> {
+        if entry.IsFolder || entry.Size > 262144 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The stored device code is invalid")))
         }
-        const output = NewEnrollmentSink()
-        unported("vault_enrollment:323", "call Singularity.Accounts.CloudDrive.download_to on Singularity.Accounts.CloudDrive")
-        const got = output.base.Close(cancel) else fault { return .Err(fault) }
-        const done = self.Check() else fault { return .Err(fault) }
-        discard done
-        return .Ok(output.Bytes())
+        const got = drive.Download(entry, 262144, Tr("The stored device code is too large"), cancel) else fault { return .Err(fault) }
+        const checked = self.Check() else fault { return .Err(fault) }
+        discard checked
+        .Ok(got)
+    }
+
+    fn checkRetained(self, keys VaultKeys, wire values.Octets, wrapper jsondoc.Object) Result<bool, values.Fault> {
+        const parsed = VaultEnrollmentParse(wire) else fault { return .Err(fault) }
+        const savedDocument = VaultEnrollmentVerified(parsed, keys.Administrator()) else fault { return .Err(fault) }
+        const expectedDocument = VaultEnrollmentVerified(wrapper, keys.Administrator()) else fault { return .Err(fault) }
+        const savedInfo = enrollmentHeader(savedDocument) else fault { return .Err(fault) }
+        const expectedInfo = enrollmentHeader(expectedDocument) else fault { return .Err(fault) }
+        for field in cells.TextsOf(["kind", "dataset", "epoch", "scope", "profile", "roster-hash"]).Items() {
+            const same = enrollmentSameText(savedInfo, expectedInfo, field) else fault { return .Err(fault) }
+            if !same {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The retained device code belongs to another setup operation")))
+            }
+        }
+        const savedRevision = VaultEnrollmentNumber(savedInfo, "revision") else fault { return .Err(fault) }
+        const expectedRevision = VaultEnrollmentNumber(expectedInfo, "revision") else fault { return .Err(fault) }
+        if savedRevision != expectedRevision {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The retained device revision differs")))
+        }
+        if !savedInfo.HasMember("recipient") return .Ok(true)
+        const same = enrollmentSameText(savedInfo, expectedInfo, "recipient") else fault { return .Err(fault) }
+        if !same {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The retained device recipient differs")))
+        }
+        .Ok(true)
     }
 
     fn Publish(self, keys VaultKeys, name String, wrapper jsondoc.Object, cancel streams.Cancellable) Result<bool, values.Fault> {
-        const got = self.Drive(cancel) else fault { return .Err(fault) }
-        const drive = got
-        const got2 = self.Folder(drive, keys.Dataset(), true, cancel) else fault { return .Err(fault) }
-        const destination = got2
+        const drive = self.Drive(cancel) else fault { return .Err(fault) }
+        const destination = self.Folder(drive, keys.Dataset(), true, cancel) else fault { return .Err(fault) }
         const path = values.JoinPath([self.Directory(), strings.Copy(name)])
         var wire = VaultEnrollmentEncode(wrapper)
         if values.FileExists(path) {
-            var bytes = values.NoOctets()
-            const got3 = values.ReadFile(path) else fault { return .Err(fault) }
-            bytes = got3.Clone()
-            wire = bytes.Copy()
-            const got4 = VaultEnrollmentParse(wire) else fault { return .Err(fault) }
-            const got5 = VaultEnrollmentVerified(got4, keys.Administrator()) else fault { return .Err(fault) }
-            const savedDocument = got5.Clone()
-            const got6 = VaultEnrollmentVerified(wrapper, keys.Administrator()) else fault { return .Err(fault) }
-            const expectedDocument = got6.Clone()
-            var chosen jsondoc.Object = jsondoc.NoObject()
-            if savedDocument.HasMember("header") {
-                const got7 = VaultEnrollmentBinary(savedDocument, "header") else fault { return .Err(fault) }
-                const got8 = VaultEnrollmentParse(got7) else fault { return .Err(fault) }
-                chosen = got8.Clone()
-            } else {
-                chosen = savedDocument.Clone()
-            }
-            const savedInfo = chosen.Clone()
-            var chosen2 jsondoc.Object = jsondoc.NoObject()
-            if expectedDocument.HasMember("header") {
-                const got9 = VaultEnrollmentBinary(expectedDocument, "header") else fault { return .Err(fault) }
-                const got10 = VaultEnrollmentParse(got9) else fault { return .Err(fault) }
-                chosen2 = got10.Clone()
-            } else {
-                chosen2 = expectedDocument.Clone()
-            }
-            const expectedInfo = chosen2.Clone()
-            for field in cells.TextsOf(["kind", "dataset", "epoch", "scope", "profile", "roster-hash"]).Items() {
-                const got11 = VaultEnrollmentText(savedInfo, field) else fault { return .Err(fault) }
-                const got12 = VaultEnrollmentText(expectedInfo, field) else fault { return .Err(fault) }
-                if got11 != got12 {
-                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The retained device code belongs to another setup operation")))
-                }
-            }
-            const got11 = VaultEnrollmentNumber(savedInfo, "revision") else fault { return .Err(fault) }
-            const got12 = VaultEnrollmentNumber(expectedInfo, "revision") else fault { return .Err(fault) }
-            if got11 != got12 {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The retained device revision differs")))
-            }
-            var holds = savedInfo.HasMember("recipient")
-            if holds {
-                const got13 = VaultEnrollmentText(savedInfo, "recipient") else fault { return .Err(fault) }
-                const got14 = VaultEnrollmentText(expectedInfo, "recipient") else fault { return .Err(fault) }
-                holds = got13 != got14
-            }
-            if holds {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The retained device recipient differs")))
-            }
+            wire = values.ReadFile(path) else fault { return .Err(fault) }
+            const retained = self.checkRetained(keys, wire, wrapper) else fault { return .Err(fault) }
+            discard retained
         } else {
-            const got3 = streams.CreateFile(cells.OrEmpty(platform.FileForPath(path).GetPath())) else fault { return .Err(fault) }
-            const stream = got3.Clone()
-            var failure Option<values.Fault> = .None
-            while true {
-                var count i64 = 0
-                const got4 = stream.WriteAll(wire, &count, cancel) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const got5 = stream.Close(cancel) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                break
-            }
-            match failure {
-                Some(e): {
-                    var failure2 Option<values.Fault> = .None
-                    while true {
-                        const got4 = stream.Close(streams.NoCancellable()) else fault {
-                            failure2 = .Some(fault)
-                            break
-                        }
-                        break
-                    }
-                    return .Err(e.Clone())
-                }
-                None: {}
-            }
+            const written = WriteNewPrivateFile(path, wire, cancel) else fault { return .Err(fault) }
+            discard written
         }
-        var existing Unported_Singularity_Accounts_CloudEntry_ = .None
-        for entry in unported("vault_enrollment:354", "call Singularity.Accounts.CloudDrive.list on Singularity.Accounts.CloudDrive").Items() {
-            if unported("vault_enrollment:355", "member Singularity.Accounts.CloudEntry.name of Singularity.Accounts.CloudEntry") != name continue
-            if !existing.IsNone() {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The stored device code is repeated")))
+        const entries = drive.List(destination.Id, cancel) else fault { return .Err(fault) }
+        var existing Option<services.CloudEntry> = .None
+        for entry in entries.Items() {
+            if entry.Name != name continue
+            if existing.IsSome() {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The stored device code is repeated")))
             }
-            existing = .Some(entry)
+            existing = .Some(entry.Clone())
         }
         if existing.IsNone() {
-            existing = .Some(unported("vault_enrollment:359", "call Singularity.Accounts.CloudDrive.upload on Singularity.Accounts.CloudDrive"))
+            const sent = drive.Upload(destination.Id, name, path, cancel) else fault { return .Err(fault) }
+            existing = .Some(sent.Clone())
         }
-        const done = self.Check() else fault { return .Err(fault) }
-        discard done
-        var holds = unported("vault_enrollment:361", "member Singularity.Accounts.CloudEntry.name of Singularity.Accounts.CloudEntry?") != name
-        if !holds {
-            const got3 = self.Read(drive, values.Must(existing), cancel) else fault { return .Err(fault) }
-            holds = got3.Compare(wire) != 0
+        const checked = self.Check() else fault { return .Err(fault) }
+        discard checked
+        const stored = values.Must(existing)
+        var kept = stored.Name == name
+        if kept {
+            const got = self.Read(drive, stored, cancel) else fault { return .Err(fault) }
+            kept = got.Compare(wire) == 0
         }
-        if holds {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("The account did not retain the encrypted device code")))
+        if !kept {
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The account did not retain the encrypted device code")))
         }
-        if !cancel.IsNull() {
-            const got4 = cancel.Check() else fault { return .Err(fault) }
-        }
-        .Ok(true)
+        goingOn(cancel)
     }
 
     fn PeerPacket(self, keys VaultKeys, writer String, exchange values.Octets, request jsondoc.Object) Result<jsondoc.Object, values.Fault> {
@@ -967,11 +859,12 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         return .Ok(cells.OrEmpty(response))
     }
 
-    fn Latest(self, drive Unported_Singularity_Accounts_CloudDrive, directory Unported_Singularity_Accounts_CloudEntry, administrator values.Octets, dataset String, cancel streams.Cancellable) Result<jsondoc.Object, values.Fault> {
+    fn Latest(self, drive SyncDrive, directory services.CloudEntry, administrator values.Octets, dataset String, cancel streams.Cancellable) Result<jsondoc.Object, values.Fault> {
         var latest = jsondoc.NoObject()
         const revisions = cells.TextSet()
-        for entry in unported("vault_enrollment:514", "call Singularity.Accounts.CloudDrive.list on Singularity.Accounts.CloudDrive").Items() {
-            if !strings.StartsWith(unported("vault_enrollment:515", "member Singularity.Accounts.CloudEntry.name of Singularity.Accounts.CloudEntry"), "commit.") || !strings.EndsWith(unported("vault_enrollment:515", "member Singularity.Accounts.CloudEntry.name of Singularity.Accounts.CloudEntry"), ".sbc") continue
+        const entries = drive.List(directory.Id, cancel) else fault { return .Err(fault) }
+        for entry in entries.Items() {
+            if !strings.StartsWith(entry.Name, "commit.") || !strings.EndsWith(entry.Name, ".sbc") continue
             const got = self.Read(drive, entry, cancel) else fault { return .Err(fault) }
             const got2 = VaultEnrollmentParse(got) else fault { return .Err(fault) }
             const got3 = VaultEnrollmentVerified(got2, administrator) else fault { return .Err(fault) }
@@ -1005,7 +898,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             var holds6 = holds5
             if !holds6 {
                 const got10 = VaultEnrollmentNumber(info, "revision") else fault { return .Err(fault) }
-                holds6 = unported("vault_enrollment:519", "member Singularity.Accounts.CloudEntry.name of Singularity.Accounts.CloudEntry") != "commit." + format.I64(got10) + ".sbc"
+                holds6 = entry.Name != "commit." + format.I64(got10) + ".sbc"
             }
             if holds6 {
                 return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid committed device setup state")))
@@ -1192,21 +1085,21 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         return .Ok(cells.OrEmpty(response))
     }
 
-    fn Blob(self, drive Unported_Singularity_Accounts_CloudDrive, directory Unported_Singularity_Accounts_CloudEntry, name String, cancel streams.Cancellable) Result<jsondoc.Object, values.Fault> {
-        var found Unported_Singularity_Accounts_CloudEntry_ = .None
-        for entry in unported("vault_enrollment:576", "call Singularity.Accounts.CloudDrive.list on Singularity.Accounts.CloudDrive").Items() {
-            if unported("vault_enrollment:577", "member Singularity.Accounts.CloudEntry.name of Singularity.Accounts.CloudEntry") != name continue
-            if !found.IsNone() {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The encrypted device code is repeated")))
+    fn Blob(self, drive SyncDrive, directory services.CloudEntry, name String, cancel streams.Cancellable) Result<jsondoc.Object, values.Fault> {
+        const entries = drive.List(directory.Id, cancel) else fault { return .Err(fault) }
+        var found Option<services.CloudEntry> = .None
+        for entry in entries.Items() {
+            if entry.Name != name continue
+            if found.IsSome() {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The encrypted device code is repeated")))
             }
-            found = .Some(entry)
+            found = .Some(entry.Clone())
         }
         if found.IsNone() {
-            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("The committed device code is missing")))
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("The committed device code is missing")))
         }
         const got = self.Read(drive, values.Must(found), cancel) else fault { return .Err(fault) }
-        const got2 = VaultEnrollmentParse(got) else fault { return .Err(fault) }
-        return .Ok(got2.Clone())
+        VaultEnrollmentParse(got)
     }
 
     fn Peers(self, keys VaultKeys, plain jsondoc.Object, roster VaultRoster) Result<bool, values.Fault> {
@@ -1799,6 +1692,18 @@ fn NewVaultEnrollment(account sinty.Account, profile Profile) Result<VaultEnroll
     const done2 = made.Execute("CREATE TABLE IF NOT EXISTS invitations (nonce TEXT PRIMARY KEY, request TEXT NOT NULL, expires INTEGER NOT NULL, state INTEGER NOT NULL DEFAULT 0, response TEXT NOT NULL DEFAULT '', snapshot TEXT NOT NULL DEFAULT '')") else fault { return .Err(fault) }
     discard done2
     .Ok(made)
+}
+
+fn enrollmentHeader(document jsondoc.Object) Result<jsondoc.Object, values.Fault> {
+    if !document.HasMember("header") return .Ok(document.Clone())
+    const packed = VaultEnrollmentBinary(document, "header") else fault { return .Err(fault) }
+    VaultEnrollmentParse(packed)
+}
+
+fn enrollmentSameText(left jsondoc.Object, right jsondoc.Object, field String) Result<bool, values.Fault> {
+    const first = VaultEnrollmentText(left, field) else fault { return .Err(fault) }
+    const second = VaultEnrollmentText(right, field) else fault { return .Err(fault) }
+    .Ok(first == second)
 }
 
 fn VaultEnrollmentEncode(object jsondoc.Object) values.Octets {

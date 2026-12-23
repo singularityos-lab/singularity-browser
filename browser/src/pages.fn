@@ -8,6 +8,7 @@ import sinty.numeric
 import sinty.platform
 import sinty.values
 import sit
+import sit.gio
 import std.text as strings
 
 struct nativePageNavigate {
@@ -247,7 +248,6 @@ struct NativePage implements cells.Handle<NativePage> {
             discard sit.RemoveSource(self.RefreshSource())
             self.SetRefreshSource(0)
         }
-        unported("pages:38", "call GLib.Object.dispose")
     }
 
     fn Column(self, maximum i32) sit.Box {
@@ -260,7 +260,7 @@ struct NativePage implements cells.Handle<NativePage> {
         box.SetMarginBottom(36)
         box.SetMarginStart(24)
         box.SetMarginEnd(24)
-        scroll.SetChild(unported("pages:68", "widget from Singularity.Widgets.Clamp"))
+        scroll.SetChild(sinty.NewClamp(box, maximum))
         self.base().Append(scroll)
         return box
     }
@@ -399,7 +399,7 @@ struct NewTabPage implements cells.Handle<NewTabPage> {
     fn Refresh(self) void {
         NativePageClear(self.BannerSlot())
         if !self.IsPrivate() && !BrowserAppIsDefaultBrowser() && !self.base.Services().Settings().GetBoolean("default-browser-dismissed") {
-            const banner = unported("pages:182", "NewBanner wants title String, style BannerStyle")
+            const banner = sinty.NewBanner(i18n.Tr("Make Browser your default web browser to open links from other apps here."), .Info)
             banner.SetIconName("web-browser-symbolic")
             banner.SetButtonLabel(i18n.Tr("Set as Default"))
             banner.SetSecondaryLabel(i18n.Tr("Not Now"))
@@ -515,12 +515,10 @@ fn NewNewTabPage(servicesValue Services, isPrivate bool) NewTabPage {
     outer.SetMarginEnd(16)
     scroll.SetChild(outer)
     made.base.base().Append(scroll)
-    const body = sit.NewBox(sit.Orientation.Vertical, 26)
-    body.SetHalign(sit.Align.Fill)
-    body.SetHexpand(true)
-    const layout = NewNarrowColumnLayout(26)
-    body.SetLayoutManager(layout.Clone())
-    outer.Append(unported("pages:114", "widget from Singularity.Widgets.Clamp"))
+    const body = NewNarrowColumn(26)
+    body.AsWidget().SetHalign(sit.Align.Fill)
+    body.AsWidget().SetHexpand(true)
+    outer.Append(sinty.NewClamp(body.AsWidget(), 600))
     const header = sit.NewBox(sit.Orientation.Vertical, 8)
     header.SetHalign(sit.Align.Center)
     const icon = sit.NewImageFromIconName("dev.sinty.browser-private" if isPrivate else "dev.sinty.browser")
@@ -543,7 +541,7 @@ fn NewNewTabPage(servicesValue Services, isPrivate bool) NewTabPage {
     body.Append(header)
     made.SetSearch(sit.NewEntry())
     made.Search().SetPlaceholderText(i18n.Tr("Search or enter address"))
-    unported("pages:139", "assignment to Sit.Entry.primary_icon_name")
+    made.Search().SetIconFromIconName(.Primary, "system-search-symbolic")
     made.Search().AddCssClass("browser-start-search")
     made.Search().AddCssClass("pill")
     made.Search().SetHexpand(true)
@@ -574,157 +572,139 @@ fn NewNewTabPage(servicesValue Services, isPrivate bool) NewTabPage {
     made.Sites().SetRowSpacing(10)
     made.SitesGroup().Append(made.Sites())
     body.Append(made.SitesGroup())
-    layout.ApplySecondary(header.AsWidget(), 0)
-    layout.ApplySecondary(made.BannerSlot().AsWidget(), 0)
-    layout.ApplySecondary(made.SitesGroup().AsWidget(), 2 * NewTabPageTopSiteWidth() + 10)
+    body.SetSecondary(header.AsWidget(), 0)
+    body.SetSecondary(made.BannerSlot().AsWidget(), 0)
+    body.SetSecondary(made.SitesGroup().AsWidget(), 2 * NewTabPageTopSiteWidth() + 10)
     made.Refresh()
     made
 }
 
 fn NewTabPageTopSiteWidth() i32 { 112 }
 
-struct narrowColumnLayoutData {
+struct narrowColumnData {
     secondary cells.Map<sit.WidgetRef, i32>
     spacing i32
 }
 
-struct NarrowColumnLayout implements cells.Handle<NarrowColumnLayout> {
-    native Option<sit.LayoutManager>
-    cell cells.Cell<narrowColumnLayoutData>
+struct columnTotals {
+    natural i32
+    minimum i32
+    count i32
+}
 
-    fn Clone(self) NarrowColumnLayout { NarrowColumnLayout { native = self.native cell = self.cell.Clone() } }
+/// A column that drops its secondary children when it is narrower than they ask for.
+struct NarrowColumn implements cells.Handle<NarrowColumn> {
+    native Option<sit.CustomWidget>
+    cell cells.Cell<narrowColumnData>
 
-    fn Same(self, other NarrowColumnLayout) bool { self.cell.Same(other.cell) }
+    fn Clone(self) NarrowColumn { NarrowColumn { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other NarrowColumn) bool { self.cell.Same(other.cell) }
 
     fn IsNull(self) bool { self.cell.IsNull() }
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn base(self) sit.LayoutManager { values.Must(self.native) }
+    fn AsWidget(self) sit.WidgetRef { values.Must(self.native).AsWidget() }
 
-    fn Secondary(self) cells.Map<sit.WidgetRef, i32> { cells.Read(self.cell, fn(data narrowColumnLayoutData) cells.Map<sit.WidgetRef, i32> { data.secondary.Clone() }) }
+    fn Spacing(self) i32 { cells.Read(self.cell, fn(data narrowColumnData) i32 { data.spacing }) }
 
-    fn SetSecondary(self, value cells.Map<sit.WidgetRef, i32>) void { self.cell.Edit(fn(&data narrowColumnLayoutData) void capture(value) { data.secondary = value.Clone() }) }
+    fn secondary(self) cells.Map<sit.WidgetRef, i32> {
+        cells.Read(self.cell, fn(data narrowColumnData) cells.Map<sit.WidgetRef, i32> { data.secondary.Clone() })
+    }
 
-    fn Spacing(self) i32 { cells.Read(self.cell, fn(data narrowColumnLayoutData) i32 { data.spacing }) }
+    fn Append(self, child sit.Widget) void { child.SetParent(values.Must(self.native)) }
 
-    fn SetSpacing(self, value i32) void { self.cell.Edit(fn(&data narrowColumnLayoutData) void capture(value) { data.spacing = value }) }
-
-    fn ApplySecondary(self, child sit.WidgetRef, threshold i32) void {
-        self.Secondary().Set(child, threshold)
-        self.base().LayoutChanged()
+    /// Shows a child only while the column is at least this wide.
+    fn SetSecondary(self, child sit.WidgetRef, threshold i32) void {
+        self.secondary().Set(child, threshold)
+        self.AsWidget().QueueResize()
     }
 
     fn Fits(self, child sit.WidgetRef, width i32) bool {
-        if width < 0 || !self.Secondary().Has(child) return true
-        var min = 0
-        var nat = 0
-        unported("pages:253", "Measure takes only orientation Orientation, forSize i32")
-        return width >= numeric.MaxInt(min, values.ValueOr<i32>(self.Secondary().Get(child), 0))
+        if width < 0 || !self.secondary().Has(child) return true
+        const size = child.Measure(.Horizontal, -1)
+        width >= numeric.MaxInt(size.Minimum, values.ValueOr<i32>(self.secondary().Get(child), 0))
     }
 
-    fn GetRequestMode(self, widget sit.WidgetRef) sit.SizeRequestMode {
-        return sit.SizeRequestMode.HeightForWidth
+    fn children(self) cells.List<sit.WidgetRef> {
+        const found = cells.NewList<sit.WidgetRef>(fn(item sit.WidgetRef) sit.WidgetRef { item }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { left.Same(right) })
+        var next = self.AsWidget().GetFirstChild()
+        while true {
+            const child = next else { break }
+            if child.ShouldLayout() { found.Add(child) }
+            next = child.GetNextSibling()
+        }
+        found
     }
 
-    fn Measure(self, widget sit.WidgetRef, orientation sit.Orientation, forSize i32, &minimum i32, &natural i32, &minimumBaseline i32, &naturalBaseline i32) void {
-        natural = 0
-        minimum = (natural + 0)
-        naturalBaseline = -1
-        minimumBaseline = (naturalBaseline + 0)
-        var count = 0
-        var child = widget.GetFirstChild()
-        while !child.IsNone() {
-            if !values.Must(child).ShouldLayout() {
-                child = values.Must(child).GetNextSibling()
-                continue
-            }
-            var min = 0
-            var nat = 0
-            if orientation == sit.Orientation.Horizontal {
-                unported("pages:271", "Measure takes only orientation Orientation, forSize i32")
-                if !self.Secondary().Has(values.Must(child)) {
-                    minimum = numeric.MaxInt(minimum, min)
-                }
-                natural = numeric.MaxInt(natural, nat)
-                child = values.Must(child).GetNextSibling()
-                continue
-            }
-            if !self.Fits(values.Must(child), forSize) {
-                child = values.Must(child).GetNextSibling()
-                continue
-            }
-            unported("pages:277", "Measure takes only orientation Orientation, forSize i32")
-            minimum += min
-            natural += nat
-            count += 1
-            child = values.Must(child).GetNextSibling()
+    fn heights(self, width i32) columnTotals {
+        var totals = columnTotals { natural = 0 minimum = 0 count = 0 }
+        for child in self.children().Items() {
+            if !self.Fits(child, width) continue
+            const size = child.Measure(.Vertical, width)
+            totals.minimum += size.Minimum
+            totals.natural += size.Natural
+            totals.count += 1
         }
-        if orientation == sit.Orientation.Vertical && count > 1 {
-            minimum += self.Spacing() * (count - 1)
-            natural += self.Spacing() * (count - 1)
+        if totals.count > 1 {
+            totals.minimum += self.Spacing() * (totals.count - 1)
+            totals.natural += self.Spacing() * (totals.count - 1)
         }
+        totals
     }
 
-    fn Allocate(self, widget sit.WidgetRef, width i32, height i32, baseline i32) void {
-        var totalNatural = 0
-        var count = 0
-        var child = widget.GetFirstChild()
-        while !child.IsNone() {
-            if !values.Must(child).ShouldLayout() || !self.Fits(values.Must(child), width) {
-                child = values.Must(child).GetNextSibling()
-                continue
+    fn measure(self, orientation sit.Orientation, forSize i32) sit.CustomMeasure {
+        var minimum = 0
+        var natural = 0
+        if orientation == .Horizontal {
+            for child in self.children().Items() {
+                const size = child.Measure(.Horizontal, -1)
+                if !self.secondary().Has(child) { minimum = numeric.MaxInt(minimum, size.Minimum) }
+                natural = numeric.MaxInt(natural, size.Natural)
             }
-            var min = 0
-            var nat = 0
-            unported("pages:294", "Measure takes only orientation Orientation, forSize i32")
-            totalNatural += nat
-            count += 1
-            child = values.Must(child).GetNextSibling()
+        } else {
+            const totals = self.heights(forSize)
+            minimum = totals.minimum
+            natural = totals.natural
         }
-        const useNatural = totalNatural + self.Spacing() * numeric.MaxInt(0, count - 1) <= height
+        sit.CustomMeasure { Minimum = minimum Natural = natural MinimumBaseline = -1 NaturalBaseline = -1 }
+    }
+
+    fn allocate(self, width i32, height i32) void {
+        const roomy = self.heights(width).natural <= height
         var y = 0
-        var child2 = widget.GetFirstChild()
-        while !child2.IsNone() {
-            if !values.Must(child2).ShouldLayout() {
-                child2 = values.Must(child2).GetNextSibling()
-                continue
-            }
-            const shown = self.Fits(values.Must(child2), width)
-            values.Must(child2).SetChildVisible(shown)
-            if !shown {
-                child2 = values.Must(child2).GetNextSibling()
-                continue
-            }
-            var min = 0
-            var nat = 0
-            unported("pages:306", "Measure takes only orientation Orientation, forSize i32")
-            const h = nat if useNatural else min
-            unported("pages:308", "call Sit.Widget.allocate_size on Sit.Widget?")
+        for child in self.children().Items() {
+            const shown = self.Fits(child, width)
+            child.SetChildVisible(shown)
+            if !shown continue
+            const size = child.Measure(.Vertical, width)
+            const h = if roomy { size.Natural } else { size.Minimum }
+            child.SizeAllocate(0, y, width, h, -1)
             y += h + self.Spacing()
-            child2 = values.Must(child2).GetNextSibling()
         }
     }
 }
 
-fn NoNarrowColumnLayout() NarrowColumnLayout { NarrowColumnLayout { native = .None cell = cells.NullCell<narrowColumnLayoutData>() } }
+fn NoNarrowColumn() NarrowColumn { NarrowColumn { native = .None cell = cells.NullCell<narrowColumnData>() } }
 
-fn narrowColumnLayoutFields() narrowColumnLayoutData {
-
-    narrowColumnLayoutData {
-        secondary = cells.NewMap<sit.WidgetRef, i32>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { left.Same(right) }, fn(value sit.WidgetRef) u64 { value.Id() }, fn(value i32) i32 { value })
-        spacing = 0
+fn NewNarrowColumn(spacing i32) NarrowColumn {
+    const native = sit.NewCustomWidget("box")
+    const made = NarrowColumn {
+        native = .Some(native)
+        cell = cells.NewCell(narrowColumnData {
+            secondary = cells.NewMap<sit.WidgetRef, i32>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { left.Same(right) }, fn(value sit.WidgetRef) u64 { value.Id() }, fn(value i32) i32 { value })
+            spacing = spacing
+        })
     }
-}
-
-fn freshNarrowColumnLayout() NarrowColumnLayout {
-    const base = unported("pages:1", "base widget Sit.LayoutManager")
-    NarrowColumnLayout { native = .Some(base) cell = cells.NewCell(narrowColumnLayoutFields()) }
-}
-
-fn NewNarrowColumnLayout(spacing i32) NarrowColumnLayout {
-    const made = freshNarrowColumnLayout()
-    made.SetSpacing(spacing)
+    native.SetRequestMode(.HeightForWidth)
+    const measured = made.Clone()
+    native.OnMeasure(fn(orientation sit.Orientation, forSize i32) sit.CustomMeasure capture($measured) { measured.measure(orientation, forSize) })
+    const placed = made.Clone()
+    native.OnAllocate(fn(width i32, height i32, baseline i32) void capture($placed) {
+        discard baseline
+        placed.allocate(width, height)
+    })
     made
 }
 
@@ -794,7 +774,7 @@ struct HistoryPage implements cells.Handle<HistoryPage> {
             discard sit.RemoveSource(self.SearchSource())
             self.SetSearchSource(0)
         }
-        unported("pages:365", "call GLib.Object.dispose")
+        self.base.ownDispose()
     }
 
     fn FocusPrimary(self) void {
@@ -816,7 +796,7 @@ struct HistoryPage implements cells.Handle<HistoryPage> {
 
     fn Refresh(self) void {
         NativePageClear(self.List())
-        const q = cells.Strip(unported("pages:386", "member Singularity.Widgets.SearchEntry.text of Singularity.Widgets.SearchEntry"))
+        const q = cells.Strip(self.Search().Entry.GetText())
         const entries = self.base.Services().Store().RecentHistory(300, 0) if q == "" else self.base.Services().Store().SearchHistory(q, 300)
         if entries.Size() == 0 {
             const status = sinty.NewStatusPage("", "", "")
@@ -918,8 +898,17 @@ fn NewHistoryPage(servicesValue Services) HistoryPage {
     top.Append(clearBtn)
     box.Append(top)
     made.SetSearch(sinty.NewSearchEntry(""))
-    unported("pages:340", "assignment to Singularity.Widgets.SearchEntry.placeholder_text")
-    unported("pages:341", "signal Singularity.Widgets.SearchEntry.search_changed")
+    made.Search().Entry.SetPlaceholderText(i18n.Tr("Search History"))
+    const searching = made.Clone()
+    discard made.Search().Entry.OnSearchChanged(fn() void capture($searching) {
+        if searching.SearchSource() != 0 { discard sit.RemoveSource(searching.SearchSource()) }
+        const waiting = searching.Clone()
+        searching.SetSearchSource(sit.AddTimeout(0, 180, fn() bool capture($waiting) {
+            waiting.SetSearchSource(0)
+            waiting.Refresh()
+            false
+        }))
+    })
     box.Append(made.Search().AsWidget())
     made.SetList(sit.NewBox(sit.Orientation.Vertical, 6))
     box.Append(made.List())
@@ -999,7 +988,7 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
             self.base.Services().Store().DisconnectHandler(self.ChangedHandler())
             self.SetChangedHandler(0)
         }
-        unported("pages:476", "call GLib.Object.dispose")
+        self.base.ownDispose()
     }
 
     fn FocusPrimary(self) void {
@@ -1057,7 +1046,7 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
 
     fn Refresh(self) void {
         NativePageClear(self.List())
-        const q = cells.Strip(unported("pages:522", "member Singularity.Widgets.SearchEntry.text of Singularity.Widgets.SearchEntry"))
+        const q = cells.Strip(self.Search().Entry.GetText())
         if q != "" {
             const found = self.base.Services().Store().SearchBookmarks(q, 200)
             if found.Size() == 0 {
@@ -1208,8 +1197,9 @@ fn NewBookmarksPage(servicesValue Services) BookmarksPage {
     top.Append(folderBtn)
     box.Append(top)
     made.SetSearch(sinty.NewSearchEntry(""))
-    unported("pages:462", "assignment to Singularity.Widgets.SearchEntry.placeholder_text")
-    unported("pages:463", "signal Singularity.Widgets.SearchEntry.search_changed")
+    made.Search().Entry.SetPlaceholderText(i18n.Tr("Search Bookmarks"))
+    const searching = made.Clone()
+    discard made.Search().Entry.OnSearchChanged(fn() void capture($searching) { searching.Refresh() })
     box.Append(made.Search().AsWidget())
     made.SetList(sit.NewBox(sit.Orientation.Vertical, 6))
     box.Append(made.List())
@@ -1276,7 +1266,7 @@ struct DownloadsPage implements cells.Handle<DownloadsPage> {
             self.base.Services().Downloads().DisconnectHandler(self.ChangedHandler())
             self.SetChangedHandler(0)
         }
-        unported("pages:633", "call GLib.Object.dispose")
+        self.base.ownDispose()
     }
 
     fn Refresh(self) void {
@@ -1429,7 +1419,7 @@ fn DownloadRowBuild(item DownloadItem, downloads Downloads) sinty.ActionRow {
         }
     }
     const row = sinty.NewActionRow(item.Name() if item.Name() != "" else i18n.Tr("Preparing download"), cells.OrEmpty(subtitle))
-    const icon = sit.NewImageFromGicon(unported("pages:686", "function GLib.ContentType.get_icon"))
+    const icon = sit.NewImageFromGicon(gio.ContentTypeGetIcon(gio.ContentTypeGuess(.Some(item.Name()), .None, 0).Mime))
     icon.SetPixelSize(32)
     icon.SetMarginEnd(12)
     row.AddPrefix(icon)
