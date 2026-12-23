@@ -1847,7 +1847,7 @@ fn browserAppFields() browserAppData {
 }
 
 fn freshBrowserApp() BrowserApp {
-    const base = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane14_vala_browser-main_src_app.vala", "base widget Singularity.Application")
+    const base = unported("app:1", "base widget Singularity.Application")
     BrowserApp { native = .Some(base) cell = cells.NewCell(browserAppFields()) }
 }
 

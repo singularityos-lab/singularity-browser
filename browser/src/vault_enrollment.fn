@@ -65,7 +65,7 @@ fn enrollmentSinkFields() enrollmentSinkData {
 }
 
 fn freshEnrollmentSink() EnrollmentSink {
-    const base = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane14_vala_browser-main_src_vault_enrollment.vala", "base widget GLib.OutputStream")
+    const base = unported("vault_enrollment:1", "base widget GLib.OutputStream")
     EnrollmentSink { base = base cell = cells.NewCell(enrollmentSinkFields()) }
 }
 

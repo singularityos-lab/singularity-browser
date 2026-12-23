@@ -63,7 +63,7 @@ fn vaultSinkFields() vaultSinkData {
 }
 
 fn freshVaultSink() VaultSink {
-    const base = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane14_vala_browser-main_src_vault_transport.vala", "base widget GLib.OutputStream")
+    const base = unported("vault_transport:1", "base widget GLib.OutputStream")
     VaultSink { base = base cell = cells.NewCell(vaultSinkFields()) }
 }
 

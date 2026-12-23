@@ -718,7 +718,7 @@ fn narrowColumnLayoutFields() narrowColumnLayoutData {
 }
 
 fn freshNarrowColumnLayout() NarrowColumnLayout {
-    const base = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane14_vala_browser-main_src_pages.vala", "base widget Sit.LayoutManager")
+    const base = unported("pages:1", "base widget Sit.LayoutManager")
     NarrowColumnLayout { native = .Some(base) cell = cells.NewCell(narrowColumnLayoutFields()) }
 }
 

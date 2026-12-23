@@ -96,7 +96,7 @@ fn browserSearchProviderFields() browserSearchProviderData {
 }
 
 fn freshBrowserSearchProvider() BrowserSearchProvider {
-    const base = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane14_vala_browser-main_src_search_provider.vala", "base widget Singularity.SearchProviderService")
+    const base = unported("search_provider:1", "base widget Singularity.SearchProviderService")
     BrowserSearchProvider { native = .Some(base) cell = cells.NewCell(browserSearchProviderFields()) }
 }
 

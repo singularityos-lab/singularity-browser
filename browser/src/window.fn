@@ -2705,7 +2705,7 @@ fn browserWindowFields() browserWindowData {
 }
 
 fn freshBrowserWindow() BrowserWindow {
-    const base = unported("_home_mirko_artifacts_singularity-desktop-claude-main_port_lane14_vala_browser-main_src_window.vala", "base widget Singularity.Widgets.Window")
+    const base = unported("window:1", "base widget Singularity.Widgets.Window")
     BrowserWindow { native = .Some(base) cell = cells.NewCell(browserWindowFields()) }
 }
 
