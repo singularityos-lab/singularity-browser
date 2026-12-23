@@ -218,5 +218,5 @@ fn NewServices(settings appcore.Settings, profileId String, automation bool) Ser
 
 fn ServicesAccentHex() String {
     const hex = sinty.CurrentAccentHex()
-    return strings.Copy(hex) if !false && hex != "" else "#3584e4"
+    return strings.Copy(hex) if hex != "" else "#3584e4"
 }
