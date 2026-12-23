@@ -7,6 +7,7 @@ import sinty.values
 import sinty.webview
 import sit
 import std.text as strings
+import texts
 
 /// A value a page handed over, read from its JSON.
 struct PageValue {
@@ -177,3 +178,137 @@ fn InstallExtension(path String) Result<String, values.Fault> {
 
 /// Writes a text as JSON.
 fn quotedJson(value String) String { jsondoc.ToString(jsondoc.TextNode(value), false) }
+
+/// The place a script reported for an element, in the coordinates of the view.
+fn RectangleIn(place PageValue, zoom f64) sit.Rectangle {
+    sit.Rectangle {
+        X = values.IntOfF64(place.Member("x").Number() * zoom)
+        Y = values.IntOfF64(place.Member("y").Number() * zoom)
+        Width = numeric.MaxInt(1, values.IntOfF64(place.Member("width").Number() * zoom))
+        Height = numeric.MaxInt(1, values.IntOfF64(place.Member("height").Number() * zoom))
+    }
+}
+
+/// An action of the application a window belongs to.
+fn hostAction(host sit.ApplicationWindow, name String) Option<sit.SimpleAction> {
+    const native = host.GetApplication() else { return .None }
+    native.LookupAction(name)
+}
+
+/// The window of the toolkit a widget is in.
+fn AppWindowUnder(widget sit.IsWidget) Option<sinty.AppWindow> {
+    const root = widget.GetRoot() else { return .None }
+    const native = root.AsWindow() else { return .None }
+    sinty.AppWindowOf(native)
+}
+
+struct noteAnswer {
+    note Option<sinty.NoteRef>
+    problem String
+}
+
+/// Adds Markdown to a note, or to a new one when the identifier is empty, and pauses until it is there.
+fn addNote(noteId String, title String, markdown String) Result<sinty.NoteRef, values.Fault> {
+    const id = strings.Copy(noteId)
+    const heading = strings.Copy(title)
+    const body = strings.Copy(markdown)
+    const answer = fibers.Await<noteAnswer>(fn(answer fibers.Answer<noteAnswer>) void capture($id, $heading, $body) {
+        const given = answer.Clone()
+        sinty.AddToNote(id, heading, body, fn(note Option<sinty.NoteRef>, problem String) void capture($given) {
+            given.Give(noteAnswer { note = keptNote(note) problem = strings.Copy(problem) })
+        })
+    })
+    match answer.note {
+        Some(note): .Ok(copiedNote(note))
+        None: .Err(values.NewFault("GLib.IOError.FAILED", answer.problem))
+    }
+}
+
+fn copiedNote(note sinty.NoteRef) sinty.NoteRef {
+    sinty.NoteRef { Id = strings.Copy(note.Id) Title = strings.Copy(note.Title) Created = note.Created }
+}
+
+fn keptNote(note Option<sinty.NoteRef>) Option<sinty.NoteRef> {
+    match note {
+        Some(found): .Some(copiedNote(found))
+        None: .None
+    }
+}
+
+/// The document of a page as text.
+fn PageSource(view webview.WebView) Option<String> {
+    const answer = fibers.Await<Option<String>>(fn(answer fibers.Answer<Option<String>>) void capture(view) {
+        const given = answer.Clone()
+        view.Document(fn(document Option<webview.WebDocument>) void capture($given) {
+            match document {
+                Some(found): given.Give(.Some(values.ValidText(found.Data.ToText())))
+                None: given.Give(.None)
+            }
+        })
+    })
+    cells.CopyOption(answer)
+}
+
+fn sameWidget(left sit.Widget, right sit.Widget) bool {
+    const first = left.Id()
+    const second = right.Id()
+    first.Slot == second.Slot && first.Generation == second.Generation
+}
+
+fn isWithin(widget sit.WidgetRef, holder sit.Widget) bool {
+    sameWidget(widget, holder) || widget.IsAncestor(holder)
+}
+
+fn textsIn(list texts.List) cells.List<String> {
+    const found = cells.Texts()
+    var index = 0
+    while index < list.Len() {
+        found.Add(list.At(index))
+        index += 1
+    }
+    found
+}
+
+struct filterAnswer {
+    filter Option<webview.WebFilter>
+    problem String
+}
+
+fn answeredFilter(result Result<webview.WebFilter, String>) filterAnswer {
+    match result {
+        Ok(filter): filterAnswer { filter = .Some(filter) problem = "" }
+        Err(message): filterAnswer { filter = .None problem = strings.Copy(message) }
+    }
+}
+
+fn keptFilter(answer filterAnswer) Result<webview.WebFilter, values.Fault> {
+    const filter = answer.filter else { return .Err(values.NewFault("WebKit.UserContentFilterError", answer.problem)) }
+    .Ok(filter)
+}
+
+/// Reads a filter compiled before; the running work pauses until it is there.
+fn LoadFilter(store webview.WebFilterStore, id String) Result<webview.WebFilter, values.Fault> {
+    const name = strings.Copy(id)
+    keptFilter(fibers.Await<filterAnswer>(fn(answer fibers.Answer<filterAnswer>) void capture(store, $name) {
+        const given = answer.Clone()
+        store.Load(name, fn(result Result<webview.WebFilter, String>) void capture($given) { given.Give(answeredFilter(result)) })
+    }))
+}
+
+/// Compiles rules and keeps them; the running work pauses until they are ready.
+fn SaveFilter(store webview.WebFilterStore, id String, rules String) Result<webview.WebFilter, values.Fault> {
+    const name = strings.Copy(id)
+    const source = strings.Copy(rules)
+    keptFilter(fibers.Await<filterAnswer>(fn(answer fibers.Answer<filterAnswer>) void capture(store, $name, $source) {
+        const given = answer.Clone()
+        store.Save(name, source, fn(result Result<webview.WebFilter, String>) void capture($given) { given.Give(answeredFilter(result)) })
+    }))
+}
+
+fn RemoveFilter(store webview.WebFilterStore, id String) bool {
+    const name = strings.Copy(id)
+    fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(store, $name) {
+        const given = answer.Clone()
+        store.Remove(name, fn(problem Option<String>) void capture($given) { given.Give(problem.IsNone()) })
+    })
+}

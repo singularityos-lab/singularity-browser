@@ -1,0 +1,576 @@
+package browser
+
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.streams
+import sinty.values
+import sit
+import std.text as strings
+
+struct cableScannerData {
+    bus Unported_GLib_DBusConnection_
+    adapter String
+    addedId u32
+    changedId u32
+    eidKey values.Octets
+    done bool
+    foundEvent cells.Signal<values.Octets>
+}
+
+struct CableScanner implements cells.Handle<CableScanner> {
+    cell cells.Cell<cableScannerData>
+
+    fn Clone(self) CableScanner { CableScanner { cell = self.cell.Clone() } }
+
+    fn Same(self, other CableScanner) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Bus(self) Unported_GLib_DBusConnection_ { cells.Read(self.cell, fn(data cableScannerData) Unported_GLib_DBusConnection_ { data.bus }) }
+
+    fn SetBus(self, value Unported_GLib_DBusConnection_) void { self.cell.Edit(fn(&data cableScannerData) void capture(value) { data.bus = value }) }
+
+    fn Adapter(self) String { cells.Read(self.cell, fn(data cableScannerData) String { strings.Copy(data.adapter) }) }
+
+    fn SetAdapter(self, value String) void { self.cell.Edit(fn(&data cableScannerData) void capture(value) { data.adapter = strings.Copy(value) }) }
+
+    fn AddedId(self) u32 { cells.Read(self.cell, fn(data cableScannerData) u32 { data.addedId }) }
+
+    fn SetAddedId(self, value u32) void { self.cell.Edit(fn(&data cableScannerData) void capture(value) { data.addedId = value }) }
+
+    fn ChangedId(self) u32 { cells.Read(self.cell, fn(data cableScannerData) u32 { data.changedId }) }
+
+    fn SetChangedId(self, value u32) void { self.cell.Edit(fn(&data cableScannerData) void capture(value) { data.changedId = value }) }
+
+    fn EidKey(self) values.Octets { cells.Read(self.cell, fn(data cableScannerData) values.Octets { data.eidKey.Clone() }) }
+
+    fn SetEidKey(self, value values.Octets) void { self.cell.Edit(fn(&data cableScannerData) void capture(value) { data.eidKey = value.Clone() }) }
+
+    fn Done(self) bool { cells.Read(self.cell, fn(data cableScannerData) bool { data.done }) }
+
+    fn SetDone(self, value bool) void { self.cell.Edit(fn(&data cableScannerData) void capture(value) { data.done = value }) }
+
+    fn OnFound(self, $handler fn(values.Octets) void) u64 { cells.Read(self.cell, fn(data cableScannerData) cells.Signal<values.Octets> { data.foundEvent.Clone() }).Connect($handler) }
+
+    fn EmitFound(self, plain values.Octets) void { cells.Read(self.cell, fn(data cableScannerData) cells.Signal<values.Octets> { data.foundEvent.Clone() }).Emit(plain) }
+
+    fn ForgetFound(self, id u64) void { cells.Read(self.cell, fn(data cableScannerData) cells.Signal<values.Octets> { data.foundEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data cableScannerData) cells.Signal<values.Octets> { data.foundEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Start(self) Result<bool, values.Fault> {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.BeginScan() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Browser.CableError") {
+                    const e = raised.Clone()
+                    return .Err(e.Clone())
+                } else {
+                    const e = raised.Clone()
+                    values.Warn("Bluetooth scan: " + e.Message)
+                    return .Err(values.NewFault("Singularity.Apps.Browser.CableError.BLUETOOTH", i18n.Tr("Bluetooth is off. Turn it on to use a nearby phone.")))
+                }
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn BeginScan(self) Result<bool, values.Fault> {
+        self.SetBus(.Some(unported("cable_session:29", "function GLib.Bus.get")))
+        const objects = unported("cable_session:30", "call GLib.DBusConnection.call on GLib.DBusConnection?")
+        const iter = appcore.NewVariantIter(objects.GetChildValue(0))
+        var path Option<String> = .None
+        var ifaces = appcore.NoVariant()
+        while true {
+            const entry = iter.NextValue()
+            if !entry.IsNull() {
+                ifaces = entry.GetChildValue(1).Clone()
+            }
+            if !(!entry.IsNull()) break
+            const adapterProps = ifaces.LookupValue("org.bluez.Adapter1", "")
+            if !adapterProps.IsNull() && self.Adapter() == "" {
+                const powered = adapterProps.LookupValue("Powered", "b")
+                if !powered.IsNull() && powered.GetBoolean() {
+                    self.SetAdapter(cells.OrEmpty(path))
+                }
+            }
+        }
+        if self.Adapter() == "" {
+            return .Err(values.NewFault("Singularity.Apps.Browser.CableError.BLUETOOTH", i18n.Tr("Turn on Bluetooth to use a phone. Your phone needs to be near this computer.")))
+        }
+        self.SetAddedId(unported("cable_session:43", "call GLib.DBusConnection.signal_subscribe on GLib.DBusConnection?"))
+        self.SetChangedId(unported("cable_session:48", "call GLib.DBusConnection.signal_subscribe on GLib.DBusConnection?"))
+        const filter = appcore.NewVariantBuilder("a{sv}")
+        filter.AddEntry(appcore.VariantString("Transport"), appcore.VariantVariant(appcore.VariantString("le")))
+        filter.AddEntry(appcore.VariantString("DuplicateData"), appcore.VariantVariant(appcore.VariantBoolean(true)))
+        unported("cable_session:56", "call GLib.DBusConnection.call on GLib.DBusConnection?")
+        unported("cable_session:58", "call GLib.DBusConnection.call on GLib.DBusConnection?")
+        .Ok(true)
+    }
+
+    fn Inspect(self, props appcore.Variant) void {
+        if self.Done() return
+        const data = props.LookupValue("ServiceData", "a{sv}")
+        if data.IsNull() return
+        for uuid in cells.TextsOf([CableGoogleUuid(), CableFidoUuid()]).Items() {
+            var valueValue = data.LookupValue(uuid, "")
+            if valueValue.IsNull() continue
+            if valueValue.IsOfType("v") {
+                valueValue = valueValue.GetVariant()
+            }
+            if !valueValue.IsOfType("ay") continue
+            const advert = valueValue.GetDataAsBytes().Copy()
+            const plain = CableDecryptAdvert(advert, self.EidKey())
+            if !plain.IsNull() {
+                self.SetDone(true)
+                self.EmitFound(plain)
+                return
+            }
+        }
+    }
+
+    fn Stop(self) void {
+        self.SetDone(true)
+        if self.Bus().IsNone() return
+        if self.AddedId() != 0 {
+            unported("cable_session:83", "call GLib.DBusConnection.signal_unsubscribe on GLib.DBusConnection?")
+        }
+        if self.ChangedId() != 0 {
+            unported("cable_session:84", "call GLib.DBusConnection.signal_unsubscribe on GLib.DBusConnection?")
+        }
+        self.SetChangedId(0)
+        self.SetAddedId(self.ChangedId())
+        if self.Adapter() != "" {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                unported("cable_session:87", "call GLib.DBusConnection.call on GLib.DBusConnection?")
+                var failure Option<values.Fault> = .None
+                while true {
+                    break
+                }
+            })
+        }
+    }
+}
+
+fn NoCableScanner() CableScanner { CableScanner { cell = cells.NullCell<cableScannerData>() } }
+
+fn cableScannerFields() cableScannerData {
+
+    cableScannerData {
+        bus = .None
+        adapter = ""
+        addedId = 0
+        changedId = 0
+        eidKey = values.NoOctets()
+        done = false
+        foundEvent = cells.NewSignal<values.Octets>()
+    }
+}
+
+fn freshCableScanner() CableScanner {
+
+    CableScanner { cell = cells.NewCell(cableScannerFields()) }
+}
+
+fn NewCableScanner(eidKey values.Octets) CableScanner {
+    const made = freshCableScanner()
+    made.SetEidKey(eidKey.Copy())
+    made
+}
+
+struct cableTunnelData {
+    socket Unported_Soup_WebsocketConnection_
+    inbox Option<Unported_GLib_Queue_GLib_Bytes_>
+    waiting SourceFunc
+    closed bool
+}
+
+struct CableTunnel implements cells.Handle<CableTunnel> {
+    cell cells.Cell<cableTunnelData>
+
+    fn Clone(self) CableTunnel { CableTunnel { cell = self.cell.Clone() } }
+
+    fn Same(self, other CableTunnel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Socket(self) Unported_Soup_WebsocketConnection_ { cells.Read(self.cell, fn(data cableTunnelData) Unported_Soup_WebsocketConnection_ { data.socket }) }
+
+    fn SetSocket(self, value Unported_Soup_WebsocketConnection_) void { self.cell.Edit(fn(&data cableTunnelData) void capture(value) { data.socket = value }) }
+
+    fn Inbox(self) Unported_GLib_Queue_GLib_Bytes_ { cells.Read(self.cell, fn(data cableTunnelData) Unported_GLib_Queue_GLib_Bytes_ { values.Must(data.inbox) }) }
+
+    fn SetInbox(self, value Unported_GLib_Queue_GLib_Bytes_) void { self.cell.Edit(fn(&data cableTunnelData) void capture(value) { data.inbox = .Some(value) }) }
+
+    fn Waiting(self) SourceFunc { cells.Read(self.cell, fn(data cableTunnelData) SourceFunc { data.waiting.Clone() }) }
+
+    fn SetWaiting(self, value SourceFunc) void { self.cell.Edit(fn(&data cableTunnelData) void capture(value) { data.waiting = value.Clone() }) }
+
+    fn Closed(self) bool { cells.Read(self.cell, fn(data cableTunnelData) bool { data.closed }) }
+
+    fn SetClosed(self, value bool) void { self.cell.Edit(fn(&data cableTunnelData) void capture(value) { data.closed = value }) }
+
+    fn ConnectTo(self, url String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const session = appcore.NewHttpSession()
+        session.SetTimeout(30)
+        const message = appcore.NewHttpMessage("GET", url)
+        const host = message.GetUri().GetHost()
+        self.SetSocket(.Some(unported("cable_session:108", "call Soup.Session.websocket_connect_async on Soup.Session")))
+        unported("cable_session:109", "assignment to Soup.WebsocketConnection.max_incoming_payload_size")
+        unported("cable_session:110", "signal Soup.WebsocketConnection.message")
+        unported("cable_session:114", "signal Soup.WebsocketConnection.closed")
+        .Ok(true)
+    }
+
+    fn Wake(self) void {
+        if !self.Waiting().IsNull() {
+            const cb = self.Waiting()
+            self.SetWaiting(NoSourceFunc())
+            const hook = cb.Clone()
+            discard sit.AddIdle(200, fn() bool capture($hook) { hook.Call() })
+        }
+    }
+
+    fn Send(self, data values.Octets) void {
+        if !self.Socket().IsNone() && !self.Closed() {
+            unported("cable_session:129", "call Soup.WebsocketConnection.send_message on Soup.WebsocketConnection?")
+        }
+    }
+
+    fn Receive(self, cancellable streams.Cancellable) Result<values.Octets, values.Fault> {
+        while unported("cable_session:133", "call GLib.Queue.is_empty on GLib.Queue<GLib.Bytes>") {
+            if self.Closed() {
+                return .Err(values.NewFault("Singularity.Apps.Browser.CableError.TUNNEL", i18n.Tr("The phone disconnected")))
+            }
+            if !cancellable.IsNull() && cancellable.IsCancelled() {
+                return .Err(values.NewFault("Singularity.Apps.Browser.CableError.CANCELLED", i18n.Tr("Canceled")))
+            }
+            var handler u64 = 0
+            if !cancellable.IsNull() {
+                const owner = self.Clone()
+                handler = cancellable.OnCancelled(fn() void capture($owner) {
+                    owner.Wake()
+                })
+            }
+            const waiting = fibers.Current()
+            const resume = NewSourceFunc(fn() bool capture($waiting) {
+                waiting.Resume()
+                false
+            })
+            self.SetWaiting(resume.Clone())
+            fibers.Pause()
+            if !cancellable.IsNull() && handler != 0 {
+                cancellable.Disconnect(handler)
+            }
+        }
+        return .Ok(unported("cable_session:142", "call GLib.Queue.pop_head on GLib.Queue<GLib.Bytes>").Copy())
+    }
+
+    fn Close(self) void {
+        if !self.Socket().IsNone() && !self.Closed() && unported("cable_session:146", "member Soup.WebsocketConnection.state of Soup.WebsocketConnection?").Same(unported("cable_session:146", "enum value Soup.WebsocketState.OPEN")) {
+            unported("cable_session:146", "call Soup.WebsocketConnection.close on Soup.WebsocketConnection?")
+        }
+        self.SetClosed(true)
+    }
+}
+
+fn NoCableTunnel() CableTunnel { CableTunnel { cell = cells.NullCell<cableTunnelData>() } }
+
+fn cableTunnelFields() cableTunnelData {
+
+    cableTunnelData {
+        socket = .None
+        inbox = .Some(unported("cable_session:99", "new GLib.Queue<GLib.Bytes> (GLib.Queue)"))
+        waiting = NoSourceFunc()
+        closed = false
+    }
+}
+
+fn freshCableTunnel() CableTunnel {
+
+    CableTunnel { cell = cells.NewCell(cableTunnelFields()) }
+}
+
+fn NewCableTunnel() CableTunnel {
+    const made = freshCableTunnel()
+    made
+}
+
+struct cableSessionData {
+    identityKey values.Octets
+    secret values.Octets
+    qr String
+    statusEvent cells.Signal<String>
+}
+
+struct CableSession implements cells.Handle<CableSession> {
+    cell cells.Cell<cableSessionData>
+
+    fn Clone(self) CableSession { CableSession { cell = self.cell.Clone() } }
+
+    fn Same(self, other CableSession) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdentityKey(self) values.Octets { cells.Read(self.cell, fn(data cableSessionData) values.Octets { data.identityKey.Clone() }) }
+
+    fn SetIdentityKey(self, value values.Octets) void { self.cell.Edit(fn(&data cableSessionData) void capture(value) { data.identityKey = value.Clone() }) }
+
+    fn Secret(self) values.Octets { cells.Read(self.cell, fn(data cableSessionData) values.Octets { data.secret.Clone() }) }
+
+    fn SetSecret(self, value values.Octets) void { self.cell.Edit(fn(&data cableSessionData) void capture(value) { data.secret = value.Clone() }) }
+
+    fn Qr(self) String { cells.Read(self.cell, fn(data cableSessionData) String { strings.Copy(data.qr) }) }
+
+    fn SetQr(self, value String) void { self.cell.Edit(fn(&data cableSessionData) void capture(value) { data.qr = strings.Copy(value) }) }
+
+    fn OnStatus(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data cableSessionData) cells.Signal<String> { data.statusEvent.Clone() }).Connect($handler) }
+
+    fn EmitStatus(self, text String) void { cells.Read(self.cell, fn(data cableSessionData) cells.Signal<String> { data.statusEvent.Clone() }).Emit(text) }
+
+    fn ForgetStatus(self, id u64) void { cells.Read(self.cell, fn(data cableSessionData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data cableSessionData) cells.Signal<String> { data.statusEvent.Clone() }).Disconnect(id)
+    }
+
+    fn WaitForPhone(self, cancellable streams.Cancellable) Result<values.Octets, values.Fault> {
+        const got = CableDerive(self.Secret(), values.NewOctets(0), CableEidKey(), 64) else fault { return .Err(fault) }
+        const scanner = NewCableScanner(got)
+        const plain = values.NewVar<values.Octets>(values.NoOctets(), fn(value values.Octets) values.Octets { value.Clone() })
+        const waiting = fibers.Current()
+        const resume = NewSourceFunc(fn() bool capture($waiting) {
+            waiting.Resume()
+            false
+        })
+        const resume2 = resume.Clone()
+        const resumed = values.NewFlagVar(false)
+        const plain2 = plain.Clone()
+        const resumed2 = resumed.Clone()
+        const resume22 = resume2.Clone()
+        discard scanner.OnFound(fn(p values.Octets) void capture($plain2, $resumed2, $resume22) {
+            plain2.Set(p.Copy())
+            if !resumed2.Get() {
+                resumed2.Set(true)
+                const hook = resume22.Clone()
+                discard sit.AddIdle(200, fn() bool capture($hook) { hook.Call() })
+            }
+        })
+        const resumed4 = resumed.Clone()
+        const resume4 = resume.Clone()
+        const handler = cancellable.OnCancelled(fn() void capture($resumed4, $resume4) {
+            const resumed3 = resumed4.Clone()
+            const resume3 = resume4.Clone()
+            discard sit.AddIdle(200, fn() bool capture($resumed3, $resume3) {
+                if !resumed3.Get() {
+                    resumed3.Set(true)
+                    discard resume3.Call()
+                }
+                return false
+            })
+        })
+        const cancellable2 = cancellable.Clone()
+        const timeoutValue = sit.AddTimeoutSeconds(0, 180, fn() bool capture($cancellable2) {
+            cancellable2.Cancel()
+            return false
+        })
+        var left Option<values.Fault> = .None
+        while true {
+            const done = scanner.Start() else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            fibers.Pause()
+            break
+        }
+        scanner.Stop()
+        cancellable.Disconnect(handler)
+        if !cancellable.IsCancelled() {
+            discard sit.RemoveSource(timeoutValue)
+        }
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        if plain.Get().IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Browser.CableError.CANCELLED", i18n.Tr("No phone answered")))
+        }
+        return .Ok(plain.Get().Copy())
+    }
+
+    fn Transact(self, command values.Octets, cancellable streams.Cancellable) Result<values.Octets, values.Fault> {
+        self.EmitStatus(i18n.Tr("Scan the QR code with your phone's camera. Keep Bluetooth on and the phone near this computer."))
+        const got = self.WaitForPhone(cancellable) else fault { return .Err(fault) }
+        const plain = got.Clone()
+        self.EmitStatus(i18n.Tr("Connecting to your phone…"))
+        const tunnel = NewCableTunnel()
+        var left Option<values.Fault> = .None
+        while true {
+            const got2 = CableConnectUrl(plain, self.Secret()) else fault {
+                left = .Some(fault)
+                break
+            }
+            const done = tunnel.ConnectTo(got2, cancellable) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            const handshake = NewCableHandshake(self.IdentityKey())
+            const got3 = CableDerive(self.Secret(), plain, CablePsk(), 32) else fault {
+                left = .Some(fault)
+                break
+            }
+            const got4 = handshake.InitialMessage(got3) else fault {
+                left = .Some(fault)
+                break
+            }
+            tunnel.Send(got4)
+            const got5 = tunnel.Receive(cancellable) else fault {
+                left = .Some(fault)
+                break
+            }
+            const got6 = handshake.ProcessResponse(got5) else fault {
+                left = .Some(fault)
+                break
+            }
+            const crypter = got6.Clone()
+            const got7 = tunnel.Receive(cancellable) else fault {
+                left = .Some(fault)
+                break
+            }
+            const got8 = crypter.Decrypt(got7) else fault {
+                left = .Some(fault)
+                break
+            }
+            const post = got8.Clone()
+            var framed = true
+            var failure Option<values.Fault> = .None
+            while true {
+                const reader = NewCborReader(post)
+                const got9 = reader.Read(0) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const map = got9.Clone()
+                if map.Kind() != CborType.Map || reader.Offset() != post.Size() {
+                    framed = false
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Browser.WebAuthnError") {
+                        const e = raised.Clone()
+                        framed = false
+                    } else {
+                        left = .Some(raised.Clone())
+                        break
+                    }
+                }
+                None: {}
+            }
+            self.EmitStatus(i18n.Tr("Confirm on your phone…"))
+            const request = (command.Clone() if framed else command.Slice(1, command.Size())).Copy()
+            const got9 = crypter.Encrypt(request) else fault {
+                left = .Some(fault)
+                break
+            }
+            tunnel.Send(got9)
+            while true {
+                const got10 = tunnel.Receive(cancellable) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                const got11 = crypter.Decrypt(got10) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                var reply = got11.Clone()
+                if !framed {
+                    const buf = values.NewOctets(0)
+                    buf.AddAll(values.OctetsOfInts([i32.From(CableMsgCtap())]))
+                    buf.AddAll(reply)
+                    reply = buf.Copy()
+                }
+                if reply.Size() == 0 continue
+                if i32.From(reply.At(0)) == i32.From(CableMsgShutdown()) {
+                    left = .Some(values.NewFault("Singularity.Apps.Browser.CableError.TUNNEL", i18n.Tr("The phone ended the connection")))
+                    break
+                }
+                if i32.From(reply.At(0)) != i32.From(CableMsgCtap()) continue
+                if framed {
+                    const got12 = crypter.Encrypt(values.OctetsOfInts([i32.From(CableMsgShutdown())])) else fault {
+                        left = .Some(fault)
+                        break
+                    }
+                    tunnel.Send(got12)
+                }
+                const result = reply.Copy()
+                tunnel.Close()
+                return .Ok(result)
+            }
+            if !left.IsNone() break
+            break
+        }
+        tunnel.Close()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+}
+
+fn NoCableSession() CableSession { CableSession { cell = cells.NullCell<cableSessionData>() } }
+
+fn cableSessionFields() cableSessionData {
+
+    cableSessionData {
+        identityKey = values.NoOctets()
+        secret = values.NoOctets()
+        qr = ""
+        statusEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshCableSession() CableSession {
+
+    CableSession { cell = cells.NewCell(cableSessionFields()) }
+}
+
+fn NewCableSession(create bool) Result<CableSession, values.Fault> {
+    const made = freshCableSession()
+    const got = CableBytesOf(PasskeyGenerate()) else fault { return .Err(fault) }
+    made.SetIdentityKey(got.Clone())
+    const got2 = CableBytesOf(PasskeyRandom(16)) else fault { return .Err(fault) }
+    made.SetSecret(got2.Clone())
+    const got3 = CableBytesOf(PasskeyPublicPoint(made.IdentityKey())) else fault { return .Err(fault) }
+    const point = got3.Clone()
+    made.SetQr(CableQrUrl(point, made.Secret(), create, values.RealMicros() / 1000000))
+    .Ok(made)
+}

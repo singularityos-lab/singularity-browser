@@ -1,0 +1,2166 @@
+package browser
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.parental
+import sinty.values
+import sinty.webview
+import sit
+import std.format
+import std.text as strings
+
+struct browserTabOpenRequested {
+    uri String
+    mode TabOpen
+}
+
+struct browserTabPopupRequested {
+    answer cells.Cell<Option<webview.WebView>>
+    relatedView webview.WebView
+}
+
+enum SecurityLevel {
+    Internal
+    Secure
+    Insecure
+    Broken
+    Local
+}
+
+methods SecurityLevel {
+    fn Value(self) i32 {
+        match self {
+            Internal: 0
+            Secure: 1
+            Insecure: 2
+            Broken: 3
+            Local: 4
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SecurityLevelOf(value i32) SecurityLevel {
+    if value == 1 return SecurityLevel.Secure
+    if value == 2 return SecurityLevel.Insecure
+    if value == 3 return SecurityLevel.Broken
+    if value == 4 return SecurityLevel.Local
+    SecurityLevel.Internal
+}
+
+enum TabOpen {
+    Foreground
+    Background
+    Tile
+    Window
+}
+
+methods TabOpen {
+    fn Value(self) i32 {
+        match self {
+            Foreground: 0
+            Background: 1
+            Tile: 2
+            Window: 3
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn TabOpenOf(value i32) TabOpen {
+    if value == 1 return TabOpen.Background
+    if value == 2 return TabOpen.Tile
+    if value == 3 return TabOpen.Window
+    TabOpen.Foreground
+}
+
+struct weakBrowserTab {
+    native Option<sit.Box>
+    cell cells.Weak<browserTabData>
+
+    fn Clone(self) weakBrowserTab { weakBrowserTab { native = self.native cell = self.cell.Clone() } }
+
+    fn Get(self) BrowserTab { BrowserTab { native = self.native cell = self.cell.Get() } }
+}
+
+struct browserTabData {
+    readerFrame Option<webview.WebView>
+    related Option<webview.WebView>
+    contentManager Option<webview.WebContent>
+    readerView Option<webview.WebView>
+    nativePage NativePage
+    stack Option<sit.Stack>
+    prompts Option<sit.Box>
+    findRevealer Option<sit.Revealer>
+    findEntry Option<sinty.SearchEntry>
+    findCount Option<sit.Label>
+    pendingUri String
+    nativeBack String
+    committedAny bool
+    passwordSite String
+    passwordCaptureRevision u32
+    pendingTitle String
+    lastSite String
+    blockerOff bool
+    failedCertificate bool
+    failedHost String
+    activePrompts cells.Map<String, sinty.Banner>
+    article ReaderArticle
+    siteHandler u64
+    blockerHandler u64
+    readerProbe u32
+    sketch PageSketch
+    capturingSketch bool
+    quoteAction Option<sit.SimpleAction>
+    followAction Option<sit.SimpleAction>
+    unnoteAction Option<sit.SimpleAction>
+    codeMenu Option<sinty.ContextMenu>
+    passwordChoices cells.List<Credential>
+    choiceMenu Option<sinty.ContextMenu>
+    choiceClosedAt i64
+    findConnected bool
+    tabId String
+    services Services
+    profile Profile
+    automated bool
+    uri String
+    title String
+    favicon Option<sit.Texture>
+    loading bool
+    autoRecover bool
+    progress f64
+    canGoBack bool
+    canGoForward bool
+    pinned bool
+    groupId String
+    readerAvailable bool
+    readerActive bool
+    playingAudio bool
+    muted bool
+    zoom f64
+    security SecurityLevel
+    passwordRevision u32
+    viewValue Option<webview.WebView>
+    frame Option<webview.WebView>
+    together BrowseTogether
+    openRequestedEvent cells.Signal<browserTabOpenRequested>
+    popupRequestedEvent cells.Signal<browserTabPopupRequested>
+    closeRequestedEvent cells.Signal<bool>
+    activateRequestedEvent cells.Signal<bool>
+    fullscreenChangedEvent cells.Signal<bool>
+    importRequestedEvent cells.Signal<ImportSource>
+    focusAddressEvent cells.Signal<bool>
+    stateChangedEvent cells.Signal<bool>
+    downloadOnlyEvent cells.Signal<bool>
+    extensionInstallEvent cells.Signal<String>
+    noticeEvent cells.Signal<String>
+}
+
+struct BrowserTab implements cells.Handle<BrowserTab> {
+    native Option<sit.Box>
+    cell cells.Cell<browserTabData>
+
+    fn Clone(self) BrowserTab { BrowserTab { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other BrowserTab) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Weak(self) weakBrowserTab { weakBrowserTab { native = self.native cell = self.cell.Weak() } }
+
+    fn ReaderFrame(self) Option<webview.WebView> { cells.Read(self.cell, fn(data browserTabData) Option<webview.WebView> { data.readerFrame }) }
+
+    fn SetReaderFrame(self, value Option<webview.WebView>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.readerFrame = value }) }
+
+    fn Related(self) Option<webview.WebView> { cells.Read(self.cell, fn(data browserTabData) Option<webview.WebView> { data.related }) }
+
+    fn SetRelated(self, value Option<webview.WebView>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.related = value }) }
+
+    fn ContentManager(self) Option<webview.WebContent> { cells.Read(self.cell, fn(data browserTabData) Option<webview.WebContent> { data.contentManager }) }
+
+    fn SetContentManager(self, value Option<webview.WebContent>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.contentManager = value }) }
+
+    fn ReaderView(self) Option<webview.WebView> { cells.Read(self.cell, fn(data browserTabData) Option<webview.WebView> { data.readerView }) }
+
+    fn SetReaderView(self, value Option<webview.WebView>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.readerView = value }) }
+
+    fn NativePage(self) NativePage { cells.Read(self.cell, fn(data browserTabData) NativePage { data.nativePage.Clone() }) }
+
+    fn SetNativePage(self, value NativePage) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.nativePage = value.Clone() }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data browserTabData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn Prompts(self) sit.Box { cells.Read(self.cell, fn(data browserTabData) sit.Box { values.Must(data.prompts) }) }
+
+    fn SetPrompts(self, value sit.Box) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.prompts = .Some(value) }) }
+
+    fn FindRevealer(self) sit.Revealer { cells.Read(self.cell, fn(data browserTabData) sit.Revealer { values.Must(data.findRevealer) }) }
+
+    fn SetFindRevealer(self, value sit.Revealer) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.findRevealer = .Some(value) }) }
+
+    fn FindEntry(self) sinty.SearchEntry { cells.Read(self.cell, fn(data browserTabData) sinty.SearchEntry { values.Must(data.findEntry) }) }
+
+    fn SetFindEntry(self, value sinty.SearchEntry) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.findEntry = .Some(value) }) }
+
+    fn FindCount(self) sit.Label { cells.Read(self.cell, fn(data browserTabData) sit.Label { values.Must(data.findCount) }) }
+
+    fn SetFindCount(self, value sit.Label) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.findCount = .Some(value) }) }
+
+    fn PendingUri(self) String { cells.Read(self.cell, fn(data browserTabData) String { strings.Copy(data.pendingUri) }) }
+
+    fn SetPendingUri(self, value String) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.pendingUri = strings.Copy(value) }) }
+
+    fn NativeBack(self) String { cells.Read(self.cell, fn(data browserTabData) String { strings.Copy(data.nativeBack) }) }
+
+    fn SetNativeBack(self, value String) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.nativeBack = strings.Copy(value) }) }
+
+    fn CommittedAny(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.committedAny }) }
+
+    fn SetCommittedAny(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.committedAny = value }) }
+
+    fn PasswordSite(self) String { cells.Read(self.cell, fn(data browserTabData) String { strings.Copy(data.passwordSite) }) }
+
+    fn SetPasswordSite(self, value String) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.passwordSite = strings.Copy(value) }) }
+
+    fn PasswordCaptureRevision(self) u32 { cells.Read(self.cell, fn(data browserTabData) u32 { data.passwordCaptureRevision }) }
+
+    fn SetPasswordCaptureRevision(self, value u32) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.passwordCaptureRevision = value }) }
+
+    fn PendingTitle(self) String { cells.Read(self.cell, fn(data browserTabData) String { strings.Copy(data.pendingTitle) }) }
+
+    fn SetPendingTitle(self, value String) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.pendingTitle = strings.Copy(value) }) }
+
+    fn LastSite(self) String { cells.Read(self.cell, fn(data browserTabData) String { strings.Copy(data.lastSite) }) }
+
+    fn SetLastSite(self, value String) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.lastSite = strings.Copy(value) }) }
+
+    fn BlockerOff(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.blockerOff }) }
+
+    fn SetBlockerOff(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.blockerOff = value }) }
+
+    fn FailedCertificate(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.failedCertificate }) }
+
+    fn SetFailedCertificate(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.failedCertificate = value }) }
+
+    fn FailedHost(self) String { cells.Read(self.cell, fn(data browserTabData) String { strings.Copy(data.failedHost) }) }
+
+    fn SetFailedHost(self, value String) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.failedHost = strings.Copy(value) }) }
+
+    fn ActivePrompts(self) cells.Map<String, sinty.Banner> { cells.Read(self.cell, fn(data browserTabData) cells.Map<String, sinty.Banner> { data.activePrompts.Clone() }) }
+
+    fn SetActivePrompts(self, value cells.Map<String, sinty.Banner>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.activePrompts = value.Clone() }) }
+
+    fn Article(self) ReaderArticle { cells.Read(self.cell, fn(data browserTabData) ReaderArticle { data.article.Clone() }) }
+
+    fn SetArticle(self, value ReaderArticle) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.article = value.Clone() }) }
+
+    fn SiteHandler(self) u64 { cells.Read(self.cell, fn(data browserTabData) u64 { data.siteHandler }) }
+
+    fn SetSiteHandler(self, value u64) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.siteHandler = value }) }
+
+    fn BlockerHandler(self) u64 { cells.Read(self.cell, fn(data browserTabData) u64 { data.blockerHandler }) }
+
+    fn SetBlockerHandler(self, value u64) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.blockerHandler = value }) }
+
+    fn ReaderProbe(self) u32 { cells.Read(self.cell, fn(data browserTabData) u32 { data.readerProbe }) }
+
+    fn SetReaderProbe(self, value u32) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.readerProbe = value }) }
+
+    fn Sketch(self) PageSketch { cells.Read(self.cell, fn(data browserTabData) PageSketch { data.sketch.Clone() }) }
+
+    fn SetSketch(self, value PageSketch) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.sketch = value.Clone() }) }
+
+    fn CapturingSketch(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.capturingSketch }) }
+
+    fn SetCapturingSketch(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.capturingSketch = value }) }
+
+    fn QuoteAction(self) Option<sit.SimpleAction> { cells.Read(self.cell, fn(data browserTabData) Option<sit.SimpleAction> { data.quoteAction }) }
+
+    fn SetQuoteAction(self, value Option<sit.SimpleAction>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.quoteAction = value }) }
+
+    fn FollowAction(self) Option<sit.SimpleAction> { cells.Read(self.cell, fn(data browserTabData) Option<sit.SimpleAction> { data.followAction }) }
+
+    fn SetFollowAction(self, value Option<sit.SimpleAction>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.followAction = value }) }
+
+    fn UnnoteAction(self) Option<sit.SimpleAction> { cells.Read(self.cell, fn(data browserTabData) Option<sit.SimpleAction> { data.unnoteAction }) }
+
+    fn SetUnnoteAction(self, value Option<sit.SimpleAction>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.unnoteAction = value }) }
+
+    fn CodeMenu(self) Option<sinty.ContextMenu> { cells.Read(self.cell, fn(data browserTabData) Option<sinty.ContextMenu> { data.codeMenu }) }
+
+    fn SetCodeMenu(self, value Option<sinty.ContextMenu>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.codeMenu = value }) }
+
+    fn PasswordChoices(self) cells.List<Credential> { cells.Read(self.cell, fn(data browserTabData) cells.List<Credential> { data.passwordChoices.Clone() }) }
+
+    fn SetPasswordChoices(self, value cells.List<Credential>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.passwordChoices = value.Clone() }) }
+
+    fn ChoiceMenu(self) Option<sinty.ContextMenu> { cells.Read(self.cell, fn(data browserTabData) Option<sinty.ContextMenu> { data.choiceMenu }) }
+
+    fn SetChoiceMenu(self, value Option<sinty.ContextMenu>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.choiceMenu = value }) }
+
+    fn ChoiceClosedAt(self) i64 { cells.Read(self.cell, fn(data browserTabData) i64 { data.choiceClosedAt }) }
+
+    fn SetChoiceClosedAt(self, value i64) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.choiceClosedAt = value }) }
+
+    fn FindConnected(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.findConnected }) }
+
+    fn SetFindConnected(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.findConnected = value }) }
+
+    fn TabId(self) String { cells.Read(self.cell, fn(data browserTabData) String { strings.Copy(data.tabId) }) }
+
+    fn SetTabId(self, value String) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.tabId = strings.Copy(value) }) }
+
+    fn Services(self) Services { cells.Read(self.cell, fn(data browserTabData) Services { data.services.Clone() }) }
+
+    fn SetServices(self, value Services) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.services = value.Clone() }) }
+
+    fn Profile(self) Profile { cells.Read(self.cell, fn(data browserTabData) Profile { data.profile.Clone() }) }
+
+    fn SetProfile(self, value Profile) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.profile = value.Clone() }) }
+
+    fn Automated(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.automated }) }
+
+    fn SetAutomated(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.automated = value }) }
+
+    fn Uri(self) String { cells.Read(self.cell, fn(data browserTabData) String { strings.Copy(data.uri) }) }
+
+    fn SetUri(self, value String) void {
+        if self.Uri() == value return
+        self.cell.Edit(fn(&data browserTabData) void capture(value) { data.uri = strings.Copy(value) })
+        self.EmitNotice("uri")
+    }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data browserTabData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void {
+        if self.Title() == value return
+        self.cell.Edit(fn(&data browserTabData) void capture(value) { data.title = strings.Copy(value) })
+        self.EmitNotice("title")
+    }
+
+    fn Favicon(self) Option<sit.Texture> { cells.Read(self.cell, fn(data browserTabData) Option<sit.Texture> { data.favicon }) }
+
+    fn SetFavicon(self, value Option<sit.Texture>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.favicon = value }) }
+
+    fn Loading(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.loading }) }
+
+    fn SetLoading(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.loading = value }) }
+
+    fn AutoRecover(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.autoRecover }) }
+
+    fn SetAutoRecover(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.autoRecover = value }) }
+
+    fn Progress(self) f64 { cells.Read(self.cell, fn(data browserTabData) f64 { data.progress }) }
+
+    fn SetProgress(self, value f64) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.progress = value }) }
+
+    fn CanGoBack(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.canGoBack }) }
+
+    fn SetCanGoBack(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.canGoBack = value }) }
+
+    fn CanGoForward(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.canGoForward }) }
+
+    fn SetCanGoForward(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.canGoForward = value }) }
+
+    fn Pinned(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.pinned }) }
+
+    fn SetPinned(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.pinned = value }) }
+
+    fn GroupId(self) String { cells.Read(self.cell, fn(data browserTabData) String { strings.Copy(data.groupId) }) }
+
+    fn SetGroupId(self, value String) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.groupId = strings.Copy(value) }) }
+
+    fn ReaderAvailable(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.readerAvailable }) }
+
+    fn SetReaderAvailable(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.readerAvailable = value }) }
+
+    fn ReaderActive(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.readerActive }) }
+
+    fn SetReaderActive(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.readerActive = value }) }
+
+    fn PlayingAudio(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.playingAudio }) }
+
+    fn SetPlayingAudio(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.playingAudio = value }) }
+
+    fn Muted(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.muted }) }
+
+    fn SetMuted(self, value bool) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.muted = value }) }
+
+    fn Zoom(self) f64 { cells.Read(self.cell, fn(data browserTabData) f64 { data.zoom }) }
+
+    fn SetZoom(self, value f64) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.zoom = value }) }
+
+    fn Security(self) SecurityLevel { cells.Read(self.cell, fn(data browserTabData) SecurityLevel { data.security }) }
+
+    fn SetSecurity(self, value SecurityLevel) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.security = value }) }
+
+    fn PasswordRevision(self) u32 { cells.Read(self.cell, fn(data browserTabData) u32 { data.passwordRevision }) }
+
+    fn SetPasswordRevision(self, value u32) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.passwordRevision = value }) }
+
+    fn View(self) Option<webview.WebView> { cells.Read(self.cell, fn(data browserTabData) Option<webview.WebView> { data.viewValue }) }
+
+    fn SetView(self, value Option<webview.WebView>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.viewValue = value }) }
+
+    fn Frame(self) Option<webview.WebView> { cells.Read(self.cell, fn(data browserTabData) Option<webview.WebView> { data.frame }) }
+
+    fn SetFrame(self, value Option<webview.WebView>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.frame = value }) }
+
+    fn Together(self) BrowseTogether { cells.Read(self.cell, fn(data browserTabData) BrowseTogether { data.together.Clone() }) }
+
+    fn SetTogether(self, value BrowseTogether) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.together = value.Clone() }) }
+
+    fn OnOpenRequested(self, $handler fn(String, TabOpen) void) u64 { cells.Read(self.cell, fn(data browserTabData) cells.Signal<browserTabOpenRequested> { data.openRequestedEvent.Clone() }).Connect(fn(value browserTabOpenRequested) void capture($handler) { handler(value.uri, value.mode) }) }
+
+    fn EmitOpenRequested(self, uri String, mode TabOpen) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<browserTabOpenRequested> { data.openRequestedEvent.Clone() }).Emit(browserTabOpenRequested { uri = strings.Copy(uri) mode = mode }) }
+
+    fn ForgetOpenRequested(self, id u64) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<browserTabOpenRequested> { data.openRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnPopupRequested(self, $handler fn(webview.WebView) Option<webview.WebView>) u64 { cells.Read(self.cell, fn(data browserTabData) cells.Signal<browserTabPopupRequested> { data.popupRequestedEvent.Clone() }).Connect(fn(value browserTabPopupRequested) void capture($handler) {
+            const given = handler(value.relatedView)
+            value.answer.Edit(fn(&held Option<webview.WebView>) void capture($given) { held = given })
+        }) }
+
+    fn EmitPopupRequested(self, relatedView webview.WebView) Option<webview.WebView> {
+        const answer = cells.NewCell<Option<webview.WebView>>(.None)
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<browserTabPopupRequested> { data.popupRequestedEvent.Clone() }).Emit(browserTabPopupRequested { answer = answer.Clone() relatedView = relatedView })
+        cells.Read(answer, fn(held Option<webview.WebView>) Option<webview.WebView> { held })
+    }
+
+    fn ForgetPopupRequested(self, id u64) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<browserTabPopupRequested> { data.popupRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnCloseRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.closeRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitCloseRequested(self) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.closeRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetCloseRequested(self, id u64) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.closeRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnActivateRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.activateRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitActivateRequested(self) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.activateRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetActivateRequested(self, id u64) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.activateRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnFullscreenChanged(self, $handler fn(bool) void) u64 { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.fullscreenChangedEvent.Clone() }).Connect($handler) }
+
+    fn EmitFullscreenChanged(self, fullscreen bool) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.fullscreenChangedEvent.Clone() }).Emit(fullscreen) }
+
+    fn ForgetFullscreenChanged(self, id u64) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.fullscreenChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnImportRequested(self, $handler fn(ImportSource) void) u64 { cells.Read(self.cell, fn(data browserTabData) cells.Signal<ImportSource> { data.importRequestedEvent.Clone() }).Connect($handler) }
+
+    fn EmitImportRequested(self, source ImportSource) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<ImportSource> { data.importRequestedEvent.Clone() }).Emit(source) }
+
+    fn ForgetImportRequested(self, id u64) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<ImportSource> { data.importRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnFocusAddress(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.focusAddressEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitFocusAddress(self) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.focusAddressEvent.Clone() }).Emit(true) }
+
+    fn ForgetFocusAddress(self, id u64) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.focusAddressEvent.Clone() }).Disconnect(id) }
+
+    fn OnStateChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.stateChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitStateChanged(self) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.stateChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetStateChanged(self, id u64) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.stateChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnDownloadOnly(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.downloadOnlyEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitDownloadOnly(self) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.downloadOnlyEvent.Clone() }).Emit(true) }
+
+    fn ForgetDownloadOnly(self, id u64) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.downloadOnlyEvent.Clone() }).Disconnect(id) }
+
+    fn OnExtensionInstall(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data browserTabData) cells.Signal<String> { data.extensionInstallEvent.Clone() }).Connect($handler) }
+
+    fn EmitExtensionInstall(self, id String) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<String> { data.extensionInstallEvent.Clone() }).Emit(id) }
+
+    fn ForgetExtensionInstall(self, id u64) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<String> { data.extensionInstallEvent.Clone() }).Disconnect(id) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data browserTabData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data browserTabData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<browserTabOpenRequested> { data.openRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<browserTabPopupRequested> { data.popupRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.closeRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.activateRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.fullscreenChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<ImportSource> { data.importRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.focusAddressEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.stateChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<bool> { data.downloadOnlyEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<String> { data.extensionInstallEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTabData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn IsPrivate(self) bool {
+        return self.Profile().Ephemeral()
+    }
+
+    fn Materialized(self) bool {
+        return self.PendingUri() == ""
+    }
+
+    fn DisplayTitle(self) String {
+        if self.Title() != "" return self.Title()
+        if !self.NativePage().IsNull() && self.NativePage().Title() != "" return self.NativePage().Title()
+        if self.Uri() == "" || self.Uri() == AddressNewTab() {
+            return i18n.Tr("Private Tab") if self.IsPrivate() else i18n.Tr("New Tab")
+        }
+        return AddressDisplay(.Some(self.Uri()))
+    }
+
+    fn IsNewTab(self) bool {
+        return self.Uri() == "" || self.Uri() == AddressNewTab()
+    }
+
+    fn BlockerDisabledHere(self) bool {
+        return self.BlockerOff()
+    }
+
+    fn FindOpen(self) bool {
+        return self.FindRevealer().GetRevealChild()
+    }
+
+    fn Dispose(self) void {
+        if self.ReaderProbe() != 0 {
+            discard sit.RemoveSource(self.ReaderProbe())
+            self.SetReaderProbe(0)
+        }
+        if !self.Profile().IsNull() {
+            self.Profile().DisconnectHandler(self.SiteHandler())
+        }
+        if !self.Services().IsNull() {
+            self.Services().Blocker().DisconnectHandler(self.BlockerHandler())
+        }
+        if !self.View().IsNone() {
+            forgetTab(values.Must(self.View()).Page())
+            values.Must(self.View()).TryClose()
+        }
+    }
+
+    fn Restore(self, uri String, title String) void {
+        self.SetPendingUri(strings.Copy(uri))
+        self.SetPendingTitle(strings.Copy(title))
+        self.SetUri(strings.Copy(uri))
+        self.SetTitle(strings.Copy(title))
+    }
+
+    fn Materialize(self) void {
+        if self.PendingUri() == "" return
+        const target = self.PendingUri()
+        self.SetPendingUri("")
+        self.Load(target)
+    }
+
+    fn EnsureView(self) void {
+        if !self.View().IsNone() return
+        const content = webview.NewWebContent()
+        self.SetContentManager(.Some(content))
+        self.attachScripts(content)
+        var options = webview.NewWebViewOptions()
+        options.Content = content
+        options.Settings = self.Profile().WebSettings()
+        match self.Related() {
+            Some(opener): { options.Related = opener.Page() }
+            None: {
+                options.Session = self.Profile().Session()
+                options.Context = self.Profile().Context()
+                options.Automation = self.Automated()
+                if !self.Automated() {
+                    options.Autoplay = self.PoliciesFor("")
+                }
+            }
+        }
+        const shown = webview.NewWebViewWith(options)
+        self.SetView(.Some(shown))
+        self.SetFrame(.Some(shown))
+        shown.SetHexpand(true)
+        shown.SetVexpand(true)
+        rememberTab(shown.Page(), self)
+        self.ApplyBlocker()
+        shown.SetTab(true)
+        self.followView(shown)
+        discard self.Stack().AddNamed(shown.AsWidget(), "web")
+    }
+
+    fn attachScripts(self, content webview.WebContent) void {
+        var top = webview.NewWebContentTarget()
+        top.AllFrames = false
+        if !self.Profile().Ephemeral() {
+            const owner = self.Clone()
+            discard content.OnRequest(WebAuthnScriptHandler(), "", fn(message webview.WebMessage, reply webview.WebReply) void capture($owner) {
+                discard owner.OnWebauthnMessage(PageValueOf(message.Value), reply)
+            })
+            discard content.AddScript(WebAuthnScriptSource(), .DocumentStart, top)
+        }
+        const owner2 = self.Clone()
+        discard content.OnMessage(BrowseTogetherHandler(), BrowseTogetherWorld(), fn(message webview.WebMessage) void capture($owner2) {
+            if !owner2.Together().IsNull() { owner2.Together().Receive(PageValueOf(message.Value).Text()) }
+        })
+        top.World = BrowseTogetherWorld()
+        discard content.AddScript(BrowseTogetherScript(), .DocumentEnd, top)
+        const owner3 = self.Clone()
+        discard content.OnRequest(OneTimeCodeClientHandler(), OneTimeCodeClientWorld(), fn(message webview.WebMessage, reply webview.WebReply) void capture($owner3) {
+            discard owner3.OnCodeMessage(PageValueOf(message.Value), reply)
+        })
+        var every = webview.NewWebContentTarget()
+        every.AllFrames = true
+        every.World = OneTimeCodeClientWorld()
+        discard content.AddScript(OneTimeCodeClientScript(), .DocumentEnd, every)
+        if self.Services().Settings().GetBoolean("save-passwords") && !self.Profile().Ephemeral() {
+            const owner4 = self.Clone()
+            discard content.OnMessage(PasswordsHandler(), PasswordsWorld(), fn(message webview.WebMessage) void capture($owner4) {
+                owner4.OnPasswordMessage(PageValueOf(message.Value))
+            })
+            top.World = PasswordsWorld()
+            discard content.AddScript(PasswordsCaptureScript(), .DocumentEnd, top)
+        }
+    }
+
+    fn followView(self, shown webview.WebView) void {
+        const owner = self.Clone()
+        discard shown.OnChanged("uri", fn() void capture(shown, $owner) {
+            const address = ViewUri(shown)
+            if address.IsNone() || owner.ReaderActive() return
+            owner.SetUri(cells.OrEmpty(address))
+            if !owner.Profile().Ephemeral() { owner.OfferExtension(address) }
+            if owner.PasswordSite() != "" && !cells.IsText(AddressOriginOf(address), owner.PasswordSite()) {
+                owner.SetPasswordCaptureRevision(values.AddU32(owner.PasswordCaptureRevision(), 1))
+                owner.SetPasswordSite("")
+                owner.DismissPrompt("password")
+            }
+            owner.UpdateSecurity()
+            owner.EmitStateChanged()
+        })
+        const owner2 = self.Clone()
+        discard shown.OnChanged("title", fn() void capture(shown, $owner2) {
+            if owner2.ReaderActive() return
+            owner2.SetTitle(shown.Title())
+            if owner2.Title() != "" && owner2.Uri() != "" { owner2.Profile().RecordTitle(owner2.Uri(), owner2.Title()) }
+            owner2.EmitStateChanged()
+        })
+        const owner3 = self.Clone()
+        discard shown.OnChanged("page-icons", fn() void capture(shown, $owner3) {
+            const owner = owner3.Clone()
+            shown.Icon(fn(icon Option<sit.Texture>) void capture($owner) {
+                owner.SetFavicon(icon)
+                owner.EmitStateChanged()
+            })
+        })
+        const owner4 = self.Clone()
+        discard shown.OnChanged("estimated-load-progress", fn() void capture(shown, $owner4) {
+            owner4.SetProgress(shown.Progress())
+            owner4.EmitStateChanged()
+        })
+        const owner5 = self.Clone()
+        discard shown.OnChanged("is-loading", fn() void capture(shown, $owner5) {
+            owner5.SetLoading(shown.IsLoading())
+            owner5.EmitStateChanged()
+        })
+        const owner6 = self.Clone()
+        discard shown.OnChanged("is-playing-audio", fn() void capture(shown, $owner6) {
+            owner6.SetPlayingAudio(shown.IsPlayingAudio())
+            owner6.EmitStateChanged()
+        })
+        const owner7 = self.Clone()
+        discard shown.OnChanged("is-muted", fn() void capture(shown, $owner7) {
+            owner7.SetMuted(shown.IsMuted())
+            owner7.EmitStateChanged()
+        })
+        self.followPages(shown)
+        self.followRequests(shown)
+    }
+
+    fn followPages(self, shown webview.WebView) void {
+        const owner = self.Clone()
+        discard shown.OnLoad(fn(event webview.WebLoadEvent) void capture($owner) { owner.OnLoadChanged(event) })
+        const owner2 = self.Clone()
+        discard shown.OnLoadFailed(fn(problem webview.WebLoadError) bool capture($owner2) { owner2.OnLoadFailed(problem) })
+        const owner3 = self.Clone()
+        discard shown.OnTerminated(fn(reason webview.WebTermination) void capture($owner3) {
+            discard reason
+            if owner3.AutoRecover() { owner3.ScheduleRecover(owner3.Uri(), 3) }
+        })
+        const owner4 = self.Clone()
+        discard shown.OnCertificateFailed(fn(address String, errors i32) bool capture($owner4) {
+            discard errors
+            owner4.OnTlsError(address)
+        })
+        const owner5 = self.Clone()
+        discard shown.OnPolicy(fn(request webview.WebPolicyRequest) webview.WebPolicy capture($owner5) { owner5.OnDecidePolicy(request) })
+        const owner6 = self.Clone()
+        discard shown.OnHistoryChanged(fn() void capture(shown, $owner6) {
+            owner6.SetCanGoBack(shown.CanGoBack() || owner6.NativeBack() != "")
+            owner6.SetCanGoForward(shown.CanGoForward())
+            owner6.EmitStateChanged()
+        })
+    }
+
+    fn followRequests(self, shown webview.WebView) void {
+        const owner = self.Clone()
+        discard shown.OnCreate(fn(navigation webview.WebNavigation) u64 capture($owner) { owner.OnCreate(navigation) })
+        const owner2 = self.Clone()
+        discard shown.OnPermission(fn(request webview.WebPermission) bool capture($owner2) { owner2.OnPermissionRequest(request) })
+        const owner3 = self.Clone()
+        discard shown.OnFullscreen(fn(entering bool) bool capture($owner3) {
+            owner3.EmitFullscreenChanged(entering)
+            false
+        })
+        const owner4 = self.Clone()
+        discard shown.OnContextMenu(fn(&menu webview.WebContextMenu) bool capture($owner4) {
+            owner4.OnContextMenu(&menu)
+            true
+        })
+        const owner5 = self.Clone()
+        discard shown.OnClose(fn() void capture($owner5) { owner5.EmitCloseRequested() })
+        discard shown.OnMouseTarget(fn(hit webview.WebHit) void capture(shown) {
+            shown.SetTooltipText(hit.LinkUri if hit.IsLink else "")
+        })
+    }
+
+    fn PoliciesFor(self, site String) webview.WebAutoplay {
+        const chosen = self.Profile().SiteValue(site, "autoplay") if site != "" else .None
+        const policy = cells.Or(chosen, self.Services().Settings().GetString("autoplay"))
+        if policy == "allow" return .Allow
+        if policy == "block" return .Deny
+        .AllowWithoutSound
+    }
+
+    fn Load(self, target String) void {
+        self.SetPendingUri("")
+        self.SetFailedCertificate(false)
+        self.SetReader(false)
+        if target == AddressNewTab() || target == AddressHistory() || target == AddressBookmarks() || target == AddressDownloads() {
+            self.ShowNative(target)
+            return
+        }
+        self.EnsureView()
+        if !self.NativePage().IsNull() && !self.NativePage().IsErrorPage() {
+            self.SetNativeBack(self.Uri())
+        } else {
+            if !ViewUri(values.Must(self.View())).IsNone() {
+                self.SetNativeBack("")
+            }
+        }
+        self.ClearNative()
+        self.Stack().SetVisibleChildName("web")
+        self.SetUri(strings.Copy(target))
+        self.SetPasswordCaptureRevision(values.AddU32(self.PasswordCaptureRevision(), 1))
+        self.SetPasswordSite("")
+        self.DismissPrompt("password")
+        self.UpdateSecurity()
+        values.Must(self.View()).Load(target)
+        self.EmitStateChanged()
+    }
+
+    fn ShowNative(self, target String) void {
+        self.ClearNative()
+        const page = values.NewVar<NativePage>(NoNativePage(), fn(value NativePage) NativePage { value.Clone() })
+        if target == AddressHistory() {
+            page.Set(NewHistoryPage(self.Services()).base.Clone())
+        } else {
+            if target == AddressBookmarks() {
+                const bookmarks = NewBookmarksPage(self.Services())
+                const owner = self.Clone()
+                discard bookmarks.OnImportRequested(fn(s ImportSource) void capture($owner) {
+                    owner.EmitImportRequested(s)
+                })
+                page.Set(bookmarks.base.Clone())
+            } else {
+                if target == AddressDownloads() {
+                    page.Set(NewDownloadsPage(self.Services()).base.Clone())
+                } else {
+                    page.Set(NewNewTabPage(self.Services(), self.Profile().Ephemeral()).base.Clone())
+                }
+            }
+        }
+        const owner = self.Clone()
+        discard page.Get().OnNavigate(fn(u String, newTab bool) void capture($owner) {
+            if newTab {
+                owner.EmitOpenRequested(u, TabOpen.Background)
+            } else {
+                owner.Load(u)
+            }
+        })
+        self.SetNativePage(page.Get())
+        discard self.Stack().AddNamed(page.Get().base(), "native")
+        self.Stack().SetVisibleChildName("native")
+        self.SetUri(strings.Copy(target))
+        self.SetTitle("")
+        self.SetFavicon(.None)
+        self.SetLoading(false)
+        self.SetProgress(0.0)
+        self.SetSecurity(SecurityLevel.Internal)
+        self.SetCanGoBack(!self.View().IsNone() && values.Must(self.View()).CanGoBack())
+        self.SetCanGoForward(!self.View().IsNone() && values.Must(self.View()).CanGoForward())
+        self.SetReaderAvailable(false)
+        self.EmitStateChanged()
+        if target == AddressNewTab() {
+            const owner2 = self.Clone()
+            const page2 = page.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner2, $page2) {
+                if owner2.NativePage().Same(page2.Get()) && page2.Get().base().GetMapped() {
+                    page2.Get().FocusPrimary()
+                }
+                return false
+            })
+        }
+    }
+
+    fn ClearNative(self) void {
+        if self.NativePage().IsNull() return
+        self.Stack().Remove(self.NativePage().base())
+        self.SetNativePage(NoNativePage())
+    }
+
+    fn ShowError(self, icon String, heading String, body String, tls bool) void {
+        self.ClearNative()
+        const page = NewErrorPage(self.Services(), icon, heading, body, tls)
+        const owner = self.Clone()
+        discard page.OnRetry(fn() void capture(tls, $owner) {
+            if tls {
+                if !owner.View().IsNone() && values.Must(owner.View()).CanGoBack() {
+                    values.Must(owner.View()).GoBack()
+                } else {
+                    owner.Load(AddressNewTab())
+                }
+            } else {
+                owner.Reload(false)
+            }
+        })
+        const owner2 = self.Clone()
+        discard page.OnProceed(fn() void capture($owner2) {
+            if owner2.FailedCertificate() && owner2.FailedHost() != "" {
+                if !owner2.View().IsNone() { values.Must(owner2.View()).AllowCertificate(owner2.FailedHost()) }
+                owner2.SetFailedCertificate(false)
+                owner2.Reload(false)
+            }
+        })
+        self.SetNativePage(page.base.Clone())
+        discard self.Stack().AddNamed(page.base.base(), "native")
+        self.Stack().SetVisibleChildName("native")
+        self.EmitStateChanged()
+    }
+
+    fn RefreshNative(self) void {
+        if !self.NativePage().IsNull() {
+            self.NativePage().Refresh()
+        }
+    }
+
+    fn Release(self) void {
+        const page = self.View() else { return }
+        const owner = self.Clone()
+        discard sit.AddIdle(200, fn() bool capture($owner, page) {
+            owner.Dispose()
+            page.Close()
+            false
+        })
+    }
+
+    fn FocusPage(self) void {
+        if !self.NativePage().IsNull() && self.NativePage().base().GetVisible() {
+            self.NativePage().FocusPrimary()
+        } else {
+            if !self.Frame().IsNone() {
+                discard values.Must(self.Frame()).GrabFocus()
+            }
+        }
+    }
+
+    fn GoBack(self) void {
+        if self.View().IsNone() return
+        if !self.NativePage().IsNull() && !ViewUri(values.Must(self.View())).IsNone() && !cells.IsText(ViewUri(values.Must(self.View())), "") && !self.IsNewTab() {
+            self.ClearNative()
+            self.Stack().SetVisibleChildName("web")
+            self.SetUri(cells.OrEmpty(ViewUri(values.Must(self.View()))))
+            self.SetTitle(cells.Or(ViewTitle(values.Must(self.View())), ""))
+            self.UpdateSecurity()
+            self.EmitStateChanged()
+            return
+        }
+        if !values.Must(self.View()).CanGoBack() && self.NativeBack() != "" {
+            const target = self.NativeBack()
+            self.SetNativeBack("")
+            self.ShowNative(target)
+            return
+        }
+        values.Must(self.View()).GoBack()
+    }
+
+    fn GoForward(self) void {
+        if !self.View().IsNone() {
+            values.Must(self.View()).GoForward()
+        }
+    }
+
+    fn Reload(self, bypassCache bool) void {
+        if !self.NativePage().IsNull() && !self.View().IsNone() && !ViewUri(values.Must(self.View())).IsNone() && !self.NativePage().IsErrorPage() {
+            self.NativePage().Refresh()
+            return
+        }
+        if self.View().IsNone() return
+        self.ClearNative()
+        self.Stack().SetVisibleChildName("web")
+        if bypassCache {
+            values.Must(self.View()).ReloadBypassCache()
+        } else {
+            values.Must(self.View()).Reload()
+        }
+    }
+
+    fn Stop(self) void {
+        if !self.View().IsNone() {
+            values.Must(self.View()).Stop()
+        }
+    }
+
+    fn ToggleMute(self) void {
+        if !self.View().IsNone() {
+            values.Must(self.View()).SetMuted(!values.Must(self.View()).IsMuted())
+        }
+    }
+
+    fn OnLoadChanged(self, event webview.WebLoadEvent) void {
+        if event == webview.WebLoadEvent.Started {
+            self.SetPasswordRevision(values.AddU32(self.PasswordRevision(), 1))
+            self.ClearNative()
+            self.Stack().SetVisibleChildName("web")
+            self.SetReaderAvailable(false)
+            self.SetArticle(NoReaderArticle())
+            const site = AddressSiteKey(ViewUri(values.Must(self.View())))
+            if site != self.LastSite() {
+                self.SetLastSite(strings.Copy(site))
+                self.ApplyBlocker()
+            }
+        }
+        if event == webview.WebLoadEvent.Committed {
+            self.SetCommittedAny(true)
+            const site = AddressSiteKey(ViewUri(values.Must(self.View())))
+            const z = self.Profile().SiteValue(site, "zoom")
+            self.SetZoom(numeric.Clamp(values.ParseReal(cells.OrEmpty(z)), 0.3, 5.0) if !z.IsNone() else self.Services().Settings().GetDouble("default-zoom"))
+            values.Must(self.View()).SetZoom(self.Zoom())
+            self.UpdateSecurity()
+            for key in self.ActivePrompts().Keys().Copy().Items() {
+                if key == "password" && cells.IsText(AddressOriginOf(ViewUri(values.Must(self.View()))), self.PasswordSite()) continue
+                self.DismissPrompt(key)
+            }
+            if !self.Profile().Ephemeral() {
+                self.OfferExtension(ViewUri(values.Must(self.View())))
+            }
+            if !self.Together().IsNull() {
+                self.Together().Navigated(cells.Or(ViewUri(values.Must(self.View())), ""))
+            }
+        }
+        if event == webview.WebLoadEvent.Finished {
+            const u = ViewUri(values.Must(self.View()))
+            if !u.IsNone() {
+                self.Profile().RecordVisit(cells.OrEmpty(u), cells.Or(ViewTitle(values.Must(self.View())), ""))
+            }
+            if !self.Profile().Ephemeral() {
+                self.OfferExtension(u)
+            }
+            self.ScheduleReaderProbe()
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.AutoFill(owner.PasswordRevision())
+            })
+        }
+        self.EmitStateChanged()
+    }
+
+    fn OnLoadFailed(self, problem webview.WebLoadError) bool {
+        if problem.IsCancelled() || problem.IsInterrupted() return true
+        const address = strings.Copy(problem.Uri)
+        self.SetUri(address)
+        if self.AutoRecover() { self.ScheduleRecover(address, 10) }
+        const host = AddressDisplay(.Some(strings.Copy(address)))
+        var body = i18n.Fill1(i18n.Tr("Can't reach %s. Check the address and your connection."), host if host != "" else address)
+        if problem.IsUnknownProtocol() { body = i18n.Tr("There is no app to open this address.") }
+        if problem.IsUnshowable() { body = i18n.Tr("This kind of address is not supported.") }
+        self.ShowError("network-offline-symbolic", i18n.Tr("Can't Open This Page"), body, false)
+        true
+    }
+
+    fn ScheduleRecover(self, target String, seconds u32) void {
+        if target == "" return
+        const owner = self.Clone()
+        const target2 = strings.Copy(target)
+        discard sit.AddTimeoutSeconds(0, seconds, fn() bool capture($owner, $target2) {
+            if !owner.View().IsNone() {
+                owner.Load(target2)
+            }
+            return false
+        })
+    }
+
+    fn OnTlsError(self, failingUri String) bool {
+        self.SetFailedCertificate(true)
+        self.SetFailedHost(cells.Or(AddressHostOf(.Some(strings.Copy(failingUri))), ""))
+        self.SetUri(failingUri)
+        self.SetSecurity(SecurityLevel.Broken)
+        self.ShowError("security-low-symbolic", i18n.Tr("This Connection Is Not Private"), i18n.Fill1(i18n.Tr("%s presented a certificate that can't be trusted. Someone could be pretending to be this site to steal what you send it."), AddressDisplay(.Some(strings.Copy(failingUri)))), true)
+        true
+    }
+
+    fn OnDecidePolicy(self, request webview.WebPolicyRequest) webview.WebPolicy {
+        match request.Kind {
+            Response: self.answerResponse(request)
+            NewWindow: self.answerNewWindow(request.Navigation)
+            Navigation: self.answerNavigation(request.Navigation)
+        }
+    }
+
+    fn answerResponse(self, request webview.WebPolicyRequest) webview.WebPolicy {
+        if request.IsSupported || !request.IsMainFrame return .Undecided
+        if !self.CommittedAny() {
+            const owner = self.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner) {
+                owner.EmitDownloadOnly()
+                false
+            })
+        }
+        .Download
+    }
+
+    fn answerNewWindow(self, navigation webview.WebNavigation) webview.WebPolicy {
+        if !navigation.IsUserGesture && !self.SiteAllowsPopups() {
+            self.PopupBlocked(navigation.Uri)
+            return .Ignore
+        }
+        const background = (navigation.Modifiers & sit.ModifierTypeControlMask()) != 0 || navigation.Button == 2
+        self.EmitOpenRequested(navigation.Uri, TabOpen.Background if background else TabOpen.Foreground)
+        .Ignore
+    }
+
+    fn answerNavigation(self, navigation webview.WebNavigation) webview.WebPolicy {
+        const target = strings.Copy(navigation.Uri)
+        if navigation.Type == webview.WebNavigationType.LinkClicked {
+            const mods = navigation.Modifiers
+            if navigation.Button == 2 || (mods & sit.ModifierTypeControlMask()) != 0 {
+                self.EmitOpenRequested(target, TabOpen.Foreground if (mods & sit.ModifierTypeShiftMask()) != 0 else TabOpen.Background)
+                return .Ignore
+            }
+        }
+        if navigation.Frame != "" return .Undecided
+        if parental.WebFilterDefault().Blocks(target) {
+            self.SetUri(target)
+            self.ShowError("action-unavailable-symbolic", i18n.Tr("This Site Is Blocked"), i18n.Fill1(i18n.Tr("%s is blocked by parental controls on this account."), AddressDisplay(.Some(strings.Copy(target)))), false)
+            return .Ignore
+        }
+        if navigation.IsRedirect return .Undecided
+        const site = AddressSiteKey(.Some(strings.Copy(target)))
+        if site != "" && site != self.LastSite() {
+            self.SetLastSite(site)
+            self.ApplyBlocker()
+        }
+        .UseWithAutoplay(self.PoliciesFor(site))
+    }
+
+    fn SiteAllowsPopups(self) bool {
+        const site = AddressSiteKey(.Some(self.Uri()))
+        const valueValue = self.Profile().SiteValue(site, "popups")
+        if !valueValue.IsNone() return cells.IsText(valueValue, "allow")
+        return !self.Services().Settings().GetBoolean("block-popups")
+    }
+
+    fn OnCreate(self, navigation webview.WebNavigation) u64 {
+        if !navigation.IsUserGesture && !self.SiteAllowsPopups() {
+            self.PopupBlocked(navigation.Uri)
+            return 0
+        }
+        const opened = self.EmitPopupRequested(values.Must(self.View())) else { return 0 }
+        opened.Page()
+    }
+
+    fn PopupBlocked(self, target String) void {
+        const site = AddressSiteKey(.Some(self.Uri()))
+        const banner = self.ShowPrompt("popup", "window-new-symbolic", i18n.Fill1(i18n.Tr("%s tried to open a pop-up window."), (strings.Copy(site) if site != "" else i18n.Tr("This page"))), .Some(i18n.Tr("Always Allow")), .Some(i18n.Tr("Open It")))
+        const owner = self.Clone()
+        const site2 = strings.Copy(site)
+        const target2 = strings.Copy(target)
+        discard banner.OnButtonClicked(fn() void capture($owner, $site2, $target2) {
+            owner.Profile().SetSiteValue(site2, "popups", .Some("allow"))
+            owner.DismissPrompt("popup")
+            if target2 != "" && target2 != "about:blank" {
+                owner.EmitOpenRequested(target2, TabOpen.Foreground)
+            }
+        })
+        const owner2 = self.Clone()
+        const target3 = strings.Copy(target)
+        discard banner.OnSecondaryClicked(fn() void capture($owner2, $target3) {
+            owner2.DismissPrompt("popup")
+            if target3 != "" && target3 != "about:blank" {
+                owner2.EmitOpenRequested(target3, TabOpen.Foreground)
+            }
+        })
+    }
+
+    fn OnPermissionRequest(self, request webview.WebPermission) bool {
+        const site = AddressSiteKey(.Some(self.Uri()))
+        const question = permissionQuestion(request) else {
+            request.Answer(request.Kind == webview.WebPermissionKind.MediaKeys)
+            return true
+        }
+        const key = strings.Copy(question.key)
+        const stored = self.StoredPermission(site, key)
+        if cells.IsText(stored, "allow") {
+            request.Answer(true)
+            return true
+        }
+        if cells.IsText(stored, "block") || site == "" {
+            request.Answer(false)
+            return true
+        }
+        const banner = self.ShowPrompt("permission-" + key, question.icon, i18n.Fill1(question.message, site), .Some(i18n.Tr("Allow")), .Some(i18n.Tr("Block")))
+        banner.Root.AddCssClass("browser-permission-prompt")
+        self.answerWith(banner, request, site, key)
+        true
+    }
+
+    fn answerWith(self, banner sinty.Banner, request webview.WebPermission, site String, key String) void {
+        const allowed = request.Clone()
+        const owner = self.Clone()
+        const site2 = strings.Copy(site)
+        const key2 = strings.Copy(key)
+        banner.OnButtonClicked(fn() void capture($owner, $site2, $key2, allowed) {
+            owner.StorePermission(site2, key2, "allow")
+            allowed.Answer(true)
+            owner.DismissPrompt("permission-" + key2)
+        })
+        const owner2 = self.Clone()
+        const site3 = strings.Copy(site)
+        const key3 = strings.Copy(key)
+        banner.OnSecondaryClicked(fn() void capture($owner2, $site3, $key3, allowed) {
+            owner2.StorePermission(site3, key3, "block")
+            allowed.Answer(false)
+            owner2.DismissPrompt("permission-" + key3)
+        })
+    }
+
+    fn StoredPermission(self, site String, key String) Option<String> {
+        if key == "camera+microphone" {
+            const cam = self.Profile().SiteValue(site, "camera")
+            const mic = self.Profile().SiteValue(site, "microphone")
+            if cells.IsText(cam, "block") || cells.IsText(mic, "block") return .Some("block")
+            if cells.IsText(cam, "allow") && cells.IsText(mic, "allow") return .Some("allow")
+            return .None
+        }
+        return self.Profile().SiteValue(site, key)
+    }
+
+    fn StorePermission(self, site String, key String, valueValue String) void {
+        if key == "camera+microphone" {
+            self.Profile().SetSiteValue(site, "camera", .Some(strings.Copy(valueValue)))
+            self.Profile().SetSiteValue(site, "microphone", .Some(strings.Copy(valueValue)))
+        } else {
+            self.Profile().SetSiteValue(site, key, .Some(strings.Copy(valueValue)))
+        }
+    }
+
+    fn OfferExtension(self, address Option<String>) void {
+        const id = ExtensionManagerIdFromStoreUrl(cells.OrEmpty(address)) if !address.IsNone() else .None
+        if id.IsNone() || !self.Services().ExtensionManager().GetExtension(cells.OrEmpty(id)).IsNull() {
+            self.DismissPrompt("extension-store")
+            return
+        }
+        if self.ActivePrompts().Has("extension-store") return
+        const banner = self.ShowPrompt("extension-store", "application-x-addon-symbolic", i18n.Tr("This extension can be added to Browser"), .Some(i18n.Tr("Add to Browser")), .None)
+        const owner = self.Clone()
+        const id2 = cells.CopyOption(id)
+        discard banner.OnButtonClicked(fn() void capture($owner, $id2) {
+            owner.DismissPrompt("extension-store")
+            owner.EmitExtensionInstall(cells.OrEmpty(id2))
+        })
+    }
+
+    fn ShowPrompt(self, id String, icon String, text String, primary Option<String>, secondary Option<String>) sinty.Banner {
+        self.DismissPrompt(id)
+        const banner = sinty.NewBanner(text, .Info)
+        banner.SetIconName(icon)
+        banner.SetButtonLabel(cells.OrEmpty(primary))
+        banner.SetSecondaryLabel(cells.OrEmpty(secondary))
+        banner.Root.AddCssClass("browser-prompt")
+        self.ActivePrompts().Set(strings.Copy(id), banner)
+        self.Prompts().Append(banner.AsWidget())
+        self.Prompts().SetVisible(true)
+        return banner
+    }
+
+    fn DismissPrompt(self, id String) void {
+        const banner = self.ActivePrompts().Get(id) else { return }
+        discard self.ActivePrompts().Unset(id)
+        const held = match banner.Root.GetParent() {
+            Some(parent): parent.Id().Same(self.Prompts().Id())
+            None: false
+        }
+        if held { self.Prompts().Remove(banner.AsWidget()) }
+        self.Prompts().SetVisible(!self.Prompts().GetFirstChild().IsNone())
+    }
+
+    fn HasPrompt(self, id String) bool {
+        return self.ActivePrompts().Has(id)
+    }
+
+    fn OnContextMenu(self, &menu webview.WebContextMenu) void {
+        const root = self.base().GetRoot() else { return }
+        const native = root.AsWindow() else { return }
+        const host = native.AsApplicationWindow() else { return }
+        if menu.Hit.IsLink { self.addLinkItems(&menu, host) }
+        if !self.Together().IsNull() { self.AddTogetherItems(&menu, host) }
+        if menu.Hit.IsSelection && !self.Profile().Ephemeral() && sinty.NotesAvailable() { self.addNoteItems(&menu) }
+    }
+
+    fn addLinkItems(self, &menu webview.WebContextMenu, host sit.ApplicationWindow) void {
+        const link = strings.Copy(menu.Hit.LinkUri)
+        var index = 0
+        const names = cells.TextsOf(["open-link-tab", "open-link-tile"])
+        const titles = cells.TextsOf([i18n.Tr("Open Link in New Tab"), i18n.Tr("Open Link in New Tile")])
+        for place in range(0, 2, 1) {
+            const command = host.LookupAction(names.At(place)) else { continue }
+            const target = strings.Copy(link)
+            menu.Insert(0, index, titles.At(place), fn() void capture(command, $target) { command.Activate(.Some(gvariant.String(target))) })
+            index += 1
+        }
+        if !self.Profile().Ephemeral() {
+            match hostAction(host, "open-private") {
+                Some(command): {
+                    const target = strings.Copy(link)
+                    menu.Insert(0, index, i18n.Tr("Open Link in Private Window"), fn() void capture(command, $target) { command.Activate(.Some(gvariant.String(target))) })
+                }
+                None: {}
+            }
+        }
+        var position = menu.Len(0) - 1
+        while position >= 0 {
+            if menu.Action(0, position) == webview.WebMenuAction.OpenLinkInNewWindow { menu.Remove(0, position) }
+            position -= 1
+        }
+    }
+
+    fn addNoteItems(self, &menu webview.WebContextMenu) void {
+        const recent = sinty.RecentNotes()
+        sinty.RefreshRecentNotes()
+        menu.AppendSeparator(0)
+        const notes = menu.AppendSubmenu(0, i18n.Tr("Add to a Note"))
+        self.addNoteItem(&menu, notes, i18n.Tr("New Note"), "")
+        if !recent.IsEmpty() { menu.AppendSeparator(notes) }
+        var index = 0
+        while index < recent.Len() {
+            var title = ""
+            var id = ""
+            recent.Visit(index, fn(note sinty.NoteRef) void capture(&title, &id) {
+                title = strings.Copy(note.Title)
+                id = strings.Copy(note.Id)
+            })
+            self.addNoteItem(&menu, notes, title if title != "" else i18n.Tr("Untitled Note"), id)
+            index += 1
+        }
+    }
+
+    fn addNoteItem(self, &menu webview.WebContextMenu, place i32, title String, id String) void {
+        const owner = self.Clone()
+        const noteId = strings.Copy(id)
+        menu.Append(place, title, fn() void capture($owner, $noteId) {
+            const tab = owner.Clone()
+            const chosen = strings.Copy(noteId)
+            fibers.Start(fn() void capture($tab, $chosen) { tab.QuoteToNote(chosen) })
+        })
+    }
+
+    fn AddTogetherItems(self, &menu webview.WebContextMenu, host sit.ApplicationWindow) void {
+        menu.AppendSeparator(0)
+        if menu.Hit.IsSelection {
+            match host.LookupAction("shared-note") {
+                Some(note): menu.Append(0, i18n.Tr("Add a Shared Note…"), fn() void capture(note) { note.Activate(.None) })
+                None: {}
+            }
+        }
+        const people = self.Together().People()
+        if !people.IsEmpty() {
+            const follow = menu.AppendSubmenu(0, i18n.Tr("Follow"))
+            for name in people.Items() {
+                const owner = self.Clone()
+                const person = strings.Copy(name)
+                const label = i18n.Fill1(i18n.Tr("Stop Following %s"), name) if self.Together().Following() == name else strings.Copy(name)
+                menu.Append(follow, label, fn() void capture($owner, $person) {
+                    if !owner.Together().IsNull() { owner.Together().Follow(person) }
+                })
+            }
+        }
+        const notes = self.Together().PageNotes()
+        if notes.IsEmpty() return
+        const remove = menu.AppendSubmenu(0, i18n.Tr("Remove Shared Note"))
+        for key in notes.Keys().Items() {
+            const entry = notes.At(key)
+            const quote = cells.Substring(entry, 0, cells.CharOffset(entry, 40)) + "…" if cells.CharCount(entry) > 40 else strings.Copy(entry)
+            const owner = self.Clone()
+            const note = strings.Copy(key)
+            menu.Append(remove, quote, fn() void capture($owner, $note) {
+                if !owner.Together().IsNull() { owner.Together().RemoveNote(note) }
+            })
+        }
+    }
+
+    fn QuoteToNote(self, noteId String) void {
+        var text = ""
+        match EvaluateIn(values.Must(self.View()), "window.getSelection().toString()", .None) {
+            Ok(selected): {
+                if selected.IsText() { text = cells.Strip(selected.Text()) }
+            }
+            Err(problem): values.Warn("Quote to note: " + problem.Message)
+        }
+        if text == "" return
+        const quoted = cells.NewWriter()
+        for line in cells.Split(text, "\n", 0).Items() { quoted.Append("> " + cells.Strip(line) + "\n") }
+        const pageTitle = self.Title() if self.Title() != "" else self.Uri()
+        quoted.Append("\n[" + values.Replaced(pageTitle, "]", "") + "](" + self.Uri() + ")\n")
+        const added = addNote(noteId, pageTitle, quoted.Text())
+        const window = AppWindowUnder(self.base()) else { return }
+        match added {
+            Ok(note): window.AddLiveToast(sinty.NoteAddedToast(note, i18n.Tr("Quote")))
+            Err(problem): window.AddLiveToast(sinty.NewLiveToast(problem.Message))
+        }
+    }
+
+    fn OnWebauthnMessage(self, valueValue PageValue, reply webview.WebReply) bool {
+        const window = values.Must(self.base().GetRoot()).AsWindow()
+        const origin = AddressOriginOf(.Some(self.Uri()))
+        if window.IsNone() || values.Must(window).GetApplication().IsNone() || origin.IsNone() || !valueValue.IsText() {
+            reply.Return(quotedJson(WebAuthnPromptErrorReply("NotAllowedError", i18n.Tr("Passkeys are not available here"))))
+            return true
+        }
+        const prompt = NewWebAuthnPrompt(values.Must(values.Must(window).GetApplication()), window, "private" if self.Profile().Ephemeral() else self.Profile().IdValue())
+        const prompt2 = prompt.Clone()
+        const valueValue2 = valueValue.Clone()
+        const origin2 = cells.CopyOption(origin)
+        fibers.Start(fn() void capture($prompt2, $valueValue2, $origin2, reply) {
+            const outcome = prompt2.Handle(valueValue2.Text(), cells.OrEmpty(origin2))
+            const answer = strings.Copy(outcome)
+            reply.Return(quotedJson(answer))
+        })
+        return true
+    }
+
+    fn OnPasswordMessage(self, valueValue PageValue) void {
+        if self.Profile().Ephemeral() || !valueValue.IsObject() return
+        if valueValue.Has("pick") {
+            self.ShowChoices(valueValue)
+            return
+        }
+        if !self.Services().Settings().GetBoolean("save-passwords") return
+        for key in cells.TextsOf(["origin", "username", "password"]).Items() {
+            if !valueValue.Member(key).IsText() return
+        }
+        const origin = valueValue.Member("origin").Text()
+        const username = valueValue.Member("username").Text()
+        const password = valueValue.Member("password").Text()
+        if password == "" || !cells.IsText(AddressOriginOf(.Some(self.Uri())), origin) || !PasswordsEligible(.Some(self.Uri())) return
+        const site = AddressSiteKey(.Some(self.Uri()))
+        if cells.IsText(self.Profile().SiteValue(site, "passwords"), "never") return
+        self.SetPasswordSite(strings.Copy(origin))
+        self.SetPasswordCaptureRevision(values.AddU32(self.PasswordCaptureRevision(), 1))
+        const revision = self.PasswordCaptureRevision()
+        const origin3 = strings.Copy(origin)
+        const owner4 = self.Clone()
+        const username2 = strings.Copy(username)
+        const password2 = strings.Copy(password)
+        const site3 = strings.Copy(site)
+        fibers.Start(fn() void capture($origin3, $owner4, revision, $username2, $password2, $site3) {
+            const outcome = PasswordsLookup(origin3, owner4.Profile().IdValue(), false)
+            const found = outcome.Clone()
+            if owner4.Profile().Ephemeral() || revision != owner4.PasswordCaptureRevision() || !cells.IsText(AddressOriginOf(.Some(owner4.Uri())), origin3) || !owner4.Services().Settings().GetBoolean("save-passwords") return
+            for c in found.Items() {
+                if strings.Equal(c.Username(), username2) && strings.Equal(c.Password(), password2) return
+            }
+            const banner = owner4.ShowPrompt("password", "dialog-password-symbolic", i18n.Fill2(i18n.Tr("Save the password for %s on %s?"), username2, site3) if username2 != "" else i18n.Fill1(i18n.Tr("Save the password for %s?"), site3), .Some(i18n.Tr("Save")), .Some(i18n.Tr("Never for This Site")))
+            const credential = NewCredential(origin3, username2, password2, owner4.Profile().IdValue())
+            const owner2 = owner4.Clone()
+            const origin2 = strings.Copy(origin3)
+            const credential3 = credential.Clone()
+            discard banner.OnButtonClicked(fn() void capture($owner2, revision, $origin2, $credential3) {
+                owner2.DismissPrompt("password")
+                if owner2.Profile().Ephemeral() || revision != owner2.PasswordCaptureRevision() || !cells.IsText(AddressOriginOf(.Some(owner2.Uri())), origin2) || !owner2.Services().Settings().GetBoolean("save-passwords") return
+                const credential2 = credential3.Clone()
+                const owner = owner2.Clone()
+                fibers.Start(fn() void capture($credential2, $owner) {
+                    const outcome2 = PasswordsSave(credential2)
+                    if !outcome2 {
+                        discard owner.ShowPrompt("password-error", "dialog-password-symbolic", i18n.Tr("The password could not be saved in the keyring"), .None, .None)
+                    }
+                    owner.EmitStateChanged()
+                })
+            })
+            const owner3 = owner4.Clone()
+            const site2 = strings.Copy(site3)
+            discard banner.OnSecondaryClicked(fn() void capture($owner3, $site2) {
+                owner3.DismissPrompt("password")
+                owner3.Profile().SetSiteValue(site2, "passwords", .Some("never"))
+            })
+        })
+    }
+
+    fn OnCodeMessage(self, valueValue PageValue, reply webview.WebReply) bool {
+
+        if self.View().IsNone() || !self.CodeMenu().IsNone() || !valueValue.IsObject() || !valueValue.Member("host").IsText() {
+            reply.Return("null")
+            return true
+        }
+        const host = valueValue.Member("host").Text()
+        const top = valueValue.Member("top").IsTrue()
+        const zoom = values.Must(self.View()).Zoom()
+        const middle = values.Must(self.Frame()).GetWidth() / 2
+        const rect = RectangleIn(valueValue, zoom) if top else sit.Rectangle { X = middle Y = 0 Width = 1 Height = 1 }
+        const client = OneTimeCodeClientGetDefault()
+        const client3 = client.Clone()
+        const owner3 = self.Clone()
+        const host2 = strings.Copy(host)
+
+        fibers.Start(fn() void capture($client3, $owner3, reply, $host2, rect) {
+            const outcome = client3.Latest()
+            const code = outcome.Clone()
+            if code.IsNull() || owner3.View().IsNone() || !owner3.CodeMenu().IsNone() {
+                reply.Return("null")
+                return
+            }
+            const fits = OneTimeCodeClientDomainFits(host2, code.Domain())
+            var label Option<String> = .None
+            if !fits {
+                label = .Some(i18n.Fill3(i18n.Tr("Code %s from %s, meant for %s"), code.Code(), code.Service(), code.Domain()))
+            } else {
+                if code.Service() != "" {
+                    label = .Some(i18n.Fill2(i18n.Tr("Use Code %s from %s"), code.Code(), code.Service()))
+                } else {
+                    label = .Some(i18n.Fill1(i18n.Tr("Use Code %s"), code.Code()))
+                }
+            }
+            const answered = values.NewFlagVar(false)
+            const menu = sinty.NewContextMenu(values.Must(owner3.Frame()).AsWidget())
+            const answered2 = answered.Clone()
+            const code2 = code.Clone()
+            const client2 = client3.Clone()
+            menu.AddItem(cells.OrEmpty(label), "dialog-password-symbolic" if fits else "dialog-warning-symbolic", fn() void capture($answered2, reply, $code2, $client2) {
+                if answered2.Get() return
+                answered2.Set(true)
+                reply.Return(quotedJson(code2.Code()))
+                client2.NotifyCall("Use", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantUint32(code2.IdValue())])))
+            })
+            menu.Popover.SetPointingTo(.Some(rect))
+            menu.Popover.SetPosition(sit.PositionType.Bottom)
+            menu.Popover.SetAutohide(true)
+            const answered4 = answered.Clone()
+            const owner2 = owner3.Clone()
+            discard menu.Popover.OnClosed(fn() void capture($answered4, reply, menu, $owner2) {
+                const answered3 = answered4.Clone()
+                const owner = owner2.Clone()
+                discard sit.AddIdle(200, fn() bool capture($answered3, reply, $owner, menu) {
+                    if !answered3.Get() {
+                        answered3.Set(true)
+                        reply.Return("null")
+                    }
+                    if owner.CodeMenu().Same(menu) {
+                        owner.SetCodeMenu(.None)
+                    }
+                    menu.Popover.Unparent()
+                    return false
+                })
+            })
+            owner3.SetCodeMenu(.Some(menu))
+            menu.Popup()
+            client3.NotifyCall("Present", appcore.NoVariant())
+        })
+        return true
+    }
+
+    fn OfferChoices(self) bool {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = EvaluateIn(values.Must(self.View()), PasswordsPickScript(), .Some(PasswordsWorld())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const result = got.Clone()
+            return result.IsTrue()
+        }
+        match failure {
+            Some(e): {
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn ShowChoices(self, valueValue PageValue) void {
+        if self.PasswordChoices().Size() < 2 || self.View().IsNone() return
+        if !self.ChoiceMenu().IsNone() || values.MonotonicMicros() - self.ChoiceClosedAt() < 1000000 return
+        const zoom = values.Must(self.View()).Zoom()
+        const rect = RectangleIn(valueValue, zoom)
+        const menu = sinty.NewContextMenu(values.Must(self.Frame()).AsWidget())
+        const revision = self.PasswordRevision()
+        for credential in self.PasswordChoices().Items() {
+            const chosen = credential.Clone()
+            const chosen3 = chosen.Clone()
+            const owner2 = self.Clone()
+            menu.AddItem(chosen.Username() if chosen.Username() != "" else i18n.Tr("No username"), "dialog-password-symbolic", fn() void capture($chosen3, revision, $owner2) {
+                const owner = owner2.Clone()
+                const chosen2 = chosen3.Clone()
+                fibers.Start(fn() void capture($owner, $chosen2, revision) {
+                    discard owner.FillPassword(chosen2, revision)
+                })
+            })
+        }
+        menu.Popover.SetPointingTo(.Some(rect))
+        menu.Popover.SetPosition(sit.PositionType.Bottom)
+        menu.Popover.SetAutohide(true)
+        const owner2 = self.Clone()
+        discard menu.Popover.OnClosed(fn() void capture($owner2, menu) {
+            owner2.SetChoiceClosedAt(values.MonotonicMicros())
+            const owner = owner2.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner, menu) {
+                if owner.ChoiceMenu().Same(menu) {
+                    owner.SetChoiceMenu(.None)
+                }
+                menu.Popover.Unparent()
+                return false
+            })
+        })
+        self.SetChoiceMenu(.Some(menu))
+        menu.Popup()
+    }
+
+    fn AutoFill(self, revision u32) void {
+        if self.Profile().Ephemeral() || self.View().IsNone() || !PasswordsEligible(.Some(self.Uri())) return
+        const origin = AddressOriginOf(.Some(self.Uri()))
+        if origin.IsNone() return
+        const found = PasswordsLookup(cells.OrEmpty(origin), self.Profile().IdValue(), false)
+        self.SetPasswordChoices(found.Copy() if found.Size() > 1 else cells.Handles<Credential>())
+        if found.Size() == 0 return
+        for attempt in range(0, 4, 1) {
+            if revision != self.PasswordRevision() || !cells.SameOption(origin, AddressOriginOf(.Some(self.Uri()))) return
+            if found.Size() == 1 && self.FillPassword(found.At(0), revision) return
+            if found.Size() > 1 && self.OfferChoices() return
+            const waiting = fibers.Current()
+            const resume = NewSourceFunc(fn() bool capture($waiting) {
+                waiting.Resume()
+                false
+            })
+            const resume2 = resume.Clone()
+            discard sit.AddTimeout(0, 700, fn() bool capture($resume2) {
+                discard resume2.Call()
+                return false
+            })
+            fibers.Pause()
+        }
+    }
+
+    fn FillPassword(self, chosen Credential, revision u32) bool {
+        var chosen2 = chosen.Clone()
+        var revision2 = revision
+        if self.Profile().Ephemeral() || self.View().IsNone() || !PasswordsEligible(.Some(self.Uri())) return false
+        const origin = AddressOriginOf(.Some(self.Uri()))
+        if origin.IsNone() return false
+        if revision2 == 4294967295 {
+            revision2 = self.PasswordRevision()
+        }
+        if chosen2.IsNull() {
+            const found = PasswordsLookup(cells.OrEmpty(origin), self.Profile().IdValue(), true)
+            if found.Size() != 1 return false
+            chosen2 = found.At(0)
+        }
+        if revision2 != self.PasswordRevision() || !cells.SameOption(origin, AddressOriginOf(.Some(self.Uri()))) || !cells.IsText(origin, chosen2.Origin()) || chosen2.Profile() != self.Profile().IdValue() || self.Profile().Ephemeral() return false
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = EvaluateIn(values.Must(self.View()), PasswordsFillScript(chosen2), .Some(PasswordsWorld())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const result = got.Clone()
+            return result.IsTrue()
+        }
+        match failure {
+            Some(e): {
+                values.Warn("Password fill: " + e.Message)
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn OnSiteChanged(self, site String, key String) void {
+        if site != AddressSiteKey(.Some(self.Uri())) return
+        if key == "blocker" {
+            self.ApplyBlocker()
+        } else {
+            if key == "zoom" && !self.View().IsNone() {
+                const z = self.Profile().SiteValue(site, "zoom")
+                self.SetZoom(values.ParseReal(cells.OrEmpty(z)) if !z.IsNone() else self.Services().Settings().GetDouble("default-zoom"))
+                values.Must(self.View()).SetZoom(self.Zoom())
+                self.EmitStateChanged()
+            }
+        }
+    }
+
+    fn ApplyBlocker(self) void {
+        if self.ContentManager().IsNone() return
+        const site = self.LastSite() if self.LastSite() != "" else AddressSiteKey(.Some(self.Uri()))
+        self.SetBlockerOff(cells.IsText(self.Profile().SiteValue(site, "blocker"), "off"))
+        self.Services().Blocker().Apply(values.Must(self.ContentManager()), self.BlockerOff())
+    }
+
+    fn UpdateSecurity(self) void {
+        if AddressIsInternal(.Some(self.Uri())) {
+            self.SetSecurity(SecurityLevel.Internal)
+            return
+        }
+        const scheme = AddressSchemeOf(self.Uri())
+        if cells.IsText(scheme, "file") {
+            self.SetSecurity(SecurityLevel.Local)
+            return
+        }
+        if !cells.IsText(scheme, "https") {
+            self.SetSecurity(SecurityLevel.Local if AddressIsSecure(.Some(self.Uri())) else SecurityLevel.Insecure)
+            return
+        }
+        if !self.View().IsNone() {
+            match values.Must(self.View()).Certificate() {
+                Some(certificate): {
+                    if certificate.Errors != 0 {
+                        self.SetSecurity(SecurityLevel.Broken)
+                        return
+                    }
+                }
+                None: {}
+            }
+        }
+        self.SetSecurity(SecurityLevel.Secure)
+    }
+
+    fn ApplyZoom(self, level f64) void {
+        if self.View().IsNone() return
+        self.SetZoom(numeric.Clamp(level, 0.3, 5.0))
+        values.Must(self.View()).SetZoom(self.Zoom())
+        const site = AddressSiteKey(.Some(self.Uri()))
+        const def = self.Services().Settings().GetDouble("default-zoom")
+        self.Profile().SetSiteValue(site, "zoom", .None if numeric.Abs(self.Zoom() - def) < 0.001 else .Some(values.Fixed(self.Zoom(), 2)))
+        self.EmitStateChanged()
+    }
+
+    fn ZoomStep(self, direction i32) void {
+        const levels = cells.RealsOf([0.3, 0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0])
+        if direction == 0 {
+            self.ApplyZoom(self.Services().Settings().GetDouble("default-zoom"))
+            return
+        }
+        const current = self.Zoom()
+        if direction > 0 {
+            for l in levels.Items() {
+                if l > current + 0.001 {
+                    self.ApplyZoom(l)
+                    return
+                }
+            }
+        } else {
+            for i in range(levels.Size() - 1, 0 - 1, -1) {
+                if levels.At(i) < current - 0.001 {
+                    self.ApplyZoom(levels.At(i))
+                    return
+                }
+            }
+        }
+    }
+
+    fn BuildFindBar(self) sit.WidgetRef {
+        const bar = sit.NewBox(sit.Orientation.Horizontal, 6)
+        bar.AddCssClass("browser-find-bar")
+        self.SetFindEntry(sinty.NewSearchEntry(i18n.Tr("Find in Page")))
+        self.FindEntry().Root.SetHexpand(true)
+        const owner0 = self.Clone()
+        discard self.FindEntry().Entry.OnSearchChanged(fn() void capture($owner0) { owner0.RunFind(true) })
+        const owner = self.Clone()
+        discard self.FindEntry().Entry.OnActivate(fn() void capture($owner) {
+            owner.FindNext()
+        })
+        const keys = sit.NewEventControllerKey()
+        const owner2 = self.Clone()
+        discard keys.OnKeyPressed(fn(keyval u32, code u32, stateValue u32) bool capture($owner2) {
+            if keyval == sit.KeyEscape() {
+                owner2.CloseFind()
+                return true
+            }
+            if keyval == sit.KeyReturn() && (stateValue & sit.ModifierTypeShiftMask()) != 0 {
+                owner2.FindPrevious()
+                return true
+            }
+            return false
+        })
+        self.FindEntry().Entry.AddController(keys)
+        bar.Append(self.FindEntry().AsWidget())
+        self.SetFindCount(sit.NewLabel(""))
+        self.FindCount().AddCssClass("dim-label")
+        self.FindCount().AddCssClass("numeric")
+        self.FindCount().SetEllipsize(sit.EllipsizeMode.End)
+        self.FindCount().SetVisible(false)
+        const owner3 = self.Clone()
+        discard self.FindCount().OnNotify("label", fn() void capture($owner3) {
+            owner3.FindCount().SetVisible(owner3.FindCount().GetLabel() != "")
+        })
+        bar.Append(self.FindCount())
+        const prev = sit.NewButtonFromIconName("go-up-symbolic")
+        prev.SetTooltipText(i18n.Tr("Previous Match"))
+        prev.AddCssClass("flat")
+        const owner4 = self.Clone()
+        discard prev.OnClicked(fn() void capture($owner4) { discard owner4.FindPrevious() })
+        bar.Append(prev)
+        const next = sit.NewButtonFromIconName("go-down-symbolic")
+        next.SetTooltipText(i18n.Tr("Next Match"))
+        next.AddCssClass("flat")
+        const owner5 = self.Clone()
+        discard next.OnClicked(fn() void capture($owner5) { discard owner5.FindNext() })
+        bar.Append(next)
+        const done = sit.NewButtonWithLabel(i18n.Tr("Done"))
+        const owner6 = self.Clone()
+        discard done.OnClicked(fn() void capture($owner6) { discard owner6.CloseFind() })
+        bar.Append(done)
+        return bar.AsWidget()
+    }
+
+    fn FindTarget(self) Option<webview.WebView> {
+        return self.ReaderView() if self.ReaderActive() else self.View()
+    }
+
+    fn OpenFind(self) void {
+        const target = self.FindTarget()
+        if target.IsNone() || !self.NativePage().IsNull() return
+        self.FindRevealer().SetVisible(true)
+        self.FindRevealer().SetRevealChild(true)
+        discard self.FindEntry().Root.GrabFocus()
+        if self.FindEntry().Entry.GetText() != "" {
+            self.RunFind(true)
+        }
+    }
+
+    fn CloseFind(self) void {
+        self.FindRevealer().SetRevealChild(false)
+        const target = self.FindTarget()
+        if !target.IsNone() {
+            values.Must(target).FindFinish()
+            const focus = self.ReaderFrame() if self.ReaderActive() else self.Frame()
+            if !focus.IsNone() {
+                discard values.Must(focus).GrabFocus()
+            }
+        }
+        self.FindCount().SetLabel("")
+    }
+
+    fn RunFind(self, reset bool) void {
+        const target = self.FindTarget()
+        if target.IsNone() return
+        const controller = values.Must(target)
+        if !self.FindConnected() {
+            self.SetFindConnected(true)
+            const owner = self.Clone()
+            discard controller.OnFind(fn(result webview.WebFindResult) void capture($owner) { owner.showFound(result) })
+        }
+        const text = self.FindEntry().Entry.GetText()
+        if text == "" {
+            controller.FindFinish()
+            self.FindCount().SetLabel("")
+            self.FindEntry().Root.RemoveCssClass("error")
+            return
+        }
+        const options = webview.WebFindCaseInsensitive() | webview.WebFindWrapAround()
+        controller.CountMatches(text, options, 1000)
+        controller.Find(text, options, 1000)
+    }
+
+    fn FindNext(self) void {
+        const target = self.FindTarget() else { return }
+        if !self.FindOpen() {
+            self.OpenFind()
+            return
+        }
+        target.FindNext()
+    }
+
+    fn showFound(self, result webview.WebFindResult) void {
+        if result.Counted {
+            const count = values.IntOfU32(result.Matches)
+            self.FindCount().SetLabel(i18n.Fill1(TrN("%u match", "%u matches", count), format.I32(count)) if count > 0 else i18n.Tr("No matches"))
+            return
+        }
+        if result.Found {
+            self.FindEntry().Root.RemoveCssClass("error")
+            return
+        }
+        self.FindCount().SetLabel(i18n.Tr("No matches"))
+        self.FindEntry().Root.AddCssClass("error")
+    }
+
+    fn FindPrevious(self) void {
+        const target = self.FindTarget()
+        if !target.IsNone() && self.FindOpen() {
+            values.Must(target).FindPrevious()
+        }
+    }
+
+    fn FindText(self, text String) void {
+        self.OpenFind()
+        self.FindEntry().Entry.SetText(text)
+        self.RunFind(true)
+    }
+
+    fn ScheduleReaderProbe(self) void {
+        if self.ReaderProbe() != 0 {
+            discard sit.RemoveSource(self.ReaderProbe())
+        }
+        const owner2 = self.Clone()
+        self.SetReaderProbe(sit.AddTimeout(0, 400, fn() bool capture($owner2) {
+            owner2.SetReaderProbe(0)
+            const owner = owner2.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.ProbeReader()
+            })
+            return false
+        }))
+    }
+
+    fn ProbeReader(self) void {
+        const page = self.View() else { return }
+        const current = cells.OrEmpty(ViewUri(page))
+        const scheme = cells.OrEmpty(AddressSchemeOf(current))
+        if scheme != "http" && scheme != "https" && scheme != "file" return
+        const kind = page.MimeType()
+        if kind != "" && kind != "text/html" && kind != "application/xhtml+xml" return
+        const html = PageSource(page) else { return }
+        if page.Uri() != current return
+        self.SetArticle(ReaderExtract(html, current))
+        self.SetReaderAvailable(!self.Article().IsNull())
+        self.EmitStateChanged()
+    }
+
+    fn ToggleReader(self) void {
+        self.SetReader(!self.ReaderActive())
+    }
+
+    fn ToggleSketch(self) void {
+        if !self.Sketch().IsNull() {
+            const page = self.ReaderView() if self.ReaderActive() else self.View()
+            const shown = self.Stack().GetVisibleChildName() == "sketch"
+            self.Stack().SetVisibleChild(values.Must(page).AsWidget() if shown else self.Sketch().base().AsWidget())
+            return
+        }
+        const target = self.PrintableView() else { return }
+        if self.CapturingSketch() || self.Loading() || AddressIsInternal(.Some(self.Uri())) return
+        self.SetCapturingSketch(true)
+        self.captureSketch(target)
+        self.SetCapturingSketch(false)
+    }
+
+    fn captureSketch(self, target webview.WebView) void {
+        const capturedUri = self.Uri()
+        var offset = 0.0
+        match EvaluateIn(target, "window.scrollY * window.devicePixelRatio", .None) {
+            Ok(position): {
+                if position.IsNumber() { offset = position.Number() }
+            }
+            Err(problem): values.Debug("Page sketch: " + problem.Message)
+        }
+        var picture Option<sit.Texture> = .None
+        match PagePicture(target, true) {
+            Ok(whole): { picture = .Some(whole) }
+            Err(problem): {
+                values.Warn("Full page sketch: " + problem.Message)
+                offset = 0.0
+            }
+        }
+        if picture.IsNone() {
+            match PagePicture(target, false) {
+                Ok(part): { picture = .Some(part) }
+                Err(problem): values.Warn("Page sketch: " + problem.Message)
+            }
+        }
+        const snapshot = picture else { return }
+        if self.Uri() != capturedUri || self.Loading() return
+        self.SetSketch(NewPageSketch(snapshot, capturedUri, offset))
+        const owner = self.Clone()
+        discard self.Sketch().OnClosed(fn() void capture($owner) {
+            owner.Stack().SetVisibleChildName("reader" if owner.ReaderActive() else "web")
+        })
+        discard self.Stack().AddNamed(self.Sketch().base().AsWidget(), "sketch")
+        self.Stack().SetVisibleChild(self.Sketch().base().AsWidget())
+    }
+
+    fn SetReader(self, on bool) void {
+        if on == self.ReaderActive() return
+        if on {
+            if self.Article().IsNull() return
+            if self.ReaderView().IsNone() { self.buildReader() }
+            const page = values.Must(self.ReaderView())
+            page.SetZoom(self.Zoom())
+            page.LoadHtml(ReaderRender(self.Article(), ServicesAccentHex()), ViewUri(values.Must(self.View())))
+            self.SetReaderActive(true)
+            self.Stack().SetVisibleChildName("reader")
+        } else {
+            self.SetReaderActive(false)
+            if self.NativePage().IsNull() && !self.View().IsNone() { self.Stack().SetVisibleChildName("web") }
+        }
+        if self.FindOpen() { self.CloseFind() }
+        self.EmitStateChanged()
+    }
+
+    fn buildReader(self) void {
+        const settings = webview.NewWebSettings()
+        settings.SetFlag("enable-javascript", false)
+        settings.SetFlag("enable-developer-extras", self.Profile().WebSettings().Flag("enable-developer-extras"))
+        var options = webview.NewWebViewOptions()
+        options.Session = self.Profile().Session()
+        options.Context = self.Profile().Context()
+        options.Settings = settings
+        const page = webview.NewWebViewWith(options)
+        page.SetHexpand(true)
+        page.SetVexpand(true)
+        const owner = self.Clone()
+        discard page.OnPolicy(fn(request webview.WebPolicyRequest) webview.WebPolicy capture($owner) {
+            if request.Kind == webview.WebPolicyKind.Response return .Undecided
+            if request.Navigation.Type != webview.WebNavigationType.LinkClicked && request.Kind != webview.WebPolicyKind.NewWindow return .Undecided
+            const target = strings.Copy(request.Navigation.Uri)
+            owner.SetReader(false)
+            owner.Load(target)
+            .Ignore
+        })
+        self.SetReaderView(.Some(page))
+        self.SetReaderFrame(.Some(page))
+        discard self.Stack().AddNamed(page.AsWidget(), "reader")
+    }
+
+    fn PrintableView(self) Option<webview.WebView> {
+        if !self.NativePage().IsNull() return .None
+        return self.ReaderView() if self.ReaderActive() else self.View()
+    }
+
+    fn PrintableFrame(self) Option<webview.WebView> {
+        if !self.NativePage().IsNull() return .None
+        return self.ReaderFrame() if self.ReaderActive() else self.Frame()
+    }
+
+    fn ShowInspector(self) void {
+        const target = self.PrintableFrame()
+        if !target.IsNone() {
+            values.Must(target).ShowInspector()
+        }
+    }
+
+    fn InspectElement(self) void {
+        self.ShowInspector()
+    }
+
+    fn SessionUri(self) Option<String> {
+        if self.PendingUri() != "" return .Some(self.PendingUri())
+        if self.NativePage().IsErrorPage() || self.ReaderActive() return .Some(self.Uri())
+        return .Some(self.Uri())
+    }
+}
+
+fn NoBrowserTab() BrowserTab { BrowserTab { native = .None cell = cells.NullCell<browserTabData>() } }
+
+fn browserTabFields() browserTabData {
+
+    browserTabData {
+        readerFrame = .None
+        related = .None
+        contentManager = .None
+        readerView = .None
+        nativePage = NoNativePage()
+        stack = .None
+        prompts = .None
+        findRevealer = .None
+        findEntry = .None
+        findCount = .None
+        pendingUri = ""
+        nativeBack = ""
+        committedAny = false
+        passwordSite = ""
+        passwordCaptureRevision = 0
+        pendingTitle = ""
+        lastSite = ""
+        blockerOff = false
+        failedCertificate = false
+        failedHost = ""
+        activePrompts = cells.TextMap<sinty.Banner>(fn(value sinty.Banner) sinty.Banner { value })
+        article = NoReaderArticle()
+        siteHandler = 0
+        blockerHandler = 0
+        readerProbe = 0
+        sketch = NoPageSketch()
+        capturingSketch = false
+        quoteAction = .None
+        followAction = .None
+        unnoteAction = .None
+        codeMenu = .None
+        passwordChoices = cells.Handles<Credential>()
+        choiceMenu = .None
+        choiceClosedAt = 0
+        findConnected = false
+        tabId = ""
+        services = NoServices()
+        profile = NoProfile()
+        automated = false
+        uri = ""
+        title = ""
+        favicon = .None
+        loading = false
+        autoRecover = false
+        progress = 0.0
+        canGoBack = false
+        canGoForward = false
+        pinned = false
+        groupId = ""
+        readerAvailable = false
+        readerActive = false
+        playingAudio = false
+        muted = false
+        zoom = 1.0
+        security = SecurityLevel.Internal
+        passwordRevision = 0
+        viewValue = .None
+        frame = .None
+        together = NoBrowseTogether()
+        openRequestedEvent = cells.NewSignal<browserTabOpenRequested>()
+        popupRequestedEvent = cells.NewSignal<browserTabPopupRequested>()
+        closeRequestedEvent = cells.NewSignal<bool>()
+        activateRequestedEvent = cells.NewSignal<bool>()
+        fullscreenChangedEvent = cells.NewSignal<bool>()
+        importRequestedEvent = cells.NewSignal<ImportSource>()
+        focusAddressEvent = cells.NewSignal<bool>()
+        stateChangedEvent = cells.NewSignal<bool>()
+        downloadOnlyEvent = cells.NewSignal<bool>()
+        extensionInstallEvent = cells.NewSignal<String>()
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshBrowserTab() BrowserTab {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    BrowserTab { native = .Some(base) cell = cells.NewCell(browserTabFields()) }
+}
+
+fn NewBrowserTab(servicesValue Services, profile Profile, uri Option<String>, related Option<webview.WebView>, automated bool, id Option<String>) BrowserTab {
+    const made = freshBrowserTab()
+    made.SetTabId(cells.Or(id, values.NewUuid()))
+    made.SetServices(servicesValue.Clone())
+    made.SetProfile(profile.Clone())
+    made.SetAutomated(automated)
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetRelated(related)
+    made.base().SetHexpand(true)
+    made.base().SetVexpand(true)
+    made.base().AddCssClass("browser-tab")
+    made.SetPrompts(sit.NewBox(sit.Orientation.Vertical, 6))
+    made.Prompts().AddCssClass("browser-prompts")
+    made.Prompts().SetVisible(false)
+    made.base().Append(made.Prompts())
+    made.SetStack(sit.NewStack())
+    made.Stack().SetHexpand(true)
+    made.Stack().SetVexpand(true)
+    made.Stack().SetTransitionType(sit.StackTransitionType.Crossfade)
+    made.Stack().SetTransitionDuration(0 if sinty.MotionReduced() else sinty.DurationMs(sinty.Duration.Small))
+    made.base().Append(made.Stack())
+    made.SetFindRevealer(sit.NewRevealer())
+    made.FindRevealer().SetTransitionType(sit.RevealerTransitionType.SlideUp)
+    made.FindRevealer().SetTransitionDuration(0 if sinty.MotionReduced() else sinty.DurationMs(sinty.Duration.Medium))
+    made.FindRevealer().SetChild(made.BuildFindBar())
+    made.FindRevealer().SetVisible(false)
+    const owner = made.Clone()
+    discard made.FindRevealer().OnNotify("child-revealed", fn() void capture($owner) {
+        if !owner.FindRevealer().GetRevealChild() && !owner.FindRevealer().GetChildRevealed() {
+            owner.FindRevealer().SetVisible(false)
+        }
+    })
+    made.base().Append(made.FindRevealer())
+    const owner2 = made.Clone()
+    made.SetSiteHandler(profile.OnSiteChanged(fn(site String, key String) void capture($owner2) { owner2.OnSiteChanged(site, key) }))
+    const owner3 = made.Clone()
+    made.SetBlockerHandler(servicesValue.Blocker().OnChanged(fn() void capture($owner3) { owner3.ApplyBlocker() }))
+    if !related.IsNone() || automated {
+        made.EnsureView()
+        if automated {
+            discard made.ShowPrompt("automation", "system-run-symbolic", i18n.Tr("Browser is being controlled by automation"), .None, .None)
+        }
+    } else {
+        if !uri.IsNone() && !cells.IsText(uri, "") {
+            made.SetPendingUri(cells.OrEmpty(uri))
+        } else {
+            made.SetPendingUri(AddressNewTab())
+        }
+    }
+    made
+}
+
+@threadlocal
+var pageTabs cells.Map<String, weakBrowserTab> = cells.TextMap<weakBrowserTab>(fn(value weakBrowserTab) weakBrowserTab { value.Clone() })
+
+fn rememberTab(page u64, tab BrowserTab) void {
+    pageTabs.With(fn(table cells.Map<String, weakBrowserTab>) void capture(page, tab) { table.Set(format.U64(page), tab.Weak()) })
+}
+
+fn forgetTab(page u64) void {
+    pageTabs.With(fn(table cells.Map<String, weakBrowserTab>) void capture(page) { discard table.Unset(format.U64(page)) })
+}
+
+/// The tab that shows a page of the engine, none when no tab does.
+fn BrowserTabOfPage(page u64) BrowserTab {
+    const known = pageTabs.With(fn(table cells.Map<String, weakBrowserTab>) Option<weakBrowserTab> capture(page) { table.Get(format.U64(page)) })
+    match known {
+        Some(tab): tab.Get()
+        None: NoBrowserTab()
+    }
+}
+
+struct sitePermission {
+    key String
+    message String
+    icon String
+}
+
+/// What to ask for a permission, none for those that are answered without asking.
+fn permissionQuestion(request webview.WebPermission) Option<sitePermission> {
+    match request.Kind {
+        UserMedia: {
+            if request.WantsVideo && request.WantsAudio {
+                return .Some(sitePermission { key = "camera+microphone" message = i18n.Tr("%s wants to use your camera and microphone.") icon = "camera-web-symbolic" })
+            }
+            if request.WantsVideo return .Some(sitePermission { key = "camera" message = i18n.Tr("%s wants to use your camera.") icon = "camera-web-symbolic" })
+            .Some(sitePermission { key = "microphone" message = i18n.Tr("%s wants to use your microphone.") icon = "audio-input-microphone-symbolic" })
+        }
+        Location: .Some(sitePermission { key = "location" message = i18n.Tr("%s wants to know your location.") icon = "find-location-symbolic" })
+        Notifications: .Some(sitePermission { key = "notifications" message = i18n.Tr("%s wants to show notifications.") icon = "preferences-system-notifications-symbolic" })
+        _: .None
+    }
+}
+
+

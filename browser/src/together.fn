@@ -1,0 +1,411 @@
+package browser
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.values
+import sit
+import std.text as strings
+
+struct browseTogetherData {
+    tab weakBrowserTab
+    record Option<Unported_Singularity_Collab_Record>
+    page Option<Unported_Singularity_Collab_Document>
+    notes Option<Unported_Singularity_Collab_Document>
+    form Option<Unported_Singularity_Collab_Document>
+    positions cells.Map<String, f64>
+    places cells.Map<String, String>
+    pageReady bool
+    session Option<Unported_Singularity_Collab_Session>
+    following String
+    peopleChangedEvent cells.Signal<bool>
+    endedEvent cells.Signal<bool>
+    messageEvent cells.Signal<String>
+}
+
+struct BrowseTogether implements cells.Handle<BrowseTogether> {
+    cell cells.Cell<browseTogetherData>
+
+    fn Clone(self) BrowseTogether { BrowseTogether { cell = self.cell.Clone() } }
+
+    fn Same(self, other BrowseTogether) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Tab(self) BrowserTab { cells.Read(self.cell, fn(data browseTogetherData) BrowserTab { data.tab.Get() }) }
+
+    fn SetTab(self, value BrowserTab) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.tab = value.Weak() }) }
+
+    fn Record(self) Unported_Singularity_Collab_Record { cells.Read(self.cell, fn(data browseTogetherData) Unported_Singularity_Collab_Record { values.Must(data.record) }) }
+
+    fn SetRecord(self, value Unported_Singularity_Collab_Record) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.record = .Some(value) }) }
+
+    fn Page(self) Unported_Singularity_Collab_Document { cells.Read(self.cell, fn(data browseTogetherData) Unported_Singularity_Collab_Document { values.Must(data.page) }) }
+
+    fn SetPage(self, value Unported_Singularity_Collab_Document) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.page = .Some(value) }) }
+
+    fn Notes(self) Unported_Singularity_Collab_Document { cells.Read(self.cell, fn(data browseTogetherData) Unported_Singularity_Collab_Document { values.Must(data.notes) }) }
+
+    fn SetNotes(self, value Unported_Singularity_Collab_Document) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.notes = .Some(value) }) }
+
+    fn Form(self) Unported_Singularity_Collab_Document { cells.Read(self.cell, fn(data browseTogetherData) Unported_Singularity_Collab_Document { values.Must(data.form) }) }
+
+    fn SetForm(self, value Unported_Singularity_Collab_Document) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.form = .Some(value) }) }
+
+    fn Positions(self) cells.Map<String, f64> { cells.Read(self.cell, fn(data browseTogetherData) cells.Map<String, f64> { data.positions.Clone() }) }
+
+    fn SetPositions(self, value cells.Map<String, f64>) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.positions = value.Clone() }) }
+
+    fn Places(self) cells.Map<String, String> { cells.Read(self.cell, fn(data browseTogetherData) cells.Map<String, String> { data.places.Clone() }) }
+
+    fn SetPlaces(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.places = value.Clone() }) }
+
+    fn PageReady(self) bool { cells.Read(self.cell, fn(data browseTogetherData) bool { data.pageReady }) }
+
+    fn SetPageReady(self, value bool) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.pageReady = value }) }
+
+    fn Session(self) Unported_Singularity_Collab_Session { cells.Read(self.cell, fn(data browseTogetherData) Unported_Singularity_Collab_Session { values.Must(data.session) }) }
+
+    fn SetSession(self, value Unported_Singularity_Collab_Session) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.session = .Some(value) }) }
+
+    fn Following(self) String { cells.Read(self.cell, fn(data browseTogetherData) String { strings.Copy(data.following) }) }
+
+    fn SetFollowing(self, value String) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.following = strings.Copy(value) }) }
+
+    fn OnPeopleChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<bool> { data.peopleChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitPeopleChanged(self) void { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<bool> { data.peopleChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetPeopleChanged(self, id u64) void { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<bool> { data.peopleChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnEnded(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<bool> { data.endedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitEnded(self) void { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<bool> { data.endedEvent.Clone() }).Emit(true) }
+
+    fn ForgetEnded(self, id u64) void { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<bool> { data.endedEvent.Clone() }).Disconnect(id) }
+
+    fn OnMessage(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<String> { data.messageEvent.Clone() }).Connect($handler) }
+
+    fn EmitMessage(self, text String) void { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<String> { data.messageEvent.Clone() }).Emit(text) }
+
+    fn ForgetMessage(self, id u64) void { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<String> { data.messageEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<bool> { data.peopleChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<bool> { data.endedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<String> { data.messageEvent.Clone() }).Disconnect(id)
+    }
+
+    fn People(self) cells.List<String> {
+        return unported("together:109", "member Singularity.Collab.Session.people of Singularity.Collab.Session")
+    }
+
+    fn Invite(self, anchor sit.WidgetRef) void {
+        unported("together:113", "call Singularity.Collab.Session.pick_and_share on Singularity.Collab.Session")
+    }
+
+    fn Stop(self) void {
+        self.Run("window.__sintyTogether.stop()")
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            unported("together:118", "call Singularity.Collab.Session.stop on Singularity.Collab.Session")
+        })
+    }
+
+    fn Follow(self, name String) void {
+        self.SetFollowing("" if self.Following() == name else strings.Copy(name))
+        if self.Following() == "" || !self.Positions().Has(self.Following()) return
+        const url = cells.Or(self.Places().Get(self.Following()), "")
+        if BrowseTogetherIsWeb(.Some(strings.Copy(url))) && url != self.Tab().Uri() {
+            self.Tab().Load(url)
+            return
+        }
+        self.Run("window.__sintyTogether.scroll(" + BrowseTogetherNumber(values.ValueOr<f64>(self.Positions().Get(self.Following()), values.Gap())) + ")")
+    }
+
+    fn Navigated(self, url String) void {
+        self.SetPageReady(false)
+        if !BrowseTogetherIsWeb(.Some(strings.Copy(url))) || cells.IsText(unported("together:134", "call Singularity.Collab.Document.get on Singularity.Collab.Document"), url) return
+        unported("together:135", "call Singularity.Collab.Document.set on Singularity.Collab.Document")
+        unported("together:136", "call Singularity.Collab.Document.set on Singularity.Collab.Document")
+    }
+
+    fn AddNote(self, comment String) void {
+        var quote = ""
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = EvaluateIn(values.Must(self.Tab().View()), "window.__sintyTogether.selection()", .Some(BrowseTogetherWorld())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const v = got.Clone()
+            quote = cells.Strip(v.Text())
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("together: " + e.Message)
+            }
+            None: {}
+        }
+        if quote == "" {
+            self.EmitMessage(i18n.Tr("Select some text on the page first"))
+            return
+        }
+        const o = jsondoc.NewObject()
+        o.SetStringMember("url", self.Tab().Uri())
+        o.SetStringMember("quote", quote)
+        o.SetStringMember("comment", comment)
+        o.SetStringMember("author", values.RealName() if values.RealName() != "Unknown" else values.UserName())
+        unported("together:156", "call Singularity.Collab.Document.set on Singularity.Collab.Document")
+        self.PushNotes()
+    }
+
+    fn PageNotes(self) cells.Map<String, String> {
+        const map = cells.TextTable().Ordered(cells.CompareTexts)
+        const table = unported("together:162", "call Singularity.Collab.Document.values on Singularity.Collab.Document")
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const n = unported("together:163", "function Singularity.Collab.Shared.decode")
+            if n.IsNull() || n.GetStringMemberWithDefault("url", "") != self.Tab().Uri() continue
+            map.Set(strings.Copy(key), n.GetStringMemberWithDefault("quote", ""))
+        }
+        return map
+    }
+
+    fn RemoveNote(self, id String) void {
+        unported("together:171", "call Singularity.Collab.Document.set on Singularity.Collab.Document")
+        self.PushNotes()
+    }
+
+    fn OnMessage(self, data String) void {
+        const o = unported("together:176", "function Singularity.Collab.Shared.decode")
+        if o.IsNull() return
+        const subject = o.GetStringMemberWithDefault("t", "")
+        if subject == "ready" {
+            self.StartPage()
+        }
+        if subject == "field" {
+            unported("together:183", "call Singularity.Collab.Document.set on Singularity.Collab.Document")
+        }
+        if subject == "scroll" {
+            self.SendPosition(o.GetDoubleMember("y") if o.HasMember("y") else 0.0)
+        }
+        if subject == "unnote" {
+            self.RemoveNote(o.GetStringMemberWithDefault("id", ""))
+        }
+    }
+
+    fn StartPage(self) void {
+        self.SetPageReady(true)
+        self.Run("window.__sintyTogether.start()")
+        const valuesValue = jsondoc.NewObject()
+        const prefix = self.Tab().Uri() + "\n"
+        const table = unported("together:201", "call Singularity.Collab.Document.values on Singularity.Collab.Document")
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if strings.StartsWith(key, prefix) {
+                valuesValue.SetStringMember(cells.Substring(key, cells.Length(prefix), -1), entry)
+            }
+        }
+        self.Run("window.__sintyTogether.fields(" + BrowseTogetherJson(valuesValue) + ")")
+        self.PushNotes()
+        self.PushPeople()
+    }
+
+    fn SendPosition(self, y f64) void {
+        const stateValue = jsondoc.NewObject()
+        stateValue.SetDoubleMember("y", y)
+        stateValue.SetStringMember("url", self.Tab().Uri())
+        unported("together:213", "call Singularity.Collab.Shared.set_presence on Singularity.Collab.Record")
+    }
+
+    fn FieldKey(self, field String) String {
+        return self.Tab().Uri() + "\n" + field
+    }
+
+    fn FieldOf(self, key String, &field String) bool {
+        const prefix = self.Tab().Uri() + "\n"
+        field = cells.Substring(key, cells.Length(prefix), -1) if strings.StartsWith(key, prefix) else ""
+        return strings.Copy(field) != ""
+    }
+
+    fn PushNotes(self) void {
+        if !self.PageReady() return
+        const list = jsondoc.NewArray()
+        const table = unported("together:229", "call Singularity.Collab.Document.values on Singularity.Collab.Document")
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const n = unported("together:230", "function Singularity.Collab.Shared.decode")
+            if n.IsNull() || n.GetStringMemberWithDefault("url", "") != self.Tab().Uri() continue
+            n.SetStringMember("id", key)
+            list.AddObjectElement(n)
+        }
+        const node = jsondoc.NewNode(jsondoc.NodeType.Array)
+        node.SetArray(list)
+        self.Run("window.__sintyTogether.notes(" + jsondoc.ToString(node, false) + ")")
+    }
+
+    fn PushPeople(self) void {
+        if !self.PageReady() return
+        const list = jsondoc.NewArray()
+        const table = self.Positions()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if cells.Or(self.Places().Get(key), "") != self.Tab().Uri() continue
+            const p = jsondoc.NewObject()
+            p.SetStringMember("name", key)
+            p.SetStringMember("color", sinty.PresenceColorsForId(key))
+            const found = entry
+            p.SetDoubleMember("y", found if !values.IsGap(found) else 0.0)
+            list.AddObjectElement(p)
+        }
+        const node = jsondoc.NewNode(jsondoc.NodeType.Array)
+        node.SetArray(list)
+        self.Run("window.__sintyTogether.people(" + jsondoc.ToString(node, false) + ")")
+    }
+
+    fn Run(self, code String) void {
+        if self.Tab().View().IsNone() return
+        const owner = self.Clone()
+        const code2 = strings.Copy(code)
+        fibers.Start(fn() void capture($owner, $code2) {
+            const outcome = EvaluateIn(values.Must(owner.Tab().View()), "window.__sintyTogether && " + code2, .Some(BrowseTogetherWorld()))
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard got
+                break
+            }
+            match failure {
+                Some(e): {
+                    values.Debug("together: " + e.Message)
+                }
+                None: {}
+            }
+        })
+    }
+}
+
+fn NoBrowseTogether() BrowseTogether { BrowseTogether { cell = cells.NullCell<browseTogetherData>() } }
+
+fn browseTogetherFields() browseTogetherData {
+
+    browseTogetherData {
+        tab = NoBrowserTab().Weak()
+        record = .None
+        page = .None
+        notes = .None
+        form = .None
+        positions = cells.TextMap<f64>(fn(value f64) f64 { value })
+        places = cells.TextTable()
+        pageReady = false
+        session = .None
+        following = ""
+        peopleChangedEvent = cells.NewSignal<bool>()
+        endedEvent = cells.NewSignal<bool>()
+        messageEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshBrowseTogether() BrowseTogether {
+
+    BrowseTogether { cell = cells.NewCell(browseTogetherFields()) }
+}
+
+fn NewBrowseTogether(tab BrowserTab, record Unported_Singularity_Collab_Record, title String) BrowseTogether {
+    const made = freshBrowseTogether()
+    made.SetTab(tab.Clone())
+    made.SetRecord(record)
+    made.SetPage(values.Must(unported("together:25", "call Singularity.Collab.Record.document on Singularity.Collab.Record")))
+    made.SetNotes(values.Must(unported("together:26", "call Singularity.Collab.Record.document on Singularity.Collab.Record")))
+    made.SetForm(values.Must(unported("together:27", "call Singularity.Collab.Record.document on Singularity.Collab.Record")))
+    made.SetSession(unported("together:28", "new Singularity.Collab.Session (Singularity.Collab.Session)"))
+    unported("together:29", "signal Singularity.Collab.Document.changed")
+    unported("together:32", "signal Singularity.Collab.Document.changed")
+    unported("together:33", "signal Singularity.Collab.Document.changed")
+    unported("together:37", "signal Singularity.Collab.Shared.presence")
+    unported("together:45", "signal Singularity.Collab.Session.person_joined")
+    unported("together:51", "signal Singularity.Collab.Session.person_left")
+    unported("together:59", "signal Singularity.Collab.Session.closed")
+    made
+}
+
+fn BrowseTogetherWorld() String { "singularity-together" }
+
+fn BrowseTogetherHandler() String { "singularityTogether" }
+
+fn BrowseTogetherNewRecord() Unported_Singularity_Collab_Record {
+    const r = unported("together:66", "new Singularity.Collab.Record (Singularity.Collab.Record)")
+    unported("together:67", "call Singularity.Collab.Record.add on Singularity.Collab.Record")
+    unported("together:68", "call Singularity.Collab.Record.add on Singularity.Collab.Record")
+    unported("together:69", "call Singularity.Collab.Record.add on Singularity.Collab.Record")
+    return r
+}
+
+fn BrowseTogetherHost(tab BrowserTab) BrowseTogether {
+    const r = BrowseTogetherNewRecord()
+    const start = cells.TextTable()
+    start.Set("url", tab.Uri())
+    start.Set("title", tab.DisplayTitle())
+    unported("together:78", "call Singularity.Collab.Document.load_values on Singularity.Collab.Document?")
+    const t = NewBrowseTogether(tab, r, tab.DisplayTitle())
+    t.StartPage()
+    return t
+}
+
+fn BrowseTogetherJoin(tab BrowserTab, sessionId String, title String, snapshot String, from String) BrowseTogether {
+    const r = BrowseTogetherNewRecord()
+    unported("together:86", "call Singularity.Collab.Record.load on Singularity.Collab.Record")
+    const t = NewBrowseTogether(tab, r, title)
+    unported("together:88", "call Singularity.Collab.Session.join on Singularity.Collab.Session")
+    const url = cells.Or(unported("together:89", "call Singularity.Collab.Document.get on Singularity.Collab.Document?"), "")
+    if BrowseTogetherIsWeb(.Some(strings.Copy(url))) && url != tab.Uri() {
+        tab.Load(url)
+    } else {
+        t.StartPage()
+    }
+    return t
+}
+
+fn BrowseTogetherIsWeb(url Option<String>) bool {
+    if url.IsNone() return false
+    const scheme = platform.UriPeekScheme(cells.OrEmpty(url))
+    return cells.IsText(scheme, "https") || cells.IsText(scheme, "http")
+}
+
+fn BrowseTogetherPayloadFor(tab BrowserTab) String {
+    const o = jsondoc.NewObject()
+    o.SetStringMember("url", tab.Uri())
+    o.SetStringMember("title", tab.DisplayTitle())
+    return unported("together:105", "function Singularity.Collab.Shared.encode")
+}
+
+fn BrowseTogetherJson(o jsondoc.Object) String {
+    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    node.SetObject(o)
+    return jsondoc.ToString(node, false)
+}
+
+fn BrowseTogetherNumber(v f64) String {
+    const found = v
+    return unported("together:275", "call double.to_str on double?")
+}
+
+fn BrowseTogetherJsString(s String) String {
+    const node = jsondoc.NewNode(jsondoc.NodeType.Value)
+    node.SetString(s)
+    return values.Replaced(values.Replaced(values.Replaced(jsondoc.ToString(node, false), "<", "\\u003c"), " ", "\\u2028"), " ", "\\u2029")
+}
+
+fn BrowseTogetherScript() String {
+    return "(function () {\n  if (window.__sintyTogether) return;\n  var post = function (m) { window.webkit.messageHandlers.singularityTogether.postMessage (JSON.stringify (m)); };\n  var active = false, applying = false, notes = [], people = [], bar = null, timer = 0;\n  var SKIP = ['password', 'hidden', 'file', 'submit', 'button', 'reset', 'image'];\n  function fields () { return Array.prototype.slice.call (document.querySelectorAll ('input,textarea,select')); }\n  function keyOf (el) {\n    if (!el || !el.tagName) return null;\n    var tag = el.tagName.toLowerCase ();\n    if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') return null;\n    var type = (el.type || '').toLowerCase ();\n    if (SKIP.indexOf (type) >= 0) return null;\n    var ac = (el.getAttribute ('autocomplete') || '').toLowerCase ();\n    if (ac.indexOf ('cc-') >= 0 || ac.indexOf ('password') >= 0 || ac === 'one-time-code') return null;\n    var form = el.form ? Array.prototype.indexOf.call (document.forms, el.form) : -1;\n    var name = el.name || el.id || ('#' + fields ().indexOf (el));\n    if (type === 'radio') name += '=' + el.value;\n    return form + '|' + tag + '|' + name;\n  }\n  function valueOf (el) {\n    var type = (el.type || '').toLowerCase ();\n    if (type === 'checkbox' || type === 'radio') return el.checked ? '1' : '0';\n    return el.value;\n  }\n  function setValue (el, v) {\n    var type = (el.type || '').toLowerCase ();\n    if (type === 'checkbox' || type === 'radio') {\n      el.checked = v === '1';\n    } else {\n      var proto = Object.getPrototypeOf (el);\n      var desc = Object.getOwnPropertyDescriptor (proto, 'value');\n      if (desc && desc.set) desc.set.call (el, v); else el.value = v;\n    }\n    el.dispatchEvent (new Event ('input', { bubbles: true }));\n    el.dispatchEvent (new Event ('change', { bubbles: true }));\n  }\n  function onEdit (e) {\n    if (!active || applying) return;\n    var k = keyOf (e.target);\n    if (k) post ({ t: 'field', k: k, v: valueOf (e.target) });\n  }\n  document.addEventListener ('input', onEdit, true);\n  document.addEventListener ('change', onEdit, true);\n  function ratio () {\n    var max = Math.max (1, document.documentElement.scrollHeight - window.innerHeight);\n    return Math.min (1, Math.max (0, window.scrollY / max));\n  }\n  window.addEventListener ('scroll', function () {\n    if (!active || applying) return;\n    clearTimeout (timer);\n    timer = setTimeout (function () { post ({ t: 'scroll', y: ratio () }); }, 120);\n  }, { passive: true });\n  function clearMarks () {\n    document.querySelectorAll ('mark[data-sinty-note]').forEach (function (m) {\n      var parent = m.parentNode;\n      while (m.firstChild) parent.insertBefore (m.firstChild, m);\n      parent.removeChild (m);\n      parent.normalize ();\n    });\n  }\n  function textNodes () {\n    var list = [], walker = document.createTreeWalker (document.body, NodeFilter.SHOW_TEXT, {\n      acceptNode: function (n) {\n        var p = n.parentNode;\n        if (!p || p.closest ('script,style,noscript,textarea,[data-sinty-bar]')) return NodeFilter.FILTER_REJECT;\n        return NodeFilter.FILTER_ACCEPT;\n      }\n    });\n    var n;\n    while ((n = walker.nextNode ())) list.push (n);\n    return list;\n  }\n  function mark (note) {\n    var nodes = textNodes (), whole = '', starts = [];\n    nodes.forEach (function (n) { starts.push (whole.length); whole += n.data; });\n    var at = whole.indexOf (note.quote);\n    if (at < 0) return;\n    var end = at + note.quote.length;\n    var title = note.author + (note.comment ? ': ' + note.comment : '');\n    for (var i = nodes.length - 1; i >= 0; i--) {\n      var s = starts[i], e = s + nodes[i].data.length;\n      if (e <= at || s >= end) continue;\n      var node = nodes[i];\n      var from = Math.max (0, at - s), to = Math.min (node.data.length, end - s);\n      if (to < node.data.length) node.splitText (to);\n      if (from > 0) node = node.splitText (from);\n      var m = document.createElement ('mark');\n      m.setAttribute ('data-sinty-note', note.id);\n      m.title = title;\n      m.style.cssText = 'background:rgba(255,213,79,.55);color:inherit;border-radius:2px;cursor:help;';\n      node.parentNode.insertBefore (m, node);\n      m.appendChild (node);\n    }\n  }\n  function render () {\n    clearMarks ();\n    if (!active) return;\n    notes.forEach (mark);\n  }\n  function drawPeople () {\n    if (bar) bar.remove ();\n    bar = null;\n    if (!active || people.length === 0) return;\n    bar = document.createElement ('div');\n    bar.setAttribute ('data-sinty-bar', '');\n    bar.style.cssText = 'position:fixed;top:0;right:0;bottom:0;width:0;z-index:2147483647;pointer-events:none;';\n    people.forEach (function (p) {\n      var chip = document.createElement ('div');\n      chip.textContent = p.name;\n      chip.title = p.name;\n      chip.style.cssText = 'position:absolute;right:6px;transform:translateY(-50%);pointer-events:auto;cursor:pointer;white-space:nowrap;font:600 12px system-ui,sans-serif;color:#fff;padding:3px 8px;border-radius:999px;box-shadow:0 1px 3px rgba(0,0,0,.3);background:' + p.color + ';top:' + (8 + p.y * (window.innerHeight - 16)) + 'px;';\n      chip.addEventListener ('click', function () { api.scroll (p.y); });\n      bar.appendChild (chip);\n    });\n    document.documentElement.appendChild (bar);\n  }\n  var api = {\n    start: function () { active = true; render (); drawPeople (); },\n    stop: function () { active = false; notes = []; people = []; render (); drawPeople (); },\n    field: function (k, v) {\n      applying = true;\n      fields ().forEach (function (el) { if (keyOf (el) === k && valueOf (el) !== v) setValue (el, v); });\n      applying = false;\n    },\n    fields: function (map) { for (var k in map) api.field (k, map[k]); },\n    scroll: function (y) {\n      applying = true;\n      var max = Math.max (0, document.documentElement.scrollHeight - window.innerHeight);\n      window.scrollTo ({ top: y * max, behavior: 'smooth' });\n      setTimeout (function () { applying = false; }, 600);\n    },\n    notes: function (list) { notes = list; render (); },\n    people: function (list) { people = list; drawPeople (); },\n    selection: function () { return window.getSelection ().toString (); }\n  };\n  window.__sintyTogether = api;\n  window.addEventListener ('resize', drawPeople);\n  post ({ t: 'ready' });\n}) ();"
+}

@@ -1,0 +1,113 @@
+package browser
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import sinty.webview
+
+struct automationData {
+    app weakBrowserApp
+    window BrowserWindow
+}
+
+struct Automation implements cells.Handle<Automation> {
+    cell cells.Cell<automationData>
+
+    fn Clone(self) Automation { Automation { cell = self.cell.Clone() } }
+
+    fn Same(self, other Automation) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) BrowserApp { cells.Read(self.cell, fn(data automationData) BrowserApp { data.app.Get() }) }
+
+    fn SetApp(self, value BrowserApp) void { self.cell.Edit(fn(&data automationData) void capture(value) { data.app = value.Weak() }) }
+
+    fn Window(self) BrowserWindow { cells.Read(self.cell, fn(data automationData) BrowserWindow { data.window.Clone() }) }
+
+    fn SetWindow(self, value BrowserWindow) void { self.cell.Edit(fn(&data automationData) void capture(value) { data.window = value.Clone() }) }
+
+    fn Started(self, session webview.WebAutomation) void {
+        const parts = cells.Split(Version(), ".", 0)
+        session.SetApplication("Singularity Browser", versionPart(parts, 0), versionPart(parts, 1), versionPart(parts, 2))
+        const owner = self.Clone()
+        discard session.OnCreateView(fn() u64 capture($owner) { owner.CreateView().Page() })
+    }
+
+    fn CreateView(self) webview.WebView {
+        if self.Window().IsNull() || !self.Window().base().Window.GetVisible() {
+            self.SetWindow(self.App().CreateWindow(false))
+            self.Window().base().Present()
+        }
+        const tab = self.Window().AddAutomationTab()
+        return values.Must(tab.View())
+    }
+}
+
+fn NoAutomation() Automation { Automation { cell = cells.NullCell<automationData>() } }
+
+fn automationFields() automationData {
+
+    automationData {
+        app = NoBrowserApp().Weak()
+        window = NoBrowserWindow()
+    }
+}
+
+fn freshAutomation() Automation {
+
+    Automation { cell = cells.NewCell(automationFields()) }
+}
+
+fn NewAutomation(app BrowserApp, profile Profile) Automation {
+    const made = freshAutomation()
+    made.SetApp(app.Clone())
+    const owner = made.Clone()
+    discard profile.Context().OnAutomation(fn(session webview.WebAutomation) void capture($owner) { owner.Started(session) })
+    made
+}
+
+@threadlocal
+var automationRequestedKept bool = false
+
+fn AutomationRequested() bool { automationRequestedKept.With(fn(value bool) bool { value }) }
+
+fn SetAutomationRequested(fresh bool) void {
+    automationRequestedKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var automationHiddenKept bool = false
+
+fn AutomationHidden() bool { automationHiddenKept.With(fn(value bool) bool { value }) }
+
+fn SetAutomationHidden(fresh bool) void {
+    automationHiddenKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+fn AutomationParse(args cells.List<String>) void {
+    for a in args.Items() {
+        if a == "--automation" {
+            SetAutomationRequested(true)
+        } else {
+            if a == "--automation-hidden" {
+                SetAutomationHidden(true)
+            }
+        }
+    }
+    const env = values.EnvironmentText("FOTONE_AUTOMATION_HIDDEN")
+    if !env.IsNone() && !cells.IsText(env, "") && !cells.IsText(env, "0") {
+        SetAutomationHidden(true)
+    }
+    if AutomationHidden() {
+        discard platform.SetEnvironment("FOTONE_AUTOMATION_HIDDEN", "1", true)
+    }
+}
+
+fn versionPart(parts cells.List<String>, index i32) u32 {
+    if index >= parts.Size() return 0
+    const number = u32.From(values.ParseLong(parts.At(index), 10)) else { return 0 }
+    number
+}

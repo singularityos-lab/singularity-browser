@@ -1,0 +1,75 @@
+package browser
+
+import sinty.cells
+import sinty.values
+import std.text as strings
+
+struct pageCollabBusData {
+    app weakBrowserApp
+}
+
+struct PageCollabBus implements cells.Handle<PageCollabBus> {
+    cell cells.Cell<pageCollabBusData>
+
+    fn Clone(self) PageCollabBus { PageCollabBus { cell = self.cell.Clone() } }
+
+    fn Same(self, other PageCollabBus) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) BrowserApp { cells.Read(self.cell, fn(data pageCollabBusData) BrowserApp { data.app.Get() }) }
+
+    fn SetApp(self, value BrowserApp) void { self.cell.Edit(fn(&data pageCollabBusData) void capture(value) { data.app = value.Weak() }) }
+
+    fn Receive(self, title String, payload String, from String) Result<bool, values.Fault> {
+        const o = unported("collab_bus:12", "function Singularity.Collab.Shared.decode")
+        const url = o.GetStringMemberWithDefault("url", "") if !o.IsNull() else ""
+        if !BrowseTogetherIsWeb(.Some(strings.Copy(url))) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", "not a web page"))
+        }
+        discard self.App().OpenSharedPage(url)
+        .Ok(true)
+    }
+
+    fn Join(self, session String, title String, snapshot String, role String, from String) Result<bool, values.Fault> {
+        const probe = unported("collab_bus:19", "new Singularity.Collab.Document (Singularity.Collab.Document)")
+        const whole = unported("collab_bus:20", "function Singularity.Collab.Shared.decode")
+        if !whole.IsNull() {
+            unported("collab_bus:21", "call Singularity.Collab.Document.load on Singularity.Collab.Document")
+        }
+        if !BrowseTogetherIsWeb(unported("collab_bus:22", "call Singularity.Collab.Document.get on Singularity.Collab.Document")) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", "not a web page"))
+        }
+        const tab = self.App().OpenSharedPage("about:blank")
+        const win = unported("collab_bus:24", "cast from Sit.Root? to Singularity.Apps.Browser.BrowserWindow?")
+        const together = BrowseTogetherJoin(tab, session, title, snapshot, from)
+        if !win.IsNull() {
+            win.AttachTogether(tab, together)
+        } else {
+            tab.SetTogether(together.Clone())
+        }
+        .Ok(true)
+    }
+}
+
+fn NoPageCollabBus() PageCollabBus { PageCollabBus { cell = cells.NullCell<pageCollabBusData>() } }
+
+fn pageCollabBusFields() pageCollabBusData {
+
+    pageCollabBusData {
+        app = NoBrowserApp().Weak()
+    }
+}
+
+fn freshPageCollabBus() PageCollabBus {
+
+    PageCollabBus { cell = cells.NewCell(pageCollabBusFields()) }
+}
+
+fn NewPageCollabBus(app BrowserApp) PageCollabBus {
+    const made = freshPageCollabBus()
+    made.SetApp(app.Clone())
+    made
+}

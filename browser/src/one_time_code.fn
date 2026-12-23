@@ -1,0 +1,172 @@
+package browser
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.values
+import std.text as strings
+
+struct heldCodeInfoData {
+    id u32
+    code String
+    serviceValue String
+    domain String
+    app String
+}
+
+struct HeldCodeInfo implements cells.Handle<HeldCodeInfo> {
+    cell cells.Cell<heldCodeInfoData>
+
+    fn Clone(self) HeldCodeInfo { HeldCodeInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other HeldCodeInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) u32 { cells.Read(self.cell, fn(data heldCodeInfoData) u32 { data.id }) }
+
+    fn SetIdValue(self, value u32) void { self.cell.Edit(fn(&data heldCodeInfoData) void capture(value) { data.id = value }) }
+
+    fn Code(self) String { cells.Read(self.cell, fn(data heldCodeInfoData) String { strings.Copy(data.code) }) }
+
+    fn SetCode(self, value String) void { self.cell.Edit(fn(&data heldCodeInfoData) void capture(value) { data.code = strings.Copy(value) }) }
+
+    fn Service(self) String { cells.Read(self.cell, fn(data heldCodeInfoData) String { strings.Copy(data.serviceValue) }) }
+
+    fn SetService(self, value String) void { self.cell.Edit(fn(&data heldCodeInfoData) void capture(value) { data.serviceValue = strings.Copy(value) }) }
+
+    fn Domain(self) String { cells.Read(self.cell, fn(data heldCodeInfoData) String { strings.Copy(data.domain) }) }
+
+    fn SetDomain(self, value String) void { self.cell.Edit(fn(&data heldCodeInfoData) void capture(value) { data.domain = strings.Copy(value) }) }
+
+    fn App(self) String { cells.Read(self.cell, fn(data heldCodeInfoData) String { strings.Copy(data.app) }) }
+
+    fn SetApp(self, value String) void { self.cell.Edit(fn(&data heldCodeInfoData) void capture(value) { data.app = strings.Copy(value) }) }
+}
+
+fn NoHeldCodeInfo() HeldCodeInfo { HeldCodeInfo { cell = cells.NullCell<heldCodeInfoData>() } }
+
+fn heldCodeInfoFields() heldCodeInfoData {
+
+    heldCodeInfoData {
+        id = 0
+        code = ""
+        serviceValue = ""
+        domain = ""
+        app = ""
+    }
+}
+
+fn freshHeldCodeInfo() HeldCodeInfo {
+
+    HeldCodeInfo { cell = cells.NewCell(heldCodeInfoFields()) }
+}
+
+fn NewHeldCodeInfo() HeldCodeInfo {
+    const made = freshHeldCodeInfo()
+    made
+}
+
+struct oneTimeCodeClientData {
+    bus appcore.BusLink
+}
+
+struct OneTimeCodeClient implements cells.Handle<OneTimeCodeClient> {
+    cell cells.Cell<oneTimeCodeClientData>
+
+    fn Clone(self) OneTimeCodeClient { OneTimeCodeClient { cell = self.cell.Clone() } }
+
+    fn Same(self, other OneTimeCodeClient) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Bus(self) appcore.BusLink { cells.Read(self.cell, fn(data oneTimeCodeClientData) appcore.BusLink { data.bus.Clone() }) }
+
+    fn SetBus(self, value appcore.BusLink) void { self.cell.Edit(fn(&data oneTimeCodeClientData) void capture(value) { data.bus = value.Clone() }) }
+
+    fn Latest(self) HeldCodeInfo {
+        if self.Bus().IsNull() return NoHeldCodeInfo()
+        const reply = self.Bus().CallRunning(OneTimeCodeClientName(), OneTimeCodeClientPath(), OneTimeCodeClientIface(), "Latest", appcore.NoVariant(), "(bussssx)", 1000) else { return NoHeldCodeInfo() }
+        const expires = reply.GetChildValue(6).GetInt64()
+        if !reply.GetChildValue(0).GetBoolean() || expires <= values.RealMicros() / 1000000 return NoHeldCodeInfo()
+        const info = NewHeldCodeInfo()
+        info.SetIdValue(reply.GetChildValue(1).GetUint32())
+        info.SetCode(reply.GetChildValue(2).GetString())
+        info.SetService(reply.GetChildValue(3).GetString())
+        info.SetDomain(reply.GetChildValue(4).GetString())
+        info.SetApp(reply.GetChildValue(5).GetString())
+        info
+    }
+
+    fn NotifyCall(self, method String, args appcore.Variant) void {
+        if self.Bus().IsNull() return
+        const bus = self.Bus()
+        const name = strings.Copy(method)
+        const given = args.Clone()
+        fibers.Start(fn() void capture($bus, $name, $given) {
+            discard bus.CallRunning(OneTimeCodeClientName(), OneTimeCodeClientPath(), OneTimeCodeClientIface(), name, given, "", 1000)
+        })
+    }
+}
+
+fn NoOneTimeCodeClient() OneTimeCodeClient { OneTimeCodeClient { cell = cells.NullCell<oneTimeCodeClientData>() } }
+
+fn oneTimeCodeClientFields() oneTimeCodeClientData {
+
+    oneTimeCodeClientData {
+        bus = .None
+    }
+}
+
+fn freshOneTimeCodeClient() OneTimeCodeClient {
+
+    OneTimeCodeClient { cell = cells.NewCell(oneTimeCodeClientFields()) }
+}
+
+fn NewOneTimeCodeClient() OneTimeCodeClient {
+    const made = freshOneTimeCodeClient()
+    match appcore.SessionLink() {
+        Ok(link): { made.SetBus(link) }
+        Err(problem): { discard problem }
+    }
+    made
+}
+
+fn OneTimeCodeClientWorld() String { "singularity-one-time-code" }
+
+fn OneTimeCodeClientHandler() String { "singularityOneTimeCode" }
+
+fn OneTimeCodeClientName() String { "dev.sinty.OneTimeCodes" }
+
+fn OneTimeCodeClientPath() String { "/dev/sinty/OneTimeCodes" }
+
+fn OneTimeCodeClientIface() String { "dev.sinty.OneTimeCodes1" }
+
+@threadlocal
+var oneTimeCodeClientInstanceKept OneTimeCodeClient = NoOneTimeCodeClient()
+
+fn OneTimeCodeClientInstance() OneTimeCodeClient { oneTimeCodeClientInstanceKept.With(fn(value OneTimeCodeClient) OneTimeCodeClient { value.Clone() }) }
+
+fn SetOneTimeCodeClientInstance(fresh OneTimeCodeClient) void {
+    oneTimeCodeClientInstanceKept.Edit(fn(&value OneTimeCodeClient) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn OneTimeCodeClientGetDefault() OneTimeCodeClient {
+    if OneTimeCodeClientInstance().IsNull() {
+        SetOneTimeCodeClientInstance(NewOneTimeCodeClient())
+    }
+    return OneTimeCodeClientInstance()
+}
+
+fn OneTimeCodeClientDomainFits(host String, domain String) bool {
+    domain == "" || sinty.OneTimeDomainMatches(host, domain)
+}
+
+fn OneTimeCodeClientScript() String {
+    return "(() => {\n  if (window.__singularityCodes) return;\n  window.__singularityCodes = true;\n  const handler = window.webkit.messageHandlers." + OneTimeCodeClientHandler() + ";\n  const named = /(one.?time|otp|totp|2fa|mfa|verif|security.?code|sms.?code|auth.?code|passcode|pin.?code|codice|codigo|código|bestätigung|tan\\b)/i;\n  const usable = (i) => !i.matches(':disabled') && !i.readOnly &&\n    i.getBoundingClientRect().width > 0 && getComputedStyle(i).visibility === 'visible';\n  const boxes = (el) => {\n    let scope = el.parentElement;\n    for (let depth = 0; scope && depth < 4; depth++, scope = scope.parentElement) {\n      const list = Array.from(scope.querySelectorAll('input')).filter((i) => i.maxLength === 1 && usable(i));\n      if (list.length >= 4 && list.includes(el)) return list;\n    }\n    return null;\n  };\n  const isCode = (el) => {\n    if (!(el instanceof HTMLInputElement) || !usable(el)) return false;\n    const type = (el.type || 'text').toLowerCase();\n    if (!['text', 'tel', 'number', 'password', ''].includes(type)) return false;\n    if (el.maxLength === 1) {\n      const group = boxes(el);\n      return !!group && group.every((i) => i.value === '');\n    }\n    if (el.value !== '') return false;\n    if ((el.autocomplete || '').toLowerCase().includes('one-time-code')) return true;\n    const label = [el.name, el.id, el.placeholder, el.getAttribute('aria-label') || ''].join(' ');\n    return named.test(label);\n  };\n  const set = (el, v) => {\n    const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');\n    if (desc && desc.set) desc.set.call(el, v); else el.value = v;\n    el.dispatchEvent(new InputEvent('input', { bubbles: true, data: v, inputType: 'insertText' }));\n    el.dispatchEvent(new Event('change', { bubbles: true }));\n  };\n  let filling = false;\n  const fill = (el, code) => {\n    filling = true;\n    try { place(el, code); } finally { filling = false; }\n  };\n  const place = (el, code) => {\n    const group = el.maxLength === 1 ? boxes(el) : null;\n    if (group && group.length >= code.length) {\n      let start = group.indexOf(el);\n      if (group.length - start < code.length) start = 0;\n      for (let i = 0; i < code.length; i++) {\n        group[start + i].focus();\n        set(group[start + i], code[i]);\n      }\n      return;\n    }\n    el.focus();\n    set(el, code);\n  };\n  let asking = null;\n  const ask = (el) => {\n    if (asking === el) return;\n    asking = el;\n    const r = el.getBoundingClientRect();\n    handler.postMessage({ host: location.hostname, top: window.top === window,\n      x: r.left, y: r.top, width: r.width, height: r.height }).then((code) => {\n      asking = null;\n      if (typeof code === 'string' && code !== '' && document.contains(el)) fill(el, code);\n    }, () => { asking = null; });\n  };\n  document.addEventListener('focusin', (e) => { if (!filling && isCode(e.target)) ask(e.target); }, true);\n  const focused = document.activeElement;\n  if (focused && isCode(focused)) ask(focused);\n})();"
+}

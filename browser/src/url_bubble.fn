@@ -1,0 +1,1073 @@
+package browser
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct urlBubbleActivated {
+    uri String
+    mode TabOpen
+}
+
+enum SuggestionKind {
+    Go
+    Search
+    Tab
+    Bookmark
+    History
+    Remote
+}
+
+methods SuggestionKind {
+    fn Value(self) i32 {
+        match self {
+            Go: 0
+            Search: 1
+            Tab: 2
+            Bookmark: 3
+            History: 4
+            Remote: 5
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SuggestionKindOf(value i32) SuggestionKind {
+    if value == 1 return SuggestionKind.Search
+    if value == 2 return SuggestionKind.Tab
+    if value == 3 return SuggestionKind.Bookmark
+    if value == 4 return SuggestionKind.History
+    if value == 5 return SuggestionKind.Remote
+    SuggestionKind.Go
+}
+
+struct suggestionData {
+    kind SuggestionKind
+    title String
+    subtitle String
+    uri String
+    icon String
+    tabId String
+}
+
+struct Suggestion implements cells.Handle<Suggestion> {
+    cell cells.Cell<suggestionData>
+
+    fn Clone(self) Suggestion { Suggestion { cell = self.cell.Clone() } }
+
+    fn Same(self, other Suggestion) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) SuggestionKind { cells.Read(self.cell, fn(data suggestionData) SuggestionKind { data.kind }) }
+
+    fn SetKind(self, value SuggestionKind) void { self.cell.Edit(fn(&data suggestionData) void capture(value) { data.kind = value }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data suggestionData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data suggestionData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Subtitle(self) String { cells.Read(self.cell, fn(data suggestionData) String { strings.Copy(data.subtitle) }) }
+
+    fn SetSubtitle(self, value String) void { self.cell.Edit(fn(&data suggestionData) void capture(value) { data.subtitle = strings.Copy(value) }) }
+
+    fn Uri(self) String { cells.Read(self.cell, fn(data suggestionData) String { strings.Copy(data.uri) }) }
+
+    fn SetUri(self, value String) void { self.cell.Edit(fn(&data suggestionData) void capture(value) { data.uri = strings.Copy(value) }) }
+
+    fn Icon(self) String { cells.Read(self.cell, fn(data suggestionData) String { strings.Copy(data.icon) }) }
+
+    fn SetIcon(self, value String) void { self.cell.Edit(fn(&data suggestionData) void capture(value) { data.icon = strings.Copy(value) }) }
+
+    fn TabId(self) String { cells.Read(self.cell, fn(data suggestionData) String { strings.Copy(data.tabId) }) }
+
+    fn SetTabId(self, value String) void { self.cell.Edit(fn(&data suggestionData) void capture(value) { data.tabId = strings.Copy(value) }) }
+}
+
+fn NoSuggestion() Suggestion { Suggestion { cell = cells.NullCell<suggestionData>() } }
+
+fn suggestionFields() suggestionData {
+
+    suggestionData {
+        kind = SuggestionKind.Go
+        title = ""
+        subtitle = ""
+        uri = ""
+        icon = ""
+        tabId = ""
+    }
+}
+
+fn freshSuggestion() Suggestion {
+
+    Suggestion { cell = cells.NewCell(suggestionFields()) }
+}
+
+fn NewSuggestion(kind SuggestionKind, title String, subtitle String, uri String, icon String) Suggestion {
+    const made = freshSuggestion()
+    made.SetKind(kind)
+    made.SetTitle(strings.Copy(title))
+    made.SetSubtitle(strings.Copy(subtitle))
+    made.SetUri(strings.Copy(uri))
+    made.SetIcon(strings.Copy(icon))
+    made
+}
+
+struct tabMatcherData {
+    run fn(String) cells.List<Suggestion>
+}
+
+struct TabMatcher implements cells.Handle<TabMatcher> {
+    cell cells.Cell<tabMatcherData>
+
+    fn Clone(self) TabMatcher { TabMatcher { cell = self.cell.Clone() } }
+
+    fn Same(self, other TabMatcher) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, query String) cells.List<Suggestion> { cells.Read(self.cell, fn(data tabMatcherData) cells.List<Suggestion> capture(query) { runTabMatcher(data.run, query) }) }
+}
+
+fn NoTabMatcher() TabMatcher { TabMatcher { cell = cells.NullCell<tabMatcherData>() } }
+
+fn NewTabMatcher($run fn(String) cells.List<Suggestion>) TabMatcher { TabMatcher { cell = cells.NewCell<tabMatcherData>(tabMatcherData { run = run }) } }
+
+fn runTabMatcher(call fn(String) cells.List<Suggestion>, query String) cells.List<Suggestion> { call(query) }
+
+struct urlBubbleData {
+    securityIcon Option<sit.Image>
+    progressBar Option<sit.ProgressBar>
+    popover Option<sit.Popover>
+    list Option<sit.ListBox>
+    services Services
+    currentUri String
+    editing bool
+    programmatic bool
+    localSource u32
+    remoteSource u32
+    http appcore.HttpSession
+    remoteCancel streams.Cancellable
+    items cells.List<Suggestion>
+    isPrivate bool
+    tabMatcher TabMatcher
+    entry Option<sit.Text>
+    securityButton Option<sit.Button>
+    readerButton Option<sit.Button>
+    sketchButton Option<sit.Button>
+    bookmarkButton Option<sit.Button>
+    zoomButton Option<sit.Button>
+    passwordButton Option<sit.Button>
+    activatedEvent cells.Signal<urlBubbleActivated>
+    switchToTabEvent cells.Signal<String>
+    escapedEvent cells.Signal<bool>
+}
+
+struct UrlBubble implements cells.Handle<UrlBubble> {
+    native Option<sit.Box>
+    cell cells.Cell<urlBubbleData>
+
+    fn Clone(self) UrlBubble { UrlBubble { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other UrlBubble) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn SecurityIcon(self) sit.Image { cells.Read(self.cell, fn(data urlBubbleData) sit.Image { values.Must(data.securityIcon) }) }
+
+    fn SetSecurityIcon(self, value sit.Image) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.securityIcon = .Some(value) }) }
+
+    fn ProgressBar(self) sit.ProgressBar { cells.Read(self.cell, fn(data urlBubbleData) sit.ProgressBar { values.Must(data.progressBar) }) }
+
+    fn SetProgressBar(self, value sit.ProgressBar) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.progressBar = .Some(value) }) }
+
+    fn Popover(self) sit.Popover { cells.Read(self.cell, fn(data urlBubbleData) sit.Popover { values.Must(data.popover) }) }
+
+    fn SetPopover(self, value sit.Popover) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.popover = .Some(value) }) }
+
+    fn List(self) sit.ListBox { cells.Read(self.cell, fn(data urlBubbleData) sit.ListBox { values.Must(data.list) }) }
+
+    fn SetList(self, value sit.ListBox) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.list = .Some(value) }) }
+
+    fn Services(self) Services { cells.Read(self.cell, fn(data urlBubbleData) Services { data.services.Clone() }) }
+
+    fn SetServices(self, value Services) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.services = value.Clone() }) }
+
+    fn CurrentUri(self) String { cells.Read(self.cell, fn(data urlBubbleData) String { strings.Copy(data.currentUri) }) }
+
+    fn SetCurrentUri(self, value String) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.currentUri = strings.Copy(value) }) }
+
+    fn Editing(self) bool { cells.Read(self.cell, fn(data urlBubbleData) bool { data.editing }) }
+
+    fn SetEditing(self, value bool) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.editing = value }) }
+
+    fn Programmatic(self) bool { cells.Read(self.cell, fn(data urlBubbleData) bool { data.programmatic }) }
+
+    fn SetProgrammatic(self, value bool) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.programmatic = value }) }
+
+    fn LocalSource(self) u32 { cells.Read(self.cell, fn(data urlBubbleData) u32 { data.localSource }) }
+
+    fn SetLocalSource(self, value u32) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.localSource = value }) }
+
+    fn RemoteSource(self) u32 { cells.Read(self.cell, fn(data urlBubbleData) u32 { data.remoteSource }) }
+
+    fn SetRemoteSource(self, value u32) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.remoteSource = value }) }
+
+    fn Http(self) appcore.HttpSession { cells.Read(self.cell, fn(data urlBubbleData) appcore.HttpSession { data.http.Clone() }) }
+
+    fn SetHttp(self, value appcore.HttpSession) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.http = value.Clone() }) }
+
+    fn RemoteCancel(self) streams.Cancellable { cells.Read(self.cell, fn(data urlBubbleData) streams.Cancellable { data.remoteCancel.Clone() }) }
+
+    fn SetRemoteCancel(self, value streams.Cancellable) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.remoteCancel = value.Clone() }) }
+
+    fn Items(self) cells.List<Suggestion> { cells.Read(self.cell, fn(data urlBubbleData) cells.List<Suggestion> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<Suggestion>) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.items = value.Clone() }) }
+
+    fn IsPrivate(self) bool { cells.Read(self.cell, fn(data urlBubbleData) bool { data.isPrivate }) }
+
+    fn SetIsPrivate(self, value bool) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.isPrivate = value }) }
+
+    fn TabMatcher(self) TabMatcher { cells.Read(self.cell, fn(data urlBubbleData) TabMatcher { data.tabMatcher.Clone() }) }
+
+    fn SetTabMatcher(self, value TabMatcher) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.tabMatcher = value.Clone() }) }
+
+    fn Entry(self) sit.Text { cells.Read(self.cell, fn(data urlBubbleData) sit.Text { values.Must(data.entry) }) }
+
+    fn SetEntry(self, value sit.Text) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.entry = .Some(value) }) }
+
+    fn SecurityButton(self) sit.Button { cells.Read(self.cell, fn(data urlBubbleData) sit.Button { values.Must(data.securityButton) }) }
+
+    fn SetSecurityButton(self, value sit.Button) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.securityButton = .Some(value) }) }
+
+    fn ReaderButton(self) sit.Button { cells.Read(self.cell, fn(data urlBubbleData) sit.Button { values.Must(data.readerButton) }) }
+
+    fn SetReaderButton(self, value sit.Button) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.readerButton = .Some(value) }) }
+
+    fn SketchButton(self) sit.Button { cells.Read(self.cell, fn(data urlBubbleData) sit.Button { values.Must(data.sketchButton) }) }
+
+    fn SetSketchButton(self, value sit.Button) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.sketchButton = .Some(value) }) }
+
+    fn BookmarkButton(self) sit.Button { cells.Read(self.cell, fn(data urlBubbleData) sit.Button { values.Must(data.bookmarkButton) }) }
+
+    fn SetBookmarkButton(self, value sit.Button) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.bookmarkButton = .Some(value) }) }
+
+    fn ZoomButton(self) sit.Button { cells.Read(self.cell, fn(data urlBubbleData) sit.Button { values.Must(data.zoomButton) }) }
+
+    fn SetZoomButton(self, value sit.Button) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.zoomButton = .Some(value) }) }
+
+    fn PasswordButton(self) sit.Button { cells.Read(self.cell, fn(data urlBubbleData) sit.Button { values.Must(data.passwordButton) }) }
+
+    fn SetPasswordButton(self, value sit.Button) void { self.cell.Edit(fn(&data urlBubbleData) void capture(value) { data.passwordButton = .Some(value) }) }
+
+    fn OnActivated(self, $handler fn(String, TabOpen) void) u64 { cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<urlBubbleActivated> { data.activatedEvent.Clone() }).Connect(fn(value urlBubbleActivated) void capture($handler) { handler(value.uri, value.mode) }) }
+
+    fn EmitActivated(self, uri String, mode TabOpen) void { cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<urlBubbleActivated> { data.activatedEvent.Clone() }).Emit(urlBubbleActivated { uri = strings.Copy(uri) mode = mode }) }
+
+    fn ForgetActivated(self, id u64) void { cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<urlBubbleActivated> { data.activatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnSwitchToTab(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<String> { data.switchToTabEvent.Clone() }).Connect($handler) }
+
+    fn EmitSwitchToTab(self, tabId String) void { cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<String> { data.switchToTabEvent.Clone() }).Emit(tabId) }
+
+    fn ForgetSwitchToTab(self, id u64) void { cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<String> { data.switchToTabEvent.Clone() }).Disconnect(id) }
+
+    fn OnEscaped(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<bool> { data.escapedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitEscaped(self) void { cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<bool> { data.escapedEvent.Clone() }).Emit(true) }
+
+    fn ForgetEscaped(self, id u64) void { cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<bool> { data.escapedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<urlBubbleActivated> { data.activatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<String> { data.switchToTabEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data urlBubbleData) cells.Signal<bool> { data.escapedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Dispose(self) void {
+        if self.LocalSource() != 0 {
+            discard sit.RemoveSource(self.LocalSource())
+        }
+        if self.RemoteSource() != 0 {
+            discard sit.RemoveSource(self.RemoteSource())
+        }
+        self.SetLocalSource(0)
+        self.SetRemoteSource(0)
+        if !self.Popover().IsNull() {
+            self.Popover().Unparent()
+            self.SetPopover(.None)
+        }
+        unported("url_bubble:172", "call GLib.Object.dispose")
+    }
+
+    fn SmallButton(self, icon String, tooltip String) sit.Button {
+        const button = sit.NewButtonFromIconName(icon)
+        button.AddCssClass("flat")
+        button.AddCssClass("browser-url-icon")
+        button.SetTooltipText(tooltip)
+        button.SetValign(sit.Align.Center)
+        button.SetVisible(false)
+        return button
+    }
+
+    fn SetText(self, text String) void {
+        self.SetProgrammatic(true)
+        self.Entry().SetText(text)
+        self.SetProgrammatic(false)
+    }
+
+    fn BeginEditing(self, initial Option<String>) void {
+        discard self.Entry().GrabFocus()
+        if !initial.IsNone() {
+            self.SetText(cells.OrEmpty(initial))
+            self.Entry().SetPosition(-1)
+            self.OnChanged()
+        }
+    }
+
+    fn EndEditing(self) void {
+        if !self.Editing() return
+        self.SetEditing(false)
+        self.Entry().EditableSetAlignment(0.5)
+        self.base().RemoveCssClass("editing")
+        self.HideSuggestions()
+        self.SetText(AddressDisplay(.Some(self.CurrentUri())))
+    }
+
+    fn ShowTab(self, tab BrowserTab) void {
+        if tab.IsNull() return
+        self.SetCurrentUri(tab.Uri())
+        if !self.Editing() {
+            self.SetText(AddressDisplay(.Some(tab.Uri())))
+        }
+        var icon Option<String> = .None
+        var tip Option<String> = .None
+        self.base().RemoveCssClass("insecure")
+        const subject = tab.Security()
+        match subject {
+            Secure: {
+                icon = .Some("channel-secure-symbolic")
+                tip = .Some(i18n.Tr("Connection Is Secure"))
+            }
+            Insecure: {
+                icon = .Some("channel-insecure-symbolic")
+                tip = .Some(i18n.Tr("Connection Is Not Secure"))
+                self.base().AddCssClass("insecure")
+            }
+            Broken: {
+                icon = .Some("security-low-symbolic")
+                tip = .Some(i18n.Tr("Certificate Not Trusted"))
+                self.base().AddCssClass("insecure")
+            }
+            Local: {
+                icon = .Some("computer-symbolic")
+                tip = .Some(i18n.Tr("Local Page"))
+            }
+            _: {
+                icon = .Some("browser-private-symbolic") if tab.IsPrivate() else .Some("system-search-symbolic")
+                tip = .Some(i18n.Tr("Private Browsing")) if tab.IsPrivate() else .Some(i18n.Tr("Search or enter address"))
+            }
+        }
+        self.SecurityIcon().SetFromIconName(cells.OrEmpty(icon))
+        self.SecurityButton().SetTooltipText(cells.OrEmpty(tip))
+        self.SecurityButton().SetSensitive(!AddressIsInternal(.Some(tab.Uri())))
+        const loading = tab.Loading() && tab.Materialized() && !AddressIsInternal(.Some(tab.Uri()))
+        self.ProgressBar().SetVisible(loading && tab.Progress() < 1.0)
+        self.ProgressBar().SetFraction(tab.Progress())
+        self.ReaderButton().SetVisible(tab.ReaderAvailable() || tab.ReaderActive())
+        self.SketchButton().SetVisible(!AddressIsInternal(.Some(tab.Uri())))
+        if tab.ReaderActive() {
+            self.ReaderButton().AddCssClass("active")
+        } else {
+            self.ReaderButton().RemoveCssClass("active")
+        }
+        const def = self.Services().Settings().GetDouble("default-zoom")
+        self.ZoomButton().SetVisible(numeric.Abs(tab.Zoom() - def) > 0.001 && !AddressIsInternal(.Some(tab.Uri())))
+        self.ZoomButton().SetLabel(format.I32(values.IntOfF64(numeric.Round(tab.Zoom() * 100.0))) + "%")
+        const bookmarkable = StoreRecordable(.Some(tab.Uri()))
+        self.BookmarkButton().SetVisible(bookmarkable)
+        const starred = bookmarkable && !self.Services().Store().BookmarkForUrl(tab.Uri()).IsNull()
+        values.Must(values.Must(self.BookmarkButton().GetChild()).AsImage()).SetFromIconName("starred-symbolic" if starred else "non-starred-symbolic")
+        self.BookmarkButton().SetTooltipText(i18n.Tr("Edit Bookmark") if starred else i18n.Tr("Bookmark This Page"))
+        if starred {
+            self.BookmarkButton().AddCssClass("active")
+        } else {
+            self.BookmarkButton().RemoveCssClass("active")
+        }
+    }
+
+    fn SetPasswordAvailable(self, available bool) void {
+        self.PasswordButton().SetVisible(available)
+    }
+
+    fn OnKey(self, keyval u32, keycode u32, stateValue u32) bool {
+        const alt = (stateValue & sit.ModifierTypeAltMask()) != 0
+        const ctrl = (stateValue & sit.ModifierTypeControlMask()) != 0
+        if keyval == sit.KeyDown() || keyval == sit.KeyKP_Down() {
+            self.MoveSelection(1)
+            return true
+        }
+        if keyval == sit.KeyUp() || keyval == sit.KeyKP_Up() {
+            self.MoveSelection(-1)
+            return true
+        }
+        if keyval == sit.KeyTab() {
+            if self.Popover().GetVisible() {
+                self.MoveSelection(-1 if (stateValue & sit.ModifierTypeShiftMask()) != 0 else 1)
+                return true
+            }
+            return false
+        }
+        if keyval == sit.KeyEscape() {
+            if self.Popover().GetVisible() {
+                self.HideSuggestions()
+                return true
+            }
+            self.EndEditing()
+            self.EmitEscaped()
+            return true
+        }
+        if keyval == sit.KeyReturn() || keyval == sit.KeyKP_Enter() {
+            var mode = TabOpen.Foreground if alt else TabOpen.Foreground
+            if alt {
+                mode = TabOpen.Background
+            }
+            const selected = self.List().GetSelectedRow()
+            if !selected.IsNone() && self.Popover().GetVisible() {
+                self.ActivateIndex(values.Must(selected).GetIndex(), TabOpen.Background if alt else TabOpen.Foreground)
+            } else {
+                if ctrl && !strings.Contains(self.Entry().GetText(), ".") && !strings.Contains(self.Entry().GetText(), " ") {
+                    self.SetText("www." + cells.Strip(self.Entry().GetText()) + ".com")
+                    self.ActivateTyped(mode)
+                } else {
+                    self.ActivateTyped(mode)
+                }
+            }
+            return true
+        }
+        return false
+    }
+
+    fn MoveSelection(self, delta i32) void {
+        if !self.Popover().GetVisible() || self.Items().Size() == 0 return
+        const current = self.List().GetSelectedRow()
+        var index = values.Must(current).GetIndex() + delta if !current.IsNone() else (0 if delta > 0 else self.Items().Size() - 1)
+        index = numeric.ClampInt(index, 0, self.Items().Size() - 1)
+        const row = self.List().GetRowAtIndex(index)
+        self.List().SelectRow(values.Must(row))
+        const item = self.Items().At(index)
+        if item.Kind() != SuggestionKind.Search && item.Kind() != SuggestionKind.Remote && item.Kind() != SuggestionKind.Go {
+            self.SetText(item.Uri())
+            self.Entry().SetPosition(-1)
+        }
+    }
+
+    fn ActivateTyped(self, mode TabOpen) void {
+        const uri = AddressNormalize(self.Entry().GetText(), self.Services().Engine())
+        if uri.IsNone() return
+        self.Finish(cells.OrEmpty(uri), mode)
+    }
+
+    fn ActivateIndex(self, index i32, mode TabOpen) void {
+        if index < 0 || index >= self.Items().Size() return
+        const item = self.Items().At(index)
+        if item.Kind() == SuggestionKind.Tab {
+            self.HideSuggestions()
+            self.EndEditing()
+            self.EmitSwitchToTab(item.TabId())
+            return
+        }
+        self.Finish(item.Uri(), mode)
+    }
+
+    fn Finish(self, uri String, mode TabOpen) void {
+        self.HideSuggestions()
+        self.SetEditing(false)
+        self.Entry().EditableSetAlignment(0.5)
+        self.base().RemoveCssClass("editing")
+        if mode == TabOpen.Foreground {
+            self.SetCurrentUri(strings.Copy(uri))
+        }
+        self.SetText(AddressDisplay(.Some(self.CurrentUri())))
+        self.EmitActivated(uri, mode)
+    }
+
+    fn HideSuggestions(self) void {
+        if self.LocalSource() != 0 {
+            discard sit.RemoveSource(self.LocalSource())
+            self.SetLocalSource(0)
+        }
+        if self.RemoteSource() != 0 {
+            discard sit.RemoveSource(self.RemoteSource())
+            self.SetRemoteSource(0)
+        }
+        if self.Popover().GetVisible() {
+            self.Popover().Popdown()
+        }
+        if !self.RemoteCancel().IsNull() {
+            self.RemoteCancel().Cancel()
+        }
+    }
+
+    fn OnChanged(self) void {
+        if self.Programmatic() || !self.Editing() return
+        if self.LocalSource() != 0 {
+            discard sit.RemoveSource(self.LocalSource())
+        }
+        const owner = self.Clone()
+        self.SetLocalSource(sit.AddTimeout(0, 40, fn() bool capture($owner) {
+            owner.SetLocalSource(0)
+            if owner.Editing() {
+                owner.Rebuild(owner.Entry().GetText(), cells.Texts())
+            }
+            return false
+        }))
+        if self.RemoteSource() != 0 {
+            discard sit.RemoveSource(self.RemoteSource())
+        }
+        self.SetRemoteSource(0)
+        if !self.IsPrivate() && self.Services().Settings().GetBoolean("search-suggestions") {
+            const query = self.Entry().GetText()
+            const owner3 = self.Clone()
+            const query3 = strings.Copy(query)
+            self.SetRemoteSource(sit.AddTimeout(0, 220, fn() bool capture($owner3, $query3) {
+                owner3.SetRemoteSource(0)
+                const owner2 = owner3.Clone()
+                const query2 = strings.Copy(query3)
+                fibers.Start(fn() void capture($owner2, $query2) {
+                    owner2.FetchRemote(query2)
+                })
+                return false
+            }))
+        }
+    }
+
+    fn FetchRemote(self, query String) void {
+        if cells.Length(cells.Strip(query)) < 2 || AddressClassify(query) != AddressKind.Search return
+        const url = self.Services().Engine().SuggestionsFor(query)
+        if url.IsNone() return
+        if self.Http().IsNull() {
+            self.SetHttp(appcore.NewHttpSession())
+            self.Http().SetTimeout(5)
+        }
+        if !self.RemoteCancel().IsNull() {
+            self.RemoteCancel().Cancel()
+        }
+        self.SetRemoteCancel(streams.NewCancellable())
+        var failure Option<values.Fault> = .None
+        while true {
+            const message = appcore.NewHttpMessage("GET", cells.OrEmpty(url))
+            const got = appcore.ReadBody(self.Http(), message, i64.From(1024 * 1024)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bytes = got.Clone()
+            if message.StatusCode() != 200 || self.Entry().GetText() != query || !self.Editing() return
+            const found = AddressParseSuggestions(BytesToString(bytes))
+            self.Rebuild(query, found)
+            break
+        }
+    }
+
+    fn Rebuild(self, text String, remote cells.List<String>) void {
+        self.Items().Clear()
+        const query = cells.Strip(text)
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.List().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.List().Remove(values.Must(child))
+        }
+        if query == "" {
+            self.HideSuggestions()
+            return
+        }
+        const engine = self.Services().Engine()
+        const seen = cells.TextSet()
+        const kind = AddressClassify(query)
+        const typed = AddressNormalize(query, engine)
+        if kind == AddressKind.Url || kind == AddressKind.Internal {
+            self.Items().Add(NewSuggestion(SuggestionKind.Go, AddressFullDisplay(typed), i18n.Tr("Open Address"), cells.OrEmpty(typed), "go-next-symbolic"))
+            discard seen.Add(cells.OrEmpty(typed))
+            self.Items().Add(NewSuggestion(SuggestionKind.Search, query, i18n.Fill1(i18n.Tr("Search with %s"), engine.Name()), engine.UrlFor(query), "system-search-symbolic"))
+        } else {
+            self.Items().Add(NewSuggestion(SuggestionKind.Search, query, i18n.Fill1(i18n.Tr("Search with %s"), engine.Name()), cells.OrEmpty(typed), "system-search-symbolic"))
+        }
+        if !self.TabMatcher().IsNull() {
+            var n = 0
+            for t in self.TabMatcher().Call(query).Items() {
+                const before = n
+                n += 1
+                if before >= 2 break
+                self.Items().Add(t.Clone())
+                discard seen.Add(t.Uri())
+            }
+        }
+        var bookmarks = 0
+        for b in self.Services().Store().SearchBookmarks(query, 4).Items() {
+            if seen.Has(b.Url()) || bookmarks >= 3 continue
+            discard seen.Add(b.Url())
+            self.Items().Add(NewSuggestion(SuggestionKind.Bookmark, b.Title() if b.Title() != "" else AddressDisplay(.Some(b.Url())), AddressFullDisplay(.Some(b.Url())), b.Url(), "starred-symbolic"))
+            bookmarks += 1
+        }
+        var history = 0
+        for h in self.Services().Store().SearchHistory(query, 8).Items() {
+            if seen.Has(h.Url()) || history >= 5 continue
+            discard seen.Add(h.Url())
+            self.Items().Add(NewSuggestion(SuggestionKind.History, h.Title() if h.Title() != "" else AddressDisplay(.Some(h.Url())), AddressFullDisplay(.Some(h.Url())), h.Url(), "document-open-recent-symbolic"))
+            history += 1
+        }
+        var nRemote = 0
+        for r in remote.Items() {
+            if r == query || nRemote >= 4 continue
+            self.Items().Add(NewSuggestion(SuggestionKind.Remote, r, "", engine.UrlFor(r), "system-search-symbolic"))
+            nRemote += 1
+        }
+        for item in self.Items().Items() {
+            self.List().Append(self.BuildRow(item))
+        }
+        self.List().SelectRow(values.Must(self.List().GetRowAtIndex(0)))
+        self.Popover().SetSizeRequest(numeric.MaxInt(self.base().GetWidth(), 320), -1)
+        if !self.Popover().GetVisible() {
+            self.Popover().Popup()
+        }
+    }
+
+    fn BuildRow(self, item Suggestion) sit.WidgetRef {
+        const row = sit.NewListBoxRow()
+        row.AddCssClass("browser-suggestion")
+        const box = sit.NewBox(sit.Orientation.Horizontal, 10)
+        box.SetMarginStart(8)
+        box.SetMarginEnd(8)
+        box.SetMarginTop(5)
+        box.SetMarginBottom(5)
+        const icon = sit.NewImageFromIconName(item.Icon())
+        icon.SetPixelSize(16)
+        icon.AddCssClass("dim-label")
+        box.Append(icon)
+        const labels = sit.NewBox(sit.Orientation.Vertical, 0)
+        labels.SetHexpand(true)
+        const title = sit.NewLabel(item.Title())
+        title.SetXalign(0)
+        title.SetEllipsize(sit.EllipsizeMode.End)
+        labels.Append(title)
+        if item.Subtitle() != "" {
+            const sub = sit.NewLabel(item.Subtitle())
+            sub.SetXalign(0)
+            sub.SetEllipsize(sit.EllipsizeMode.Middle)
+            sub.AddCssClass("dim-label")
+            sub.AddCssClass("caption")
+            labels.Append(sub)
+        }
+        box.Append(labels)
+        if item.Kind() == SuggestionKind.Tab {
+            const hint = sit.NewLabel(i18n.Tr("Switch to Tab"))
+            hint.AddCssClass("dim-label")
+            hint.AddCssClass("caption")
+            box.Append(hint)
+        }
+        row.SetChild(box)
+        return row.AsWidget()
+    }
+}
+
+fn NoUrlBubble() UrlBubble { UrlBubble { native = .None cell = cells.NullCell<urlBubbleData>() } }
+
+fn urlBubbleFields() urlBubbleData {
+
+    urlBubbleData {
+        securityIcon = .None
+        progressBar = .None
+        popover = .None
+        list = .None
+        services = NoServices()
+        currentUri = ""
+        editing = false
+        programmatic = false
+        localSource = 0
+        remoteSource = 0
+        http = appcore.NoHttpSession()
+        remoteCancel = streams.NoCancellable()
+        items = cells.Handles<Suggestion>()
+        isPrivate = false
+        tabMatcher = NoTabMatcher()
+        entry = .None
+        securityButton = .None
+        readerButton = .None
+        sketchButton = .None
+        bookmarkButton = .None
+        zoomButton = .None
+        passwordButton = .None
+        activatedEvent = cells.NewSignal<urlBubbleActivated>()
+        switchToTabEvent = cells.NewSignal<String>()
+        escapedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshUrlBubble() UrlBubble {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    UrlBubble { native = .Some(base) cell = cells.NewCell(urlBubbleFields()) }
+}
+
+fn NewUrlBubble(servicesValue Services) UrlBubble {
+    const made = freshUrlBubble()
+    made.base().SetOrientation(sit.Orientation.Horizontal)
+    made.base().SetSpacing(0)
+    made.SetServices(servicesValue.Clone())
+    made.base().AddCssClass("browser-url-bubble")
+    made.base().SetHexpand(false)
+    made.base().SetOverflow(sit.Overflow.Hidden)
+    const overlay = sit.NewOverlay()
+    overlay.SetHexpand(true)
+    const row = sit.NewBox(sit.Orientation.Horizontal, 2)
+    row.SetHexpand(true)
+    overlay.SetChild(row)
+    made.SetProgressBar(sit.NewProgressBar())
+    made.ProgressBar().AddCssClass("browser-url-progress")
+    made.ProgressBar().SetValign(sit.Align.End)
+    made.ProgressBar().SetCanTarget(false)
+    made.ProgressBar().SetVisible(false)
+    overlay.AddOverlay(made.ProgressBar())
+    made.base().Append(overlay)
+    made.SetSecurityButton(sit.NewButton())
+    made.SecurityButton().AddCssClass("flat")
+    made.SecurityButton().AddCssClass("browser-url-icon")
+    made.SetSecurityIcon(sit.NewImageFromIconName("system-search-symbolic"))
+    made.SecurityButton().SetChild(made.SecurityIcon())
+    made.SecurityButton().SetTooltipText(i18n.Tr("Site Settings"))
+    made.SecurityButton().SetValign(sit.Align.Center)
+    row.Append(made.SecurityButton())
+    made.SetEntry(sit.NewText())
+    made.Entry().SetHexpand(true)
+    made.Entry().SetPlaceholderText(i18n.Tr("Search or enter address"))
+    made.Entry().AddCssClass("browser-url-entry")
+    made.Entry().SetInputPurpose(sit.InputPurpose.Url)
+    made.Entry().SetInputHints(sit.InputHintsNoSpellcheck() | sit.InputHintsNoEmoji())
+    made.Entry().EditableSetAlignment(0.5)
+    made.Entry().SetTruncateMultiline(true)
+    made.Entry().SetWidthChars(10)
+    made.Entry().SetMaxWidthChars(64)
+    row.Append(made.Entry())
+    made.SetPasswordButton(made.SmallButton("dialog-password-symbolic", i18n.Tr("Fill Saved Password")))
+    row.Append(made.PasswordButton())
+    made.SetZoomButton(sit.NewButtonWithLabel("100%"))
+    made.ZoomButton().AddCssClass("flat")
+    made.ZoomButton().AddCssClass("browser-url-zoom")
+    made.ZoomButton().SetTooltipText(i18n.Tr("Reset Zoom"))
+    made.ZoomButton().SetVisible(false)
+    made.ZoomButton().SetValign(sit.Align.Center)
+    row.Append(made.ZoomButton())
+    made.SetReaderButton(made.SmallButton("browser-reader-symbolic", i18n.Tr("Reader View")))
+    row.Append(made.ReaderButton())
+    made.SetSketchButton(made.SmallButton("document-edit-symbolic", i18n.Tr("Sketch on This Page")))
+    row.Append(made.SketchButton())
+    made.SetBookmarkButton(made.SmallButton("non-starred-symbolic", i18n.Tr("Bookmark This Page")))
+    made.BookmarkButton().SetVisible(true)
+    row.Append(made.BookmarkButton())
+    made.SetList(sit.NewListBox())
+    made.List().SetSelectionMode(sit.SelectionMode.Single)
+    made.List().AddCssClass("browser-suggestions")
+    made.List().SetActivateOnSingleClick(true)
+    const owner = made.Clone()
+    discard made.List().OnRowActivated(fn(r sit.ListBoxRow) void capture($owner) {
+        owner.ActivateIndex(r.GetIndex(), TabOpen.Foreground)
+    })
+    made.SetPopover(sit.NewPopover())
+    made.Popover().SetAutohide(false)
+    made.Popover().SetHasArrow(false)
+    made.Popover().SetCanFocus(false)
+    made.Popover().SetPosition(sit.PositionType.Bottom)
+    made.Popover().AddCssClass("browser-suggestions-popover")
+    made.Popover().SetChild(made.List())
+    made.Popover().SetParent(made.base())
+    const owner2 = made.Clone()
+    discard made.Entry().OnChanged(fn() void capture($owner2) { discard owner2.OnChanged() })
+    const owner3 = made.Clone()
+    discard made.Entry().OnActivate(fn() void capture($owner3) {
+        owner3.ActivateTyped(TabOpen.Foreground)
+    })
+    const keys = sit.NewEventControllerKey()
+    keys.SetPropagationPhase(sit.PropagationPhase.Capture)
+    const owner4 = made.Clone()
+    discard keys.OnKeyPressed(fn(value1 u32, value2 u32, value3 u32) bool capture($owner4) { owner4.OnKey(value1, value2, value3) })
+    made.Entry().AddController(keys)
+    const focus = sit.NewEventControllerFocus()
+    const owner6 = made.Clone()
+    discard focus.OnEnter(fn() void capture($owner6) {
+        if owner6.Editing() return
+        owner6.SetEditing(true)
+        owner6.Entry().EditableSetAlignment(0.0)
+        const initial = "" if AddressIsInternal(.Some(owner6.CurrentUri())) else owner6.CurrentUri()
+        owner6.SetText(initial)
+        owner6.Entry().SelectRegion(0, -1)
+        const owner5 = owner6.Clone()
+        const initial2 = strings.Copy(initial)
+        discard sit.AddIdle(200, fn() bool capture($owner5, $initial2) {
+            if strings.Equal(owner5.Entry().GetText(), initial2) {
+                owner5.Entry().SelectRegion(0, -1)
+            }
+            return false
+        })
+        owner6.base().AddCssClass("editing")
+    })
+    const owner8 = made.Clone()
+    discard focus.OnLeave(fn() void capture($owner8) {
+        const owner7 = owner8.Clone()
+        discard sit.AddTimeout(0, 120, fn() bool capture($owner7) {
+            if !owner7.Entry().HasFocus() {
+                owner7.EndEditing()
+            }
+            return false
+        })
+    })
+    made.Entry().AddController(focus)
+    made
+}
+
+struct sitePopoverData {
+    tab BrowserTab
+    profile Profile
+    fillPasswordEvent cells.Signal<bool>
+}
+
+struct SitePopover implements cells.Handle<SitePopover> {
+    native Option<sit.Popover>
+    cell cells.Cell<sitePopoverData>
+
+    fn Clone(self) SitePopover { SitePopover { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other SitePopover) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Popover { values.Must(self.native) }
+
+    fn Tab(self) BrowserTab { cells.Read(self.cell, fn(data sitePopoverData) BrowserTab { data.tab.Clone() }) }
+
+    fn SetTab(self, value BrowserTab) void { self.cell.Edit(fn(&data sitePopoverData) void capture(value) { data.tab = value.Clone() }) }
+
+    fn Profile(self) Profile { cells.Read(self.cell, fn(data sitePopoverData) Profile { data.profile.Clone() }) }
+
+    fn SetProfile(self, value Profile) void { self.cell.Edit(fn(&data sitePopoverData) void capture(value) { data.profile = value.Clone() }) }
+
+    fn OnFillPassword(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data sitePopoverData) cells.Signal<bool> { data.fillPasswordEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitFillPassword(self) void { cells.Read(self.cell, fn(data sitePopoverData) cells.Signal<bool> { data.fillPasswordEvent.Clone() }).Emit(true) }
+
+    fn ForgetFillPassword(self, id u64) void { cells.Read(self.cell, fn(data sitePopoverData) cells.Signal<bool> { data.fillPasswordEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data sitePopoverData) cells.Signal<bool> { data.fillPasswordEvent.Clone() }).Disconnect(id)
+    }
+
+    fn PermissionRow(self, site String, key String, title String, icon String, binary bool) sit.WidgetRef {
+        const row = sinty.NewActionRow(title, "")
+        row.SetIconName(icon)
+        const row2 = row
+        const ids = cells.TextsOf(["allow", "block"]) if binary else cells.TextsOf(["ask", "allow", "block"])
+        const labels = cells.TextsOf([i18n.Tr("Allow"), i18n.Tr("Block")]) if binary else cells.TextsOf([i18n.Tr("Ask"), i18n.Tr("Allow"), i18n.Tr("Block")])
+        const dropdown = sinty.NewChoiceButtonFromStrings(values.PlainTexts(labels))
+        dropdown.Button.SetValign(sit.Align.Center)
+        var current = self.Profile().SiteValue(site, key)
+        if binary && current.IsNone() {
+            current = .Some("block") if self.Tab().Services().Settings().GetBoolean("block-popups") else .Some("allow")
+        }
+        for i in range(0, ids.Size(), 1) {
+            if ids.At(i) == cells.Or(current, "ask") {
+                dropdown.SetSelected(values.UintOfI32(i))
+            }
+        }
+        const ids2 = ids.Clone()
+        const owner = self.Clone()
+        const site2 = strings.Copy(site)
+        const key2 = strings.Copy(key)
+        discard dropdown.Button.OnNotify("selected", fn() void capture($ids2, dropdown, $owner, $site2, $key2) {
+            const valueValue = ids2.At(values.IntOfU32(dropdown.Selected()))
+            owner.Profile().SetSiteValue(site2, key2, .None if valueValue == "ask" else .Some(strings.Copy(valueValue)))
+        })
+        row2.AddSuffix(dropdown.AsWidget())
+        return row2.AsWidget()
+    }
+
+    fn AutoplayRow(self, site String) sit.WidgetRef {
+        const row = sinty.NewActionRow(i18n.Tr("Autoplay"), "")
+        row.SetIconName("media-playback-start-symbolic")
+        const row2 = row
+        const ids = cells.TextsOf(["allow", "allow-without-sound", "block"])
+        const dropdown = sinty.NewChoiceButtonFromStrings(values.PlainTexts(cells.TextsOf([i18n.Tr("Allow"), i18n.Tr("Without Sound"), i18n.Tr("Block")])))
+        dropdown.Button.SetValign(sit.Align.Center)
+        const current = cells.Or(self.Profile().SiteValue(site, "autoplay"), self.Tab().Services().Settings().GetString("autoplay"))
+        for i in range(0, ids.Size(), 1) {
+            if ids.At(i) == current {
+                dropdown.SetSelected(values.UintOfI32(i))
+            }
+        }
+        const owner = self.Clone()
+        const site2 = strings.Copy(site)
+        const ids2 = ids.Clone()
+        discard dropdown.Button.OnNotify("selected", fn() void capture($owner, $site2, $ids2, dropdown) {
+            owner.Profile().SetSiteValue(site2, "autoplay", .Some(ids2.At(values.IntOfU32(dropdown.Selected()))))
+        })
+        row2.AddSuffix(dropdown.AsWidget())
+        return row2.AsWidget()
+    }
+}
+
+fn NoSitePopover() SitePopover { SitePopover { native = .None cell = cells.NullCell<sitePopoverData>() } }
+
+fn sitePopoverFields() sitePopoverData {
+
+    sitePopoverData {
+        tab = NoBrowserTab()
+        profile = NoProfile()
+        fillPasswordEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshSitePopover() SitePopover {
+    const base = sit.NewPopover()
+    SitePopover { native = .Some(base) cell = cells.NewCell(sitePopoverFields()) }
+}
+
+fn NewSitePopover(tab BrowserTab, hasPassword bool) SitePopover {
+    const made = freshSitePopover()
+    made.SetTab(tab.Clone())
+    made.SetProfile(tab.Profile())
+    made.base().AddCssClass("browser-site-popover")
+    made.base().SetHasArrow(false)
+    made.base().SetPosition(sit.PositionType.Bottom)
+    const site = AddressSiteKey(.Some(tab.Uri()))
+    const box = sit.NewBox(sit.Orientation.Vertical, 10)
+    box.SetMarginTop(14)
+    box.SetMarginBottom(12)
+    box.SetMarginStart(12)
+    box.SetMarginEnd(12)
+    box.SetSizeRequest(340, -1)
+    const head = sit.NewBox(sit.Orientation.Horizontal, 12)
+    head.SetMarginStart(4)
+    var headName = "channel-insecure-symbolic"
+    if tab.Security() == SecurityLevel.Secure {
+        headName = "channel-secure-symbolic"
+    } else {
+        if tab.Security() == SecurityLevel.Local {
+            headName = "computer-symbolic"
+        } else {
+            if tab.Security() == SecurityLevel.Broken {
+                headName = "security-low-symbolic"
+            }
+        }
+    }
+    const headIcon = sit.NewImageFromIconName(headName)
+    headIcon.SetPixelSize(24)
+    if tab.Security() == SecurityLevel.Insecure || tab.Security() == SecurityLevel.Broken {
+        headIcon.AddCssClass("warning")
+    }
+    head.Append(headIcon)
+    const headText = sit.NewBox(sit.Orientation.Vertical, 2)
+    const host = sit.NewLabel(strings.Copy(site) if site != "" else AddressDisplay(.Some(tab.Uri())))
+    host.AddCssClass("heading")
+    host.SetXalign(0)
+    host.SetEllipsize(sit.EllipsizeMode.Middle)
+    headText.Append(host)
+    var status Option<String> = .None
+    const subject = tab.Security()
+    match subject {
+        Secure: {
+            status = .Some(i18n.Tr("Connection is secure. What you send stays private."))
+        }
+        Broken: {
+            status = .Some(i18n.Tr("This site's certificate is not trusted."))
+        }
+        Local: {
+            status = .Some(i18n.Tr("This page is on your computer or local network."))
+        }
+        _: {
+            status = .Some(i18n.Tr("Connection is not secure. Don't enter passwords or card details."))
+        }
+    }
+    const statusLabel = sit.NewLabel(cells.OrEmpty(status))
+    statusLabel.AddCssClass("dim-label")
+    statusLabel.AddCssClass("caption")
+    statusLabel.SetXalign(0)
+    statusLabel.SetWrap(true)
+    statusLabel.SetMaxWidthChars(34)
+    headText.Append(statusLabel)
+    head.Append(headText)
+    box.Append(head)
+    const permissions = sinty.NewPreferencesGroup(i18n.Tr("Permissions"))
+    permissions.AddRow(made.PermissionRow(site, "camera", i18n.Tr("Camera"), "camera-web-symbolic", false))
+    permissions.AddRow(made.PermissionRow(site, "microphone", i18n.Tr("Microphone"), "audio-input-microphone-symbolic", false))
+    permissions.AddRow(made.PermissionRow(site, "location", i18n.Tr("Location"), "find-location-symbolic", false))
+    permissions.AddRow(made.PermissionRow(site, "notifications", i18n.Tr("Notifications"), "preferences-system-notifications-symbolic", false))
+    permissions.AddRow(made.AutoplayRow(site))
+    permissions.AddRow(made.PermissionRow(site, "popups", i18n.Tr("Pop-up Windows"), "window-new-symbolic", true))
+    box.Append(permissions.AsWidget())
+    const website = sinty.NewPreferencesGroup(i18n.Tr("This Website"))
+    const blocker = sinty.NewSwitchRow(i18n.Tr("Content Blocker"), i18n.Tr("Block ads and trackers"), false)
+    blocker.SetActive(!cells.IsText(made.Profile().SiteValue(site, "blocker"), "off"))
+    const owner = made.Clone()
+    const site2 = strings.Copy(site)
+    const tab2 = tab.Clone()
+    discard blocker.Switch.OnNotify("active", fn() void capture($owner, $site2, blocker, $tab2) {
+        owner.Profile().SetSiteValue(site2, "blocker", .None if blocker.GetActive() else .Some("off"))
+        tab2.Reload(false)
+    })
+    website.AddRow(blocker.AsWidget())
+    const zoom = sinty.NewActionRow(i18n.Tr("Zoom"), "")
+    const minus = sit.NewButtonFromIconName("zoom-out-symbolic")
+    minus.AddCssClass("flat")
+    minus.SetTooltipText(i18n.Tr("Zoom Out"))
+    const level = sit.NewLabel(format.I32(values.IntOfF64(numeric.Round(tab.Zoom() * 100.0))) + "%")
+    level.AddCssClass("numeric")
+    level.SetWidthChars(5)
+    const plus = sit.NewButtonFromIconName("zoom-in-symbolic")
+    plus.AddCssClass("flat")
+    plus.SetTooltipText(i18n.Tr("Zoom In"))
+    const tab3 = tab.Clone()
+    discard minus.OnClicked(fn() void capture($tab3, level) {
+        tab3.ZoomStep(-1)
+        level.SetLabel(format.I32(values.IntOfF64(numeric.Round(tab3.Zoom() * 100.0))) + "%")
+    })
+    const tab4 = tab.Clone()
+    discard plus.OnClicked(fn() void capture($tab4, level) {
+        tab4.ZoomStep(1)
+        level.SetLabel(format.I32(values.IntOfF64(numeric.Round(tab4.Zoom() * 100.0))) + "%")
+    })
+    zoom.AddSuffix(minus)
+    zoom.AddSuffix(level)
+    zoom.AddSuffix(plus)
+    website.AddRow(zoom.AsWidget())
+    if hasPassword {
+        const row = sinty.NewActionRow(i18n.Tr("Fill Saved Password"), "")
+        row.SetIconName("dialog-password-symbolic")
+        const fill = row
+        const owner2 = made.Clone()
+        discard fill.OnActivated(fn() void capture($owner2) {
+            owner2.base().Popdown()
+            owner2.EmitFillPassword()
+        })
+        website.AddRow(fill.AsWidget())
+    }
+    box.Append(website.AsWidget())
+    made.base().SetChild(box)
+    made
+}

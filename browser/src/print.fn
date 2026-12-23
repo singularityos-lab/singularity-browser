@@ -1,0 +1,96 @@
+package browser
+
+import sinty.cells
+import sinty.fibers
+import sinty.numeric
+import sinty.platform
+import sinty.poppler
+import sinty.printing
+import sinty.values
+import sinty.webview
+import sit
+import std.text as strings
+
+struct pagePrinterData {
+    made bool
+}
+
+struct PagePrinter implements cells.Handle<PagePrinter> {
+    cell cells.Cell<pagePrinterData>
+
+    fn Clone(self) PagePrinter { PagePrinter { cell = self.cell.Clone() } }
+
+    fn Same(self, other PagePrinter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoPagePrinter() PagePrinter { PagePrinter { cell = cells.NullCell<pagePrinterData>() } }
+
+fn pagePrinterFields() pagePrinterData {
+
+    pagePrinterData {
+        made = true
+    }
+}
+
+fn freshPagePrinter() PagePrinter {
+
+    PagePrinter { cell = cells.NewCell(pagePrinterFields()) }
+}
+
+fn NewPagePrinter() PagePrinter {
+    const made = freshPagePrinter()
+    made
+}
+
+fn PagePrinterToPdf(viewValue webview.WebView, path String) bool {
+    const target = strings.Copy(path)
+    const printed = fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(viewValue, $target) {
+        const given = answer.Clone()
+        viewValue.PrintTo(target, webview.WebPaperA4(), fn(written bool) void capture($given) { given.Give(written) })
+    })
+    if !printed {
+        values.Warn("Printing failed")
+    }
+    printed && values.IsRegularFile(path)
+}
+
+fn PagePrinterPrintWithDialog(window sit.Window, viewValue webview.WebView, title String) void {
+    const dir = values.JoinPath([values.UserCacheDirectory(), "singularity", "browser", "print"])
+    discard values.MakeDirectories(dir)
+    const path = values.JoinPath([strings.Copy(dir), "page-" + cells.Substring(values.NewUuid(), 0, 8) + ".pdf"])
+    if PagePrinterToPdf(viewValue, path) {
+        printFile(window, title, path)
+    }
+    discard values.RemoveFile(path)
+}
+
+fn printFile(window sit.Window, title String, path String) void {
+    const document = poppler.OpenUri(platform.FileForPath(path).GetUri(), .None) else problem {
+        values.Warn("Print preview: " + problem.Message)
+        return
+    }
+    const counted = document.Clone()
+    const drawn = document.Clone()
+    discard printing.RunCallbacks(.Some(window), title, printing.NewPaginateFunc(fn(format printing.PageFormat) i32 capture($counted) {
+        discard format
+        counted.NPages()
+    }), printing.NewRenderPageFunc(fn(canvas sit.Canvas, index i32, format printing.PageFormat) void capture($drawn) {
+        drawSheet(drawn, canvas, index, format)
+    }), 0, false)
+}
+
+fn drawSheet(document poppler.Document, canvas sit.Canvas, index i32, format printing.PageFormat) void {
+    const page = document.GetPage(index)
+    if page.IsNull() return
+    const size = page.GetSize()
+    const scale = numeric.Min(format.Width() / size.Width, format.Height() / size.Height)
+    canvas.Save()
+    canvas.Translate((format.Width() - size.Width * scale) / 2.0, (format.Height() - size.Height * scale) / 2.0)
+    canvas.Scale(scale, scale)
+    page.RenderForPrintingTo(canvas)
+    canvas.Restore()
+}

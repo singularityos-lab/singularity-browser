@@ -1,0 +1,323 @@
+package browser
+
+import sinty.cells
+import sinty.fibers
+import sinty.jsondoc
+import sinty.platform
+import sinty.values
+import sit
+import std.text as strings
+
+struct sourceFuncData {
+    run fn() bool
+}
+
+struct SourceFunc implements cells.Handle<SourceFunc> {
+    cell cells.Cell<sourceFuncData>
+
+    fn Clone(self) SourceFunc { SourceFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other SourceFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
+}
+
+fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
+
+fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
+
+fn runSourceFunc(call fn() bool) bool { call() }
+
+struct browserIntentsData {
+    made bool
+}
+
+struct BrowserIntents implements cells.Handle<BrowserIntents> {
+    cell cells.Cell<browserIntentsData>
+
+    fn Clone(self) BrowserIntents { BrowserIntents { cell = self.cell.Clone() } }
+
+    fn Same(self, other BrowserIntents) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoBrowserIntents() BrowserIntents { BrowserIntents { cell = cells.NullCell<browserIntentsData>() } }
+
+fn browserIntentsFields() browserIntentsData {
+
+    browserIntentsData {
+        made = true
+    }
+}
+
+fn freshBrowserIntents() BrowserIntents {
+
+    BrowserIntents { cell = cells.NewCell(browserIntentsFields()) }
+}
+
+fn NewBrowserIntents() BrowserIntents {
+    const made = freshBrowserIntents()
+    made
+}
+
+fn BrowserIntentsReadPageValue() String { "(document.body ? document.body.innerText : '').slice(0, 200000)" }
+
+fn BrowserIntentsElements() String { "(function (a) {\n  var sel = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=true],[onclick]';\n  var out = [];\n  var n = 0;\n  document.querySelectorAll('[data-sinty-ref]').forEach(function (e) { e.removeAttribute('data-sinty-ref'); });\n  document.querySelectorAll(sel).forEach(function (e) {\n    var r = e.getBoundingClientRect();\n    var st = getComputedStyle(e);\n    if (r.width < 1 || r.height < 1 || st.visibility === 'hidden' || st.display === 'none') return;\n    if (e.type === 'hidden') return;\n    n++;\n    e.setAttribute('data-sinty-ref', String(n));\n    var label = '';\n    if (e.labels && e.labels.length) label = e.labels[0].innerText;\n    var o = { ref: n, tag: e.tagName.toLowerCase() };\n    if (e.type) o.type = e.type;\n    var t = (e.innerText || e.value || e.getAttribute('aria-label') || e.title || e.alt || '').trim().replace(/\\s+/g, ' ').slice(0, 120);\n    if (t) o.text = t;\n    if (label) o.label = label.trim().slice(0, 120);\n    if (e.name) o.name = e.name;\n    if (e.placeholder) o.placeholder = e.placeholder;\n    if (e.href) o.href = e.href;\n    if (e.tagName === 'SELECT') o.options = Array.prototype.map.call(e.options, function (x) { return x.text; }).slice(0, 40);\n    if (e.type === 'checkbox' || e.type === 'radio') o.checked = e.checked;\n    if (e.disabled) o.disabled = true;\n    out.push(o);\n  });\n  return JSON.stringify({ title: document.title, url: location.href, elements: out.slice(0, a.limit || 300), total: out.length });\n})" }
+
+fn BrowserIntentsFind() String { "function find(a) {\n  if (a.ref) {\n    var e = document.querySelector('[data-sinty-ref=\"' + a.ref + '\"]');\n    if (!e) throw new Error('no element ' + a.ref + ', call browser_elements again');\n    return e;\n  }\n  var want = (a.text || '').trim().toLowerCase();\n  if (!want) throw new Error('give ref or text');\n  var all = document.querySelectorAll('a[href],button,input,select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[onclick]');\n  var exact = null, part = null;\n  for (var i = 0; i < all.length; i++) {\n    var e = all[i];\n    var r = e.getBoundingClientRect();\n    if (r.width < 1 || r.height < 1) continue;\n    var lab = e.labels && e.labels.length ? e.labels[0].innerText : '';\n    var t = [e.innerText, e.value, e.getAttribute('aria-label'), e.title, e.name, e.placeholder, lab].filter(Boolean).map(function (x) { return String(x).trim().toLowerCase(); });\n    if (t.indexOf(want) >= 0) { exact = e; break; }\n    if (!part && t.some(function (x) { return x.indexOf(want) >= 0; })) part = e;\n  }\n  var hit = exact || part;\n  if (!hit) throw new Error('nothing on the page matches \"' + a.text + '\"');\n  if (hit.tagName === 'LABEL' && hit.control) return hit.control;\n  return hit;\n}\nfunction describe(e) {\n  return { tag: e.tagName.toLowerCase(), text: (e.innerText || e.value || e.getAttribute('aria-label') || '').trim().slice(0, 120) };\n}" }
+
+fn BrowserIntentsClick() String { "(function (a) {\n" + BrowserIntentsFind() + "\n  var e = find(a);\n  e.scrollIntoView({ block: 'center' });\n  var d = describe(e);\n  e.click();\n  return JSON.stringify({ clicked: d });\n})" }
+
+fn BrowserIntentsFill() String { "(function (a) {\n" + BrowserIntentsFind() + "\n  var e = find(a);\n  e.scrollIntoView({ block: 'center' });\n  e.focus();\n  var d = describe(e);\n  if (e.tagName === 'SELECT') {\n    var want = String(a.value).toLowerCase();\n    var idx = -1;\n    for (var i = 0; i < e.options.length; i++) if (e.options[i].text.toLowerCase() === want || e.options[i].value.toLowerCase() === want) { idx = i; break; }\n    if (idx < 0) throw new Error('the list has no option \"' + a.value + '\"');\n    e.selectedIndex = idx;\n  } else if (e.type === 'checkbox' || e.type === 'radio') {\n    var on = a.value === true || a.value === 'true' || a.value === 'on' || a.value === '1';\n    if (e.checked !== on) e.click();\n  } else if (e.isContentEditable) {\n    e.innerText = String(a.value);\n  } else if ('value' in e) {\n    var proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;\n    var setter = Object.getOwnPropertyDescriptor(proto, 'value').set;\n    setter.call(e, String(a.value));\n  } else {\n    throw new Error('this element cannot be filled');\n  }\n  e.dispatchEvent(new Event('input', { bubbles: true }));\n  e.dispatchEvent(new Event('change', { bubbles: true }));\n  var value = e.tagName === 'SELECT' ? e.options[e.selectedIndex].text : (e.type === 'checkbox' || e.type === 'radio') ? e.checked : e.isContentEditable ? e.innerText : e.value;\n  var out = { filled: d, value: value };\n  if (a.submit) {\n    if (e.form) { if (e.form.requestSubmit) e.form.requestSubmit(); else e.form.submit(); out.submitted = true; }\n    else throw new Error('the field is not in a form, click its button instead');\n  }\n  return JSON.stringify(out);\n})" }
+
+fn BrowserIntentsText(args jsondoc.Object, key String) String {
+    return args.GetStringMember(key) if args.HasMember(key) else ""
+}
+
+fn BrowserIntentsWindow(app BrowserApp) Result<BrowserWindow, values.Fault> {
+    app.ShowWindow()
+    const w = BrowserWindowOf(app.base().Native.GetActiveWindow())
+    if w.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "the browser window is not open"))
+    }
+    return .Ok(w)
+}
+
+fn BrowserIntentsBrief(t BrowserTab) jsondoc.Node {
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("id")
+    b.AddStringValue(t.TabId())
+    b.SetMemberName("title")
+    b.AddStringValue(t.Title())
+    b.SetMemberName("uri")
+    b.AddStringValue(t.Uri())
+    b.EndObject()
+    return b.GetRoot()
+}
+
+fn BrowserIntentsTab(app BrowserApp, args jsondoc.Object) Result<BrowserTab, values.Fault> {
+    const got = BrowserIntentsWindow(app) else fault { return .Err(fault) }
+    const w = got.Clone()
+    const t = w.FindTab(BrowserIntentsText(args, "id")) if BrowserIntentsText(args, "id") != "" else w.CurrentTab()
+    if t.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no such tab"))
+    }
+    return .Ok(t)
+}
+
+fn BrowserIntentsInstall(app BrowserApp) void {
+    const agent = unported("agent_intents:137", "member Singularity.Application.agent of Singularity.Application")
+    unported("agent_intents:138", "AddIntent takes only name String, description String, schema String, risk IntentRisk")
+    unported("agent_intents:141", "AddIntent takes only name String, description String, schema String, risk IntentRisk")
+    unported("agent_intents:146", "AddIntent takes only name String, description String, schema String, risk IntentRisk")
+    unported("agent_intents:155", "AddIntent takes only name String, description String, schema String, risk IntentRisk")
+    unported("agent_intents:162", "AddIntent takes only name String, description String, schema String, risk IntentRisk")
+    unported("agent_intents:170", "call Singularity.AppAgent.add_async_intent on Singularity.AppAgent")
+    unported("agent_intents:175", "call Singularity.AppAgent.add_async_intent on Singularity.AppAgent")
+    unported("agent_intents:180", "call Singularity.AppAgent.add_async_intent on Singularity.AppAgent")
+    unported("agent_intents:185", "call Singularity.AppAgent.add_async_intent on Singularity.AppAgent")
+    unported("agent_intents:190", "call Singularity.AppAgent.add_async_intent on Singularity.AppAgent")
+    unported("agent_intents:195", "call Singularity.AppAgent.set_context_provider on Singularity.AppAgent")
+}
+
+fn BrowserIntentsRunScript(app BrowserApp, args jsondoc.Object, script String, settle bool, reply Unported_Singularity_AppIntentReply) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = BrowserIntentsTab(app, args) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const t = got.Clone()
+        if t.View().IsNone() {
+            failure = .Some(values.NewFault("GLib.IOError.NOT_FOUND", "the tab is asleep"))
+            break
+        }
+        const a = jsondoc.NewNode(jsondoc.NodeType.Object)
+        a.SetObject(args)
+        const before = t.Uri()
+        var v = NoPageValue()
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got2 = EvaluateIn(values.Must(t.View()), script + "(" + jsondoc.ToString(a, false) + ")", .None) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            v = got2.Clone()
+            break
+        }
+        match failure2 {
+            Some(e): {
+                var msg = strings.Copy(e.Message)
+                const at = cells.IndexOf(msg, "Error: ", 0)
+                if at >= 0 {
+                    msg = cells.Substring(msg, at + 7, -1)
+                }
+                failure = .Some(values.NewFault("GLib.IOError.FAILED", msg))
+                break
+            }
+            None: {}
+        }
+        if settle {
+            const waiting = fibers.Current()
+            const resume = NewSourceFunc(fn() bool capture($waiting) {
+                waiting.Resume()
+                false
+            })
+            const done = resume.Clone()
+            const hook = done.Clone()
+            discard sit.AddTimeout(0, 700, fn() bool capture($hook) { hook.Call() })
+            fibers.Pause()
+        }
+        const got2 = jsondoc.FromText(v.Text()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const parsed = got2.Clone()
+        const o = parsed.GetObject()
+        o.SetStringMember("tab", t.TabId())
+        if settle {
+            o.SetStringMember("uri", t.Uri())
+            o.SetBooleanMember("navigated", t.Uri() != before)
+        }
+        unported("agent_intents:230", "call through Singularity.Apps.Browser.BrowserIntents.run_script.reply")
+        break
+    }
+    match failure {
+        Some(e): {
+            unported("agent_intents:232", "call through Singularity.Apps.Browser.BrowserIntents.run_script.reply")
+        }
+        None: {}
+    }
+}
+
+fn BrowserIntentsDownload(app BrowserApp, args jsondoc.Object, reply Unported_Singularity_AppIntentReply) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const url = BrowserIntentsText(args, "url")
+        if !strings.StartsWith(url, "https://") && !strings.StartsWith(url, "http://") {
+            failure = .Some(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "give an http or https address"))
+            break
+        }
+        const got = BrowserIntentsTab(app, args) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const t = got.Clone()
+        if t.View().IsNone() {
+            failure = .Some(values.NewFault("GLib.IOError.NOT_FOUND", "the tab is asleep"))
+            break
+        }
+        const d = values.Must(values.Must(t.View()).Download(url))
+        const dest = values.NewVar<Option<String>>(.Some(""), fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        const failure2 = values.NewTextVar("")
+        const waiting = values.NewFlagVar(true)
+        const complete = values.NewFlagVar(false)
+        const waiting2 = fibers.Current()
+        const resume = NewSourceFunc(fn() bool capture($waiting2) {
+            waiting2.Resume()
+            false
+        })
+        const done = resume.Clone()
+        unported("agent_intents:248", "signal WebKit.Download.created_destination")
+        const complete2 = complete.Clone()
+        const waiting3 = waiting.Clone()
+        const done2 = done.Clone()
+        discard d.OnFinished(fn(valueValue String, valueValue2 f64) void capture($complete2, $waiting3, $done2) {
+            complete2.Set(true)
+            if waiting3.Get() {
+                waiting3.Set(false)
+                const hook = done2.Clone()
+                discard sit.AddIdle(200, fn() bool capture($hook) { hook.Call() })
+            }
+        })
+        const failure22 = failure2.Clone()
+        discard d.OnFailed(fn(err String, valueValue bool) void capture($failure22) {
+            failure22.Set(unported("agent_intents:259", "member GLib.Error.message of string"))
+        })
+        const waiting4 = waiting.Clone()
+        const done3 = done.Clone()
+        discard sit.AddTimeoutSeconds(0, 30, fn() bool capture($waiting4, $done3) {
+            if waiting4.Get() {
+                waiting4.Set(false)
+                const hook = done3.Clone()
+                discard sit.AddIdle(200, fn() bool capture($hook) { hook.Call() })
+            }
+            return false
+        })
+        fibers.Pause()
+        if failure2.Get() != "" {
+            failure = .Some(values.NewFault("GLib.IOError.FAILED", "the download failed: " + failure2.Get()))
+            break
+        }
+        const o = jsondoc.NewObject()
+        o.SetStringMember("url", url)
+        if strings.StartsWith(cells.OrEmpty(dest.Get()), "file://") {
+            dest.Set(platform.FileForUri(cells.OrEmpty(dest.Get())).GetPath())
+        }
+        o.SetStringMember("path", cells.OrEmpty(dest.Get()))
+        const finished = complete.Get() && !cells.IsText(dest.Get(), "") && values.FileExists(cells.OrEmpty(dest.Get()))
+        o.SetBooleanMember("finished", finished)
+        if !finished {
+            o.SetStringMember("note", "still downloading, see the Downloads list")
+        }
+        if finished {
+            var failure3 Option<values.Fault> = .None
+            while true {
+                const got2 = platform.QueryInfo(platform.FileForPath(cells.OrEmpty(dest.Get())), true) else fault {
+                    failure3 = .Some(fault)
+                    break
+                }
+                o.SetIntMember("bytes", got2.GetSize())
+                break
+            }
+        }
+        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        node.SetObject(o)
+        unported("agent_intents:285", "call through Singularity.Apps.Browser.BrowserIntents.download.reply")
+        break
+    }
+    match failure {
+        Some(e): {
+            unported("agent_intents:287", "call through Singularity.Apps.Browser.BrowserIntents.download.reply")
+        }
+        None: {}
+    }
+}
+
+fn BrowserIntentsReadPage(app BrowserApp, args jsondoc.Object, reply Unported_Singularity_AppIntentReply) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = BrowserIntentsTab(app, args) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const t = got.Clone()
+        if t.View().IsNone() {
+            failure = .Some(values.NewFault("GLib.IOError.NOT_FOUND", "the tab is asleep"))
+            break
+        }
+        const got2 = EvaluateIn(values.Must(t.View()), BrowserIntentsReadPageValue(), .None) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const v = got2.Clone()
+        const node = BrowserIntentsBrief(t)
+        node.GetObject().SetStringMember("text", v.Text())
+        unported("agent_intents:298", "call through Singularity.Apps.Browser.BrowserIntents.read_page.reply")
+        break
+    }
+    match failure {
+        Some(e): {
+            unported("agent_intents:300", "call through Singularity.Apps.Browser.BrowserIntents.read_page.reply")
+        }
+        None: {}
+    }
+}
