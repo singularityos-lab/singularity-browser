@@ -1,10 +1,10 @@
 package browser
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.drawing
 import sinty.fibers
-import sinty.i18n
 import sinty.numeric
 import sinty.values
 import sit
@@ -346,6 +346,17 @@ struct PageSketch implements cells.Handle<PageSketch> {
         }
     }
 
+    /// Moves to where the page was, once the sketch is tall enough.
+    fn reachOffset(self, down sit.Adjustment) void {
+        const target = self.PendingOffset()
+        if target <= 0.0 || down.GetUpper() < target return
+        self.SetPendingOffset(0.0)
+        discard sit.AddIdle(200, fn() bool capture(down, target) {
+            down.SetValue(numeric.Min(target, down.GetUpper() - down.GetPageSize()))
+            false
+        })
+    }
+
     fn SelectTool(self, id u32, on bool) void {
         if self.SyncingTools() return
         self.SetSyncingTools(true)
@@ -386,10 +397,10 @@ struct PageSketch implements cells.Handle<PageSketch> {
     fn AskText(self, x f64, y f64) void {
         const popover = sit.NewPopover()
         popover.SetParent(self.Canvas())
-        popover.SetPointingTo(.Some(unported("sketch:274", "initializer list for Sit.Rectangle")))
+        popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }))
         popover.SetPosition(sit.PositionType.Bottom)
         const entry = sit.NewEntry()
-        entry.SetPlaceholderText(i18n.Tr("Type, then press Enter"))
+        entry.SetPlaceholderText(Tr("Type, then press Enter"))
         entry.SetMaxLength(1000)
         entry.SetWidthChars(28)
         popover.SetChild(entry)
@@ -454,18 +465,14 @@ struct PageSketch implements cells.Handle<PageSketch> {
     }
 
     fn NotifyUser(self, text String) void {
-        const window = unported("sketch:330", "cast from Sit.Root? to Singularity.Widgets.Window?")
-        if !window.IsNone() {
-            values.Must(window).AddLiveToast(sinty.NewLiveToast(text))
-        }
+        const window = AppWindowUnder(self.base()) else { return }
+        window.AddLiveToast(sinty.NewLiveToast(text))
     }
 
     fn Copy(self) void {
-        const surface = self.Flatten()
-        const pixbuf = unported("sketch:336", "function Singularity.Imaging.pixbuf_from_surface")
-        if pixbuf.IsNull() return
-        self.base().GetClipboard().SetTexture(unported("sketch:338", "function Singularity.Imaging.texture_from_pixbuf"))
-        self.NotifyUser(i18n.Tr("Sketch copied"))
+        const texture = sit.NewTextureFromBytes(self.Flatten().Png().ToBytes()) else { return }
+        self.base().GetClipboard().SetTexture(texture)
+        self.NotifyUser(Tr("Sketch copied"))
     }
 
     fn SendToNote(self, noteId Option<String>) void {
@@ -477,66 +484,48 @@ struct PageSketch implements cells.Handle<PageSketch> {
     }
 
     fn SendToNoteAsync(self, noteId Option<String>) void {
-        const name = unported("sketch:347", "function Singularity.Notes.NotePicker.attachment_name")
+        const name = sinty.NoteAttachmentName("sketch", "png")
         const dir = values.JoinPath([values.UserCacheDirectory(), "dev.sinty.browser", "sketches"])
         const path = values.JoinPath([strings.Copy(dir), strings.Copy(name)])
-        var failure Option<values.Fault> = .None
-        while true {
-            discard values.MakeDirectories(dir)
-            if drawing.StatusOf(self.Flatten().WritePng(path)) != 0 {
-                failure = .Some(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't save the sketch")))
-                break
+        match self.noteWith(cells.OrEmpty(noteId), dir, path, name) {
+            Ok(note): {
+                match AppWindowUnder(self.base()) {
+                    Some(window): window.AddLiveToast(sinty.NoteAddedToast(note, Tr("Sketch")))
+                    None: {}
+                }
             }
-            discard gio.Chmod(path, 384)
-            var block = "![" + i18n.Tr("Sketch") + "]({link})\n"
-            if self.PageUri() != "" {
-                block += "<" + self.PageUri() + ">\n"
-            }
-            const note = unported("sketch:356", "function Singularity.Notes.NotePicker.add_file")
-            const window = unported("sketch:357", "cast from Sit.Root? to Singularity.Widgets.Window?")
-            if !window.IsNone() {
-                values.Must(window).AddLiveToast(unported("sketch:358", "function Singularity.Notes.NotePicker.toast"))
-            }
-            break
-        }
-        match failure {
-            Some(e): {
-                self.NotifyUser(e.Message)
-            }
-            None: {}
+            Err(problem): self.NotifyUser(problem.Message)
         }
         discard values.RemoveFile(path)
     }
 
+    fn noteWith(self, noteId String, dir String, path String, name String) Result<sinty.NoteRef, values.Fault> {
+        discard gio.MkdirWithParents(dir, 448)
+        if !self.Flatten().WritePng(path) return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't save the sketch")))
+        discard gio.Chmod(path, 384)
+        const page = "" if self.PageUri() == "" else "<" + self.PageUri() + ">\n"
+        addNoteFile(noteId, Tr("Page Sketch"), path, name, "![" + Tr("Sketch") + "]({link})\n" + page)
+    }
+
     fn Save(self) void {
         const dialog = sit.NewFileDialog()
-        dialog.SetTitle(i18n.Tr("Save Page Sketch"))
+        dialog.SetTitle(Tr("Save Page Sketch"))
         dialog.SetInitialName("page-sketch.png")
         const filter = sit.NewFileFilter()
-        filter.SetName(i18n.Tr("PNG Image"))
+        filter.SetName(Tr("PNG Image"))
         filter.AddMimeType("image/png")
-        const filters = sinty.NewFileFilters()
-        filters.Append(filter)
-        dialog.SetFilters(filters)
-        var failure Option<values.Fault> = .None
-        while true {
-            const file = dialog.Save(values.Must(self.base().GetRoot()).AsWindow(), .None)
-            const path = file.GetPath()
-            if path.IsNone() || drawing.StatusOf(self.Flatten().WritePng(cells.OrEmpty(path))) != 0 {
-                self.NotifyUser(i18n.Tr("The sketch could not be saved. Choose a local PNG file."))
-            } else {
-                self.NotifyUser(i18n.Tr("Sketch saved"))
-            }
-            break
+        dialog.SetFilters([filter])
+        const parent Option<sit.Window> = match self.base().GetRoot() {
+            Some(root): root.AsWindow()
+            None: .None
         }
-        match failure {
-            Some(e): {
-                if !e.Matches("Sit.DialogError.DISMISSED") {
-                    self.NotifyUser(e.Message)
-                }
-            }
-            None: {}
+        const file = appcore.ChooseSave(parent, dialog) else fault {
+            if !fault.Matches("Sit.DialogError.DISMISSED") { self.NotifyUser(fault.Message) }
+            return
         }
+        const path = cells.OrEmpty(file.GetPath())
+        const saved = path != "" && self.Flatten().WritePng(path)
+        self.NotifyUser(Tr("Sketch saved") if saved else Tr("The sketch could not be saved. Choose a local PNG file."))
     }
 }
 
@@ -580,12 +569,11 @@ fn NewPageSketch(snapshot sit.Texture, uri String, scrollOffset f64) PageSketch 
     made.base().SetSpacing(0)
     made.SetTexture(snapshot)
     made.SetPageUri(strings.Copy(uri))
-    made.SetBackground(unported("sketch:94", "function Singularity.Imaging.pixbuf_from_texture"))
+    made.SetBackground(drawing.PictureOfTexture(snapshot))
     made.SetInitialOffset(scrollOffset)
-    unported("sketch:96", "assignment to Sit.Widget.tooltip_text")
-    const ribbon = unported("sketch:98", "NewContextRibbon wants appId String")
-    const context = unported("sketch:99", "AddContext wants id String, title String, icon String")
-    const names = cells.TextsOf([i18n.Tr("Pen"), i18n.Tr("Eraser"), i18n.Tr("Line"), i18n.Tr("Rectangle"), i18n.Tr("Ellipse"), i18n.Tr("Text"), i18n.Tr("Arrow"), i18n.Tr("Highlighter")])
+    const ribbon = sinty.NewContextRibbon("")
+    const context = ribbon.AddContext("sketch", Tr("Sketch"), "")
+    const names = cells.TextsOf([Tr("Pen"), Tr("Eraser"), Tr("Line"), Tr("Rectangle"), Tr("Ellipse"), Tr("Text"), Tr("Arrow"), Tr("Highlighter")])
     for id in PageSketchToolOrder().Items() {
         const toggle = context.AddToggle(PageSketchToolIcons().At(values.IntOfU32(id)), names.At(values.IntOfU32(id)), names.At(values.IntOfU32(id)), "", .None)
         toggle.SetActive(id == made.Tool())
@@ -597,21 +585,15 @@ fn NewPageSketch(snapshot sit.Texture, uri String, scrollOffset f64) PageSketch 
         made.ToolToggles().Add(toggle)
     }
     discard context.AddSeparator()
-    const red = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-    const parsed = sit.ParseRgba("#e53935")
-    match parsed {
-        Some(color): { red = color }
-        None: {}
-    }
-    discard parsed.IsSome()
+    const red = values.Must(sit.ParseRgba("#e53935"))
     made.SetColorButton(sinty.NewColorPickerButton(red))
-    made.ColorButton().Button.SetTooltipText(i18n.Tr("Color"))
-    discard context.AddWidget(made.ColorButton().Button, i18n.Tr("Color"), "applications-graphics-symbolic")
-    made.SetWidthSelector(context.AddSelector(i18n.Tr("Stroke Width"), 9, "format-text-bold-symbolic"))
-    made.WidthSelector().AddOption("2", i18n.Tr("Fine"))
-    made.WidthSelector().AddOption("3", i18n.Tr("Medium"))
-    made.WidthSelector().AddOption("6", i18n.Tr("Bold"))
-    made.WidthSelector().AddOption("12", i18n.Tr("Heavy"))
+    made.ColorButton().Button.SetTooltipText(Tr("Color"))
+    discard context.AddWidget(made.ColorButton().Button, Tr("Color"), "applications-graphics-symbolic")
+    made.SetWidthSelector(context.AddSelector(Tr("Stroke Width"), 9, "format-text-bold-symbolic"))
+    made.WidthSelector().AddOption("2", Tr("Fine"))
+    made.WidthSelector().AddOption("3", Tr("Medium"))
+    made.WidthSelector().AddOption("6", Tr("Bold"))
+    made.WidthSelector().AddOption("12", Tr("Heavy"))
     made.WidthSelector().SetSelected("3")
     const owner = made.Clone()
     discard made.WidthSelector().OnChanged(fn(id2 String) void capture($owner) {
@@ -619,26 +601,28 @@ fn NewPageSketch(snapshot sit.Texture, uri String, scrollOffset f64) PageSketch 
     })
     discard context.AddSeparator()
     const owner2 = made.Clone()
-    discard context.AddButton("edit-undo-symbolic", i18n.Tr("Undo"), i18n.Tr("Undo"), "", .None).Item.OnActivated(fn() void capture($owner2) { discard owner2.Undo() })
+    discard context.AddButton("edit-undo-symbolic", Tr("Undo"), Tr("Undo"), "", .None).Item.OnActivated(fn() void capture($owner2) { discard owner2.Undo() })
     const owner3 = made.Clone()
-    discard context.AddButton("edit-redo-symbolic", i18n.Tr("Redo"), i18n.Tr("Redo"), "", .None).Item.OnActivated(fn() void capture($owner3) { discard owner3.Redo() })
+    discard context.AddButton("edit-redo-symbolic", Tr("Redo"), Tr("Redo"), "", .None).Item.OnActivated(fn() void capture($owner3) { discard owner3.Redo() })
     discard context.AddSeparator()
     const owner4 = made.Clone()
-    discard context.AddButton("edit-copy-symbolic", i18n.Tr("Copy"), i18n.Tr("Copy the Sketch"), "", .None).Item.OnActivated(fn() void capture($owner4) { discard owner4.Copy() })
+    discard context.AddButton("edit-copy-symbolic", Tr("Copy"), Tr("Copy the Sketch"), "", .None).Item.OnActivated(fn() void capture($owner4) { discard owner4.Copy() })
     const owner6 = made.Clone()
-    discard context.AddButton("document-save-symbolic", i18n.Tr("Save"), i18n.Tr("Save the Sketch as PNG"), "", .None).Item.OnActivated(fn() void capture($owner6) {
+    discard context.AddButton("document-save-symbolic", Tr("Save"), Tr("Save the Sketch as PNG"), "", .None).Item.OnActivated(fn() void capture($owner6) {
         const owner5 = owner6.Clone()
         fibers.Start(fn() void capture($owner5) {
             owner5.Save()
         })
     })
-    const toNotes = context.AddButton("document-send-symbolic", i18n.Tr("Send to Notes"), i18n.Tr("Add the Sketch to a Note"), "", .None)
-    discard toNotes.Item.OnActivated(fn() void {
-        unported("sketch:128", "function Singularity.Notes.NotePicker.popup")
+    const toNotes = context.AddButton("document-send-symbolic", Tr("Send to Notes"), Tr("Add the Sketch to a Note"), "", .None)
+    const sending = made.Clone()
+    discard toNotes.Item.OnActivated(fn() void capture($sending, toNotes) {
+        const owner = sending.Clone()
+        sinty.PickNoteUnder(toNotes.Button(), fn(id String) void capture($owner) { owner.SendToNote(.Some(strings.Copy(id))) }, fn() void {})
     })
-    toNotes.Button().SetVisible(unported("sketch:129", "function Singularity.Notes.NotePicker.available"))
+    toNotes.Button().SetVisible(sinty.NotesAvailable())
     const owner7 = made.Clone()
-    discard context.AddButton("object-select-symbolic", i18n.Tr("Done"), i18n.Tr("Back to the Page"), "", .None).Item.OnActivated(fn() void capture($owner7) {
+    discard context.AddButton("object-select-symbolic", Tr("Done"), Tr("Back to the Page"), "", .None).Item.OnActivated(fn() void capture($owner7) {
         owner7.EmitClosed()
     })
     made.base().Append(ribbon.Root)
@@ -656,9 +640,14 @@ fn NewPageSketch(snapshot sit.Texture, uri String, scrollOffset f64) PageSketch 
     made.Scroller().SetVexpand(true)
     made.Scroller().SetChild(made.Canvas())
     made.base().Append(made.Scroller())
-    unported("sketch:145", "signal GLib.Object.notify")
-    unported("sketch:146", "signal GLib.Object.notify")
-    unported("sketch:156", "signal Sit.DrawingArea.resize")
+    const across = made.Scroller().GetHadjustment()
+    const fitting = made.Clone()
+    discard across.OnChanged(fn() void capture($fitting, across) { fitting.FitHeight(values.IntOfF64(across.GetPageSize())) })
+    const down = made.Scroller().GetVadjustment()
+    const scrolling = made.Clone()
+    discard down.OnChanged(fn() void capture($scrolling, down) { scrolling.reachOffset(down) })
+    const sizing = made.Clone()
+    made.Canvas().OnResize(fn(width i32, _height i32) void capture($sizing) { sizing.FitHeight(width) })
     const drag = sit.NewGestureDrag()
     drag.SetButton(1)
     const owner9 = made.Clone()

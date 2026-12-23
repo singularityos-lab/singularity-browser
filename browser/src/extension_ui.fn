@@ -55,7 +55,7 @@ struct ExtensionsPopover implements cells.Handle<ExtensionsPopover> {
 
     fn ShowList(self) void {
         const box = self.PageBox()
-        const group = sinty.NewPreferencesGroup(i18n.Tr("Extensions"))
+        const group = sinty.NewPreferencesGroup(Tr("Extensions"))
         var shown = 0
         for extension in self.Services().ExtensionManager().Extensions().Items() {
             if !self.Services().ExtensionManager().IsEnabled(extension.IdValue()) continue
@@ -83,21 +83,21 @@ struct ExtensionsPopover implements cells.Handle<ExtensionsPopover> {
             const empty = sinty.NewStatusPage("", "", "")
             empty.SetCompact(true)
             empty.SetIconName("application-x-addon-symbolic")
-            empty.SetTitle(i18n.Tr("No Extensions"))
-            empty.SetDescription(i18n.Tr("Add extensions from the Chrome Web Store."))
+            empty.SetTitle(Tr("No Extensions"))
+            empty.SetDescription(Tr("Add extensions from the Chrome Web Store."))
             box.Append(empty.Root)
         } else {
             box.Append(group.AsWidget())
         }
         const actions = sit.NewBox(sit.Orientation.Horizontal, 8)
         actions.SetHomogeneous(true)
-        const store = sit.NewButtonWithLabel(i18n.Tr("Chrome Web Store"))
+        const store = sit.NewButtonWithLabel(Tr("Chrome Web Store"))
         const owner = self.Clone()
         discard store.OnClicked(fn() void capture($owner) {
             owner.base().Popdown()
             owner.EmitOpenUrl("https://" + ExtensionManagerStoreHost() + "/category/extensions")
         })
-        const manage = sit.NewButtonWithLabel(i18n.Tr("Manage"))
+        const manage = sit.NewButtonWithLabel(Tr("Manage"))
         const owner2 = self.Clone()
         discard manage.OnClicked(fn() void capture($owner2) { discard owner2.ShowManage() })
         actions.Append(store)
@@ -109,14 +109,14 @@ struct ExtensionsPopover implements cells.Handle<ExtensionsPopover> {
     fn ShowManage(self) void {
         const box = self.PageBox()
         box.Append(self.BackButton())
-        const group = sinty.NewPreferencesGroup(i18n.Tr("Installed Extensions"))
+        const group = sinty.NewPreferencesGroup(Tr("Installed Extensions"))
         for extension in self.Services().ExtensionManager().Extensions().Items() {
-            const row = sinty.NewActionRow(extension.Name(), i18n.Fill1(i18n.Tr("Version %s"), extension.Version()))
+            const row = sinty.NewActionRow(extension.Name(), i18n.Fill1(Tr("Version %s"), extension.Version()))
             row.AddPrefix(ExtensionsPopoverExtensionIcon(extension, 24))
             const optionsUrl = self.Services().Extensions().PageUrl(extension, cells.OrEmpty(extension.OptionsPage())) if !extension.OptionsPage().IsNone() else .None
             if !optionsUrl.IsNone() {
                 const options = sit.NewButtonFromIconName("emblem-system-symbolic")
-                options.SetTooltipText(i18n.Tr("Options"))
+                options.SetTooltipText(Tr("Options"))
                 options.SetValign(sit.Align.Center)
                 options.AddCssClass("flat")
                 const owner = self.Clone()
@@ -128,7 +128,7 @@ struct ExtensionsPopover implements cells.Handle<ExtensionsPopover> {
                 row.AddSuffix(options)
             }
             const remove = sit.NewButtonFromIconName("user-trash-symbolic")
-            remove.SetTooltipText(i18n.Tr("Remove"))
+            remove.SetTooltipText(Tr("Remove"))
             remove.SetValign(sit.Align.Center)
             remove.AddCssClass("flat")
             const owner = self.Clone()
@@ -199,7 +199,7 @@ struct ExtensionsPopover implements cells.Handle<ExtensionsPopover> {
 
     fn BackButton(self) sit.WidgetRef {
         const back = sit.NewButtonFromIconName("go-previous-symbolic")
-        back.SetTooltipText(i18n.Tr("Back"))
+        back.SetTooltipText(Tr("Back"))
         back.SetHalign(sit.Align.Start)
         back.AddCssClass("flat")
         const owner = self.Clone()
@@ -302,12 +302,12 @@ fn Describe(extension Extension) cells.List<String> {
     var lines = cells.Texts()
     for host in extension.HostPermissions().Items() {
         if host == "<all_urls>" || host == "*://*/*" || host == "https://*/*" || host == "http://*/*" {
-            lines.Add(i18n.Tr("Read and change all your data on all websites"))
+            lines.Add(Tr("Read and change all your data on all websites"))
             break
         }
     }
     if lines.Size() == 0 && extension.HostPermissions().Size() > 0 {
-        lines.Add(i18n.Fill1(i18n.Tr("Read and change your data on %s"), cells.Join(", ", extension.HostPermissions())))
+        lines.Add(i18n.Fill1(Tr("Read and change your data on %s"), cells.Join(", ", extension.HostPermissions())))
     }
     var allSites = false
     for script in extension.ContentScripts().Items() {
@@ -318,41 +318,41 @@ fn Describe(extension Extension) cells.List<String> {
         }
     }
     if allSites && lines.Size() == 0 {
-        lines.Add(i18n.Tr("Read and change all your data on all websites"))
+        lines.Add(Tr("Read and change all your data on all websites"))
     }
     for permission in extension.Permissions().Items() {
         if permission == "tabs" || permission == "webNavigation" {
-            lines.Add(i18n.Tr("Read your browsing history"))
+            lines.Add(Tr("Read your browsing history"))
         }
         if permission == "history" {
-            lines.Add(i18n.Tr("Read and change your browsing history"))
+            lines.Add(Tr("Read and change your browsing history"))
         }
         if permission == "bookmarks" {
-            lines.Add(i18n.Tr("Read and change your bookmarks"))
+            lines.Add(Tr("Read and change your bookmarks"))
         }
         if permission == "clipboardRead" {
-            lines.Add(i18n.Tr("Read data you copy and paste"))
+            lines.Add(Tr("Read data you copy and paste"))
         }
         if permission == "clipboardWrite" {
-            lines.Add(i18n.Tr("Change data you copy and paste"))
+            lines.Add(Tr("Change data you copy and paste"))
         }
         if permission == "downloads" {
-            lines.Add(i18n.Tr("Manage your downloads"))
+            lines.Add(Tr("Manage your downloads"))
         }
         if permission == "notifications" {
-            lines.Add(i18n.Tr("Show notifications"))
+            lines.Add(Tr("Show notifications"))
         }
         if permission == "nativeMessaging" {
-            lines.Add(i18n.Tr("Talk to other programs on this computer"))
+            lines.Add(Tr("Talk to other programs on this computer"))
         }
         if permission == "declarativeNetRequest" || permission == "declarativeNetRequestWithHostAccess" {
-            lines.Add(i18n.Tr("Block content on any page"))
+            lines.Add(Tr("Block content on any page"))
         }
         if permission == "privacy" {
-            lines.Add(i18n.Tr("Change your privacy settings"))
+            lines.Add(Tr("Change your privacy settings"))
         }
         if permission == "management" {
-            lines.Add(i18n.Tr("Manage your apps, extensions and themes"))
+            lines.Add(Tr("Manage your apps, extensions and themes"))
         }
     }
     var unique = cells.Texts()

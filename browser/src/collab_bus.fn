@@ -1,75 +1,62 @@
 package browser
 
-import sinty.cells
+import sinty
+import sinty.collab
 import sinty.values
 import std.text as strings
 
-struct pageCollabBusData {
-    app weakBrowserApp
+fn pageCollabPath() String { "/dev/sinty/browser/Collab" }
+
+fn pageCollabInterface() String { "dev.sinty.Collab.Page1" }
+
+fn pageCollabXml() String {
+    "<node><interface name=\"dev.sinty.Collab.Page1\"><method name=\"Receive\"><arg type=\"s\" name=\"title\" direction=\"in\"/><arg type=\"s\" name=\"payload\" direction=\"in\"/><arg type=\"s\" name=\"from\" direction=\"in\"/></method><method name=\"Join\"><arg type=\"s\" name=\"session\" direction=\"in\"/><arg type=\"s\" name=\"title\" direction=\"in\"/><arg type=\"s\" name=\"snapshot\" direction=\"in\"/><arg type=\"s\" name=\"role\" direction=\"in\"/><arg type=\"s\" name=\"from\" direction=\"in\"/></method></interface></node>"
 }
 
-struct PageCollabBus implements cells.Handle<PageCollabBus> {
-    cell cells.Cell<pageCollabBusData>
+fn notWebPage() values.Fault { values.NewFault("GLib.IOError.INVALID_DATA", "not a web page") }
 
-    fn Clone(self) PageCollabBus { PageCollabBus { cell = self.cell.Clone() } }
+fn receivePage(app BrowserApp, payload String) Result<bool, values.Fault> {
+    const shared = collab.SharedDecode(payload)
+    const url = "" if shared.IsNull() else shared.GetStringMemberWithDefault("url", "")
+    if !BrowseTogetherIsWeb(.Some(strings.Copy(url))) return .Err(notWebPage())
+    discard app.OpenSharedPage(url)
+    .Ok(true)
+}
 
-    fn Same(self, other PageCollabBus) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn App(self) BrowserApp { cells.Read(self.cell, fn(data pageCollabBusData) BrowserApp { data.app.Get() }) }
-
-    fn SetApp(self, value BrowserApp) void { self.cell.Edit(fn(&data pageCollabBusData) void capture(value) { data.app = value.Weak() }) }
-
-    fn Receive(self, title String, payload String, from String) Result<bool, values.Fault> {
-        const o = unported("collab_bus:12", "function Singularity.Collab.Shared.decode")
-        const url = o.GetStringMemberWithDefault("url", "") if !o.IsNull() else ""
-        if !BrowseTogetherIsWeb(.Some(strings.Copy(url))) {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", "not a web page"))
-        }
-        discard self.App().OpenSharedPage(url)
-        .Ok(true)
+fn joinPage(app BrowserApp, session String, title String, snapshot String, from String) Result<bool, values.Fault> {
+    const probe = collab.NewDocument()
+    const whole = collab.SharedDecode(snapshot)
+    if !whole.IsNull() { probe.Load(whole.GetStringMemberWithDefault("page", "")) }
+    if !BrowseTogetherIsWeb(probe.Get("url")) return .Err(notWebPage())
+    const tab = app.OpenSharedPage("about:blank")
+    const together = BrowseTogetherJoin(tab, session, title, snapshot, from)
+    const window = app.WindowOf(tab)
+    if window.IsNull() {
+        tab.SetTogether(together)
+        return .Ok(true)
     }
+    window.AttachTogether(tab, together)
+    .Ok(true)
+}
 
-    fn Join(self, session String, title String, snapshot String, role String, from String) Result<bool, values.Fault> {
-        const probe = unported("collab_bus:19", "new Singularity.Collab.Document (Singularity.Collab.Document)")
-        const whole = unported("collab_bus:20", "function Singularity.Collab.Shared.decode")
-        if !whole.IsNull() {
-            unported("collab_bus:21", "call Singularity.Collab.Document.load on Singularity.Collab.Document")
-        }
-        if !BrowseTogetherIsWeb(unported("collab_bus:22", "call Singularity.Collab.Document.get on Singularity.Collab.Document")) {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", "not a web page"))
-        }
-        const tab = self.App().OpenSharedPage("about:blank")
-        const win = unported("collab_bus:24", "cast from Sit.Root? to Singularity.Apps.Browser.BrowserWindow?")
-        const together = BrowseTogetherJoin(tab, session, title, snapshot, from)
-        if !win.IsNull() {
-            win.AttachTogether(tab, together)
-        } else {
-            tab.SetTogether(together.Clone())
-        }
-        .Ok(true)
+/// Answers one call of the object that takes shared pages.
+fn AnswerPageCollab(app BrowserApp, call sinty.Call) void {
+    const method = strings.Copy(call.Invocation.Method)
+    const given = call.Parameters.Copy()
+    if method == "Receive" {
+        answerPage(call, receivePage(app, given.At(1).Text()))
+        return
     }
-}
-
-fn NoPageCollabBus() PageCollabBus { PageCollabBus { cell = cells.NullCell<pageCollabBusData>() } }
-
-fn pageCollabBusFields() pageCollabBusData {
-
-    pageCollabBusData {
-        app = NoBrowserApp().Weak()
+    if method == "Join" {
+        answerPage(call, joinPage(app, given.At(0).Text(), given.At(1).Text(), given.At(2).Text(), given.At(4).Text()))
+        return
     }
+    call.Invocation.Fail(sinty.BusErrorUnknownMethod(), "Unknown method " + method)
 }
 
-fn freshPageCollabBus() PageCollabBus {
-
-    PageCollabBus { cell = cells.NewCell(pageCollabBusFields()) }
-}
-
-fn NewPageCollabBus(app BrowserApp) PageCollabBus {
-    const made = freshPageCollabBus()
-    made.SetApp(app.Clone())
-    made
+fn answerPage(call sinty.Call, done Result<bool, values.Fault>) void {
+    match done {
+        Ok(_): call.Invocation.ReturnEmpty()
+        Err(fault): call.Invocation.Fail("org.gtk.GDBus.UnmappedGError.Quark._g_2dio_2derror_2dquark.Code35", fault.Message)
+    }
 }

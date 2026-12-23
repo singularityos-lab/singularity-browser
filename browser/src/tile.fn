@@ -2,7 +2,6 @@ package browser
 
 import sinty
 import sinty.cells
-import sinty.i18n
 import sinty.numeric
 import sinty.values
 import sit
@@ -320,7 +319,7 @@ struct BrowserTile implements cells.Handle<BrowserTile> {
             const widget = picked else { return NoBrowserTab() }
             if sameWidget(widget, self.Header()) return NoBrowserTab()
             match sinty.ChipOf(widget) {
-                Some(chip): return self.Find(chip.Id())
+                Some(chip): { return self.Find(chip.Id()) }
                 None: {}
             }
             picked = widget.GetParent()
@@ -819,7 +818,7 @@ fn NewBrowserTile(id Option<String>) BrowserTile {
     made.SetGrip(sit.NewButtonFromIconName("browser-tile-drag-symbolic"))
     made.Grip().AddCssClass("flat")
     made.Grip().AddCssClass("browser-tile-grip")
-    made.Grip().SetTooltipText(i18n.Tr("Move Tile"))
+    made.Grip().SetTooltipText(Tr("Move Tile"))
     made.Grip().SetValign(sit.Align.Center)
     const drag = sit.NewDragSource()
     drag.SetActions(sit.DragActionMove())
@@ -856,7 +855,7 @@ fn NewBrowserTile(id Option<String>) BrowserTile {
     }
     made.Chips().SetReorderable(true)
     made.Chips().SetDetachable(true)
-    made.Chips().SetCloseTooltip(i18n.Tr("Close Tab"))
+    made.Chips().SetCloseTooltip(Tr("Close Tab"))
     made.Chips().SetLabelChars(tileMinimumChars(), tileMaximumChars())
     const owner4 = made.Clone()
     made.Chips().OnActivated(fn(id2 String) void capture($owner4) {
@@ -892,7 +891,7 @@ fn NewBrowserTile(id Option<String>) BrowserTile {
     made.SetAddButton(sit.NewButtonFromIconName("list-add-symbolic"))
     made.AddButton().AddCssClass("flat")
     made.AddButton().AddCssClass("browser-tile-add")
-    made.AddButton().SetTooltipText(i18n.Tr("New Tab"))
+    made.AddButton().SetTooltipText(Tr("New Tab"))
     made.AddButton().SetValign(sit.Align.Center)
     const owner9 = made.Clone()
     discard made.AddButton().OnClicked(fn() void capture($owner9) {

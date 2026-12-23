@@ -6,35 +6,13 @@ import sinty.fibers
 import sinty.i18n
 import sinty.jsondoc
 import sinty.numeric
+import sinty.qr
 import sinty.streams
 import sinty.values
 import sit
+import sinty.collections as col
 import std.format
 import std.text as strings
-
-struct keyCallData {
-    run fn() i32
-}
-
-struct KeyCall implements cells.Handle<KeyCall> {
-    cell cells.Cell<keyCallData>
-
-    fn Clone(self) KeyCall { KeyCall { cell = self.cell.Clone() } }
-
-    fn Same(self, other KeyCall) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn Call(self) i32 { cells.Read(self.cell, fn(data keyCallData) i32 { runKeyCall(data.run) }) }
-}
-
-fn NoKeyCall() KeyCall { KeyCall { cell = cells.NullCell<keyCallData>() } }
-
-fn NewKeyCall($run fn() i32) KeyCall { KeyCall { cell = cells.NewCell<keyCallData>(keyCallData { run = run }) } }
-
-fn runKeyCall(call fn() i32) i32 { call() }
 
 struct webAuthnPromptData {
     app Option<sit.Application>
@@ -77,15 +55,15 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
             const kind = root.GetStringMember("kind")
             const claimed = root.GetStringMember("origin") if root.HasMember("origin") else ""
             if claimed != pageOrigin {
-                failure = .Some(values.NewFault("Singularity.Apps.Browser.WebAuthnError.SECURITY", i18n.Tr("The request did not come from this page")))
+                failure = .Some(values.NewFault("Singularity.Apps.Browser.WebAuthnError.SECURITY", Tr("The request did not come from this page")))
                 break
             }
             if !WebAuthnCoreOriginAllowed(pageOrigin) {
-                failure = .Some(values.NewFault("Singularity.Apps.Browser.WebAuthnError.SECURITY", i18n.Tr("Passkeys need a secure connection")))
+                failure = .Some(values.NewFault("Singularity.Apps.Browser.WebAuthnError.SECURITY", Tr("Passkeys need a secure connection")))
                 break
             }
             if self.Profile() == "" || self.Profile() == "private" {
-                failure = .Some(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", i18n.Tr("Passkeys are not available in a private window")))
+                failure = .Some(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", Tr("Passkeys are not available in a private window")))
                 break
             }
             const options = root.GetObjectMember("publicKey")
@@ -104,7 +82,7 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
                 }
                 return WebAuthnPromptCredentialReply(got2)
             }
-            failure = .Some(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_SUPPORTED", i18n.Tr("Unknown passkey request")))
+            failure = .Some(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_SUPPORTED", Tr("Unknown passkey request")))
             break
         }
         match failure {
@@ -135,27 +113,28 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
     fn Create(self, options jsondoc.Object, challenge String, origin String) Result<String, values.Fault> {
         const rpId = WebAuthnCoreRpIdForCreate(options, origin)
         if !WebAuthnCoreRpMatches(origin, rpId) {
-            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.SECURITY", i18n.Fill1(i18n.Tr("This site cannot create a passkey for %s"), rpId)))
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.SECURITY", i18n.Fill1(Tr("This site cannot create a passkey for %s"), rpId)))
         }
         if !WebAuthnCoreSupportsEs256(options) {
-            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_SUPPORTED", i18n.Tr("The site asks for a key type this browser does not make")))
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_SUPPORTED", Tr("The site asks for a key type this browser does not make")))
         }
         const excluded = WebAuthnCoreCredentialIds(options, "excludeCredentials")
         const got = PasskeyStoreExists(rpId, self.Profile(), excluded) else fault { return .Err(fault) }
         if got {
-            self.Notice(i18n.Tr("Passkey Already Saved"), i18n.Fill1(i18n.Tr("This computer already has a passkey for your account on %s."), rpId))
-            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.INVALID_STATE", i18n.Tr("A passkey for this account already exists")))
+            self.Notice(Tr("Passkey Already Saved"), i18n.Fill1(Tr("This computer already has a passkey for your account on %s."), rpId))
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.INVALID_STATE", Tr("A passkey for this account already exists")))
         }
         const got2 = WebAuthnCoreNewPasskey(options, rpId, self.Profile()) else fault { return .Err(fault) }
         const passkey = got2.Clone()
         const attachment = WebAuthnPromptAttachmentOf(options)
-        const dialog = sinty.NewConfirmDialog(self.App(), i18n.Tr("Create a Passkey?"), "dialog-password", i18n.Fill2(i18n.Tr("%s will let you sign in as %s without typing a password."), rpId, passkey.Label()), i18n.Tr("Create"), sinty.ConfirmActionStyle.Suggested)
+        const dialog = sinty.NewApplicationConfirmDialog(self.App(), Tr("Create a Passkey?"), "dialog-password", i18n.Fill2(Tr("%s will let you sign in as %s without typing a password."), rpId, passkey.Label()), Tr("Create"), .Suggested)
         const group = sinty.NewPreferencesGroup("")
-        const where = unported("webauthn_ui:121", "new Singularity.Widgets.SelectionRow (Singularity.Widgets.SelectionRow.with_options)")
-        group.AddRow(where.AsWidget())
-        dialog.CustomArea().Append(group.AsWidget())
+        const elsewhere = attachment == "cross-platform"
+        const where = NewChoiceRow(Tr("Save On"), WebAuthnPromptPlaces(!elsewhere), WebAuthnPromptOnPhone() if elsewhere else WebAuthnPromptOnComputer())
+        group.AddRow(where.Row())
+        dialog.CustomArea().Append(group.Root)
         if !self.Ask(dialog, true) {
-            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", i18n.Tr("The passkey was not created")))
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", Tr("The passkey was not created")))
         }
         if where.CurrentValue() == WebAuthnPromptOnKey() {
             const got3 = self.CreateOnKey(options, passkey, excluded, challenge, origin) else fault { return .Err(fault) }
@@ -176,24 +155,22 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
     fn Get(self, options jsondoc.Object, challenge String, origin String) Result<String, values.Fault> {
         const rpId = WebAuthnCoreRpIdForGet(options, origin)
         if !WebAuthnCoreRpMatches(origin, rpId) {
-            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.SECURITY", i18n.Fill1(i18n.Tr("This site cannot use passkeys of %s"), rpId)))
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.SECURITY", i18n.Fill1(Tr("This site cannot use passkeys of %s"), rpId)))
         }
         const allowed = WebAuthnCoreCredentialIds(options, "allowCredentials")
         const got = PasskeyStoreFind(rpId, self.Profile(), allowed) else fault { return .Err(fault) }
         const found = got.Clone()
-        const choices = cells.NewList<sinty.AppSettingOption>(fn(value sinty.AppSettingOption) sinty.AppSettingOption { value.Clone() }, fn(left sinty.AppSettingOption, right sinty.AppSettingOption) bool { false })
-        for i in range(0, found.Size(), 1) {
-            choices.Add(unported("webauthn_ui:138", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-        }
-        choices.Add(unported("webauthn_ui:139", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-        choices.Add(unported("webauthn_ui:140", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-        const dialog = sinty.NewConfirmDialog(self.App(), i18n.Tr("Sign In with a Passkey"), "dialog-password", i18n.Fill1(i18n.Tr("Choose how to sign in to %s."), rpId) if found.Size() > 0 else i18n.Fill1(i18n.Tr("This computer has no passkey for %s. Use a passkey on another device."), rpId), i18n.Tr("Continue"), sinty.ConfirmActionStyle.Suggested)
+        var choices = col.NewVec<sinty.AppSettingOption>()
+        for i in range(0, found.Size(), 1) { choices.Push(choiceOption(format.I32(i), found.At(i).Label())) }
+        choices.Push(choiceOption(WebAuthnPromptOnPhone(), Tr("Phone or Tablet")))
+        choices.Push(choiceOption(WebAuthnPromptOnKey(), Tr("Security Key")))
+        const dialog = sinty.NewApplicationConfirmDialog(self.App(), Tr("Sign In with a Passkey"), "dialog-password", i18n.Fill1(Tr("Choose how to sign in to %s."), rpId) if found.Size() > 0 else i18n.Fill1(Tr("This computer has no passkey for %s. Use a passkey on another device."), rpId), Tr("Continue"), .Suggested)
         const group = sinty.NewPreferencesGroup("")
-        const row = unported("webauthn_ui:145", "new Singularity.Widgets.SelectionRow (Singularity.Widgets.SelectionRow.with_options)")
-        group.AddRow(row.AsWidget())
-        dialog.CustomArea().Append(group.AsWidget())
+        const row = NewChoiceRow(Tr("Passkey"), choices, "0" if found.Size() > 0 else WebAuthnPromptOnPhone())
+        group.AddRow(row.Row())
+        dialog.CustomArea().Append(group.Root)
         if !self.Ask(dialog, true) {
-            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", i18n.Tr("Sign-in was canceled")))
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", Tr("Sign-in was canceled")))
         }
         if row.CurrentValue() == WebAuthnPromptOnKey() {
             const got2 = self.GetOnKey(options, rpId, allowed, challenge, origin) else fault { return .Err(fault) }
@@ -214,9 +191,9 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
         while true {
             const path = FidoFind()
             if !path.IsNone() return .Ok(cells.CopyOption(path))
-            const dialog = sinty.NewConfirmDialog(self.App(), i18n.Tr("Insert Your Security Key"), "dialog-password", i18n.Tr("Plug in your security key, then try again."), i18n.Tr("Try Again"), sinty.ConfirmActionStyle.Suggested)
+            const dialog = sinty.NewApplicationConfirmDialog(self.App(), Tr("Insert Your Security Key"), "dialog-password", Tr("Plug in your security key, then try again."), Tr("Try Again"), .Suggested)
             if !self.Ask(dialog, true) {
-                return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", i18n.Tr("No security key")))
+                return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", Tr("No security key")))
             }
         }
         panic("not reached")
@@ -224,12 +201,12 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
 
     fn KeyPin(self, path String, message Option<String>) Result<Option<String>, values.Fault> {
         if FidoNeedsPin(path) != 1 && message.IsNone() return .Ok(.None)
-        const dialog = sinty.NewConfirmDialog(self.App(), i18n.Tr("Security Key PIN"), "dialog-password", cells.Or(message, i18n.Tr("Enter the PIN of your security key.")), i18n.Tr("Continue"), sinty.ConfirmActionStyle.Suggested)
+        const dialog = sinty.NewApplicationConfirmDialog(self.App(), Tr("Security Key PIN"), "dialog-password", cells.Or(message, Tr("Enter the PIN of your security key.")), Tr("Continue"), .Suggested)
         const entry = sit.NewPasswordEntry()
         entry.SetShowPeekIcon(true)
         entry.SetActivatesDefault(true)
         discard entry.OnActivate(fn() void capture(dialog) {
-            unported("webauthn_ui:173", "emission of Singularity.Widgets.ConfirmDialog.response")
+            dialog.Answer(.Primary)
         })
         dialog.CustomArea().Append(entry)
         discard sit.AddIdle(200, fn() bool capture(entry) {
@@ -237,114 +214,68 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
             return false
         })
         if !self.Ask(dialog, false) {
-            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", i18n.Tr("No PIN was entered")))
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", Tr("No PIN was entered")))
         }
         return .Ok(.Some(entry.GetText()))
     }
 
-    fn WithTouch(self, call KeyCall) i32 {
-        const dialog = sinty.NewConfirmDialog(self.App(), i18n.Tr("Touch Your Security Key"), "dialog-password", i18n.Tr("Touch the flashing button on your security key."), i18n.Tr("Cancel"), sinty.ConfirmActionStyle.Default)
-        if !self.Parent().IsNone() {
-            dialog.Dialog.Window.SetTransientFor(values.Must(self.Parent()))
-        }
-        dialog.Dialog.Window.SetModal(true)
+    fn WithTouch(self, request FidoRequest) FidoAnswer {
+        const dialog = sinty.NewApplicationConfirmDialog(self.App(), Tr("Touch Your Security Key"), "dialog-password", Tr("Touch the flashing button on your security key."), Tr("Cancel"), .Default)
+        self.attach(dialog)
         const finished = values.NewFlagVar(false)
-        const finished2 = finished.Clone()
-        discard dialog.OnResponse(fn(valueValue sinty.ConfirmResponse) void capture($finished2) {
-            if !finished2.Get() {
-                FidoCancel()
-            }
+        const stopping = finished.Clone()
+        dialog.OnResponse(fn(_response sinty.ConfirmResponse) void capture($stopping) {
+            if !stopping.Get() { FidoCancel() }
         })
         dialog.Present()
-        const rc = values.NewIntVar(0)
-        const waiting = fibers.Current()
-        const resume = NewSourceFunc(fn() bool capture($waiting) {
-            waiting.Resume()
-            false
-        })
-        const rc2 = rc.Clone()
-        const call2 = call.Clone()
-        const resume2 = resume.Clone()
-        fibers.Start(fn() void capture($rc2, $call2, $resume2) {
-            rc2.Set(call2.Call())
-            if true {
-                discard resume2.Call()
-            }
-            return
-        })
-        fibers.Pause()
+        const answer = request.Run()
         finished.Set(true)
-        dialog.Dialog.CloseDialog()
-        return rc.Get()
+        dialog.CloseDialog()
+        answer
+    }
+
+    fn attach(self, dialog sinty.ConfirmDialog) void {
+        match self.Parent() {
+            Some(window): dialog.Dialog.Window.SetTransientFor(window)
+            None: {}
+        }
+        dialog.Dialog.Window.SetModal(true)
     }
 
     fn WithPhone(self, create bool, command values.Octets) Result<values.Octets, values.Fault> {
-        const got = NewCableSession(create) else fault { return .Err(fault) }
-        const session = got.Clone()
-        const dialog = sinty.NewConfirmDialog(self.App(), i18n.Tr("Save a Passkey on Your Phone") if create else i18n.Tr("Use a Passkey from Your Phone"), "", "", i18n.Tr("Cancel"), sinty.ConfirmActionStyle.Default)
+        const session = NewCableSession(create) else fault { return .Err(fault) }
+        const dialog = sinty.NewApplicationConfirmDialog(self.App(), Tr("Save a Passkey on Your Phone") if create else Tr("Use a Passkey from Your Phone"), "", "", Tr("Cancel"), .Default)
         dialog.SetHasCancel(false)
-        if !self.Parent().IsNone() {
-            dialog.Dialog.Window.SetTransientFor(values.Must(self.Parent()))
-        }
-        dialog.Dialog.Window.SetModal(true)
+        self.attach(dialog)
         dialog.CustomArea().Append(WebAuthnPromptQrView(session.Qr()))
         const label = sit.NewLabel("")
         label.SetWrap(true)
         label.SetMaxWidthChars(40)
-        label.SetJustify(sit.Justification.Center)
+        label.SetJustify(.Center)
         dialog.CustomArea().Append(label)
-        discard session.OnStatus(fn(text String) void capture(label) {
-            label.SetLabel(text)
-        })
+        discard session.OnStatus(fn(status String) void capture(label) { label.SetLabel(status) })
         const cancellable = streams.NewCancellable()
         const finished = values.NewFlagVar(false)
-        const finished2 = finished.Clone()
-        const cancellable2 = cancellable.Clone()
-        discard dialog.OnResponse(fn(valueValue sinty.ConfirmResponse) void capture($finished2, $cancellable2) {
-            if !finished2.Get() {
-                cancellable2.Cancel()
-            }
+        const stopping = finished.Clone()
+        const cancelling = cancellable.Clone()
+        dialog.OnResponse(fn(_response sinty.ConfirmResponse) void capture($stopping, $cancelling) {
+            if !stopping.Get() { cancelling.Cancel() }
         })
         dialog.Present()
-        var left Option<values.Fault> = .None
-        while true {
-            var failure Option<values.Fault> = .None
-            while true {
-                const got2 = session.Transact(command, cancellable) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const result = got2.Clone()
-                finished.Set(true)
-                dialog.Dialog.CloseDialog()
-                return .Ok(result)
-            }
-            match failure {
-                Some(e): {
-                    if cancellable.IsCancelled() {
-                        left = .Some(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", i18n.Tr("Canceled")))
-                        break
-                    }
-                    finished.Set(true)
-                    dialog.Dialog.CloseDialog()
-                    const refused = e.Matches("Singularity.Apps.Browser.CableError.AUTHENTICATOR")
-                    self.Notice(i18n.Tr("Phone or Tablet"), i18n.Tr("Your phone did not complete the request.") if refused else strings.Copy(e.Message))
-                    left = .Some(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", e.Message))
-                    break
-                }
-                None: {}
-            }
-            break
-        }
+        const answer = session.Transact(command, cancellable)
         finished.Set(true)
-        dialog.Dialog.CloseDialog()
-        match left {
-            Some(raised): {
-                return .Err(raised)
-            }
-            None: {}
+        dialog.CloseDialog()
+        match answer {
+            Ok(reply): .Ok(reply)
+            Err(problem): .Err(self.phoneFailed(problem, cancellable.IsCancelled()))
         }
-        panic("not reached")
+    }
+
+    fn phoneFailed(self, problem values.Fault, cancelled bool) values.Fault {
+        if cancelled return values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", Tr("Canceled"))
+        const refused = problem.Matches("Singularity.Apps.Browser.CableError.AUTHENTICATOR")
+        self.Notice(Tr("Phone or Tablet"), Tr("Your phone did not complete the request.") if refused else strings.Copy(problem.Message))
+        values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", problem.Message)
     }
 
     fn CreateOnPhone(self, options jsondoc.Object, template Passkey, excluded cells.List<String>, challenge String, origin String) Result<String, values.Fault> {
@@ -362,7 +293,7 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
         const reply = got2.Clone()
         const auth = reply.LookupInt(2)
         if auth.IsNull() || auth.Kind() != CborType.Bytes {
-            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", i18n.Tr("The phone sent an incomplete answer")))
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", Tr("The phone sent an incomplete answer")))
         }
         const got3 = WebAuthnCoreCredentialIdFromAuthData(auth.Data()) else fault { return .Err(fault) }
         const id = got3.Clone()
@@ -381,11 +312,11 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
         const signature = reply.LookupInt(3)
         const user = reply.LookupInt(4)
         if credential.IsNull() || credential.Kind() != CborType.Map || auth.IsNull() || signature.IsNull() {
-            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", i18n.Tr("The phone sent an incomplete answer")))
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", Tr("The phone sent an incomplete answer")))
         }
         const id = credential.Lookup("id")
         if id.IsNull() || id.Kind() != CborType.Bytes {
-            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", i18n.Tr("The phone sent an incomplete answer")))
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", Tr("The phone sent an incomplete answer")))
         }
         var handle = values.NoOctets()
         if !user.IsNull() && user.Kind() == CborType.Map {
@@ -415,20 +346,17 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
         const exclude = WebAuthnCorePackIds(excluded)
         const user = template.UserHandle()
         for attempt in range(0, 3, 1) {
-            const id = values.NewVar<values.Octets>(values.NoOctets(), fn(value values.Octets) values.Octets { value.Clone() })
-            const auth = values.NewVar<values.Octets>(values.NoOctets(), fn(value values.Octets) values.Octets { value.Clone() })
-            const rc = self.WithTouch(NewKeyCall(fn() i32 {
-                unported("webauthn_ui:338", "function Singularity.Apps.Browser.FidoDevice.make_credential")
-            }))
+            const answer = self.WithTouch(NewFidoCredential(cells.OrEmpty(path), hash, template.RpId(), rpName.Get(), user, template.UserName(), template.DisplayName(), exclude, true, verify, pin.Get()))
+            const rc = answer.Code
             if rc == Ok() {
-                const got3 = WebAuthnCoreRegistrationResponse(id.Get(), client, auth.Get(), "cross-platform", cells.TextsOf(["usb"]), true) else fault { return .Err(fault) }
+                const got3 = WebAuthnCoreRegistrationResponse(answer.CredentialId, client, answer.AuthData, "cross-platform", cells.TextsOf(["usb"]), true) else fault { return .Err(fault) }
                 return .Ok(strings.Copy(got3))
             }
             if rc == ErrPinRequired() || rc == ErrPinInvalid() {
-                const got3 = self.KeyPin(cells.OrEmpty(path), .Some(i18n.Tr("The PIN is wrong. Try again.")) if rc == ErrPinInvalid() else .None) else fault { return .Err(fault) }
+                const got3 = self.KeyPin(cells.OrEmpty(path), .Some(Tr("The PIN is wrong. Try again.")) if rc == ErrPinInvalid() else .None) else fault { return .Err(fault) }
                 pin.Set(cells.CopyOption(got3))
                 if pin.Get().IsNone() {
-                    const got4 = self.KeyPin(cells.OrEmpty(path), .Some(i18n.Tr("Enter the PIN of your security key."))) else fault { return .Err(fault) }
+                    const got4 = self.KeyPin(cells.OrEmpty(path), .Some(Tr("Enter the PIN of your security key."))) else fault { return .Err(fault) }
                     pin.Set(cells.CopyOption(got4))
                 }
                 continue
@@ -436,10 +364,10 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
             if rc == ErrCredentialExcluded() {
                 return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.INVALID_STATE", WebAuthnPromptKeyError(rc)))
             }
-            self.Notice(i18n.Tr("Security Key"), WebAuthnPromptKeyError(rc))
+            self.Notice(Tr("Security Key"), WebAuthnPromptKeyError(rc))
             return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", WebAuthnPromptKeyError(rc)))
         }
-        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", i18n.Tr("The PIN is wrong.")))
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", Tr("The PIN is wrong.")))
     }
 
     fn GetOnKey(self, options jsondoc.Object, rpId String, allowed cells.List<String>, challenge String, origin String) Result<String, values.Fault> {
@@ -452,58 +380,31 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
         const verify = WebAuthnPromptWantsVerification(options)
         const allow = WebAuthnCorePackIds(allowed)
         for attempt in range(0, 3, 1) {
-            const id = values.NewVar<values.Octets>(values.NoOctets(), fn(value values.Octets) values.Octets { value.Clone() })
-            const auth = values.NewVar<values.Octets>(values.NoOctets(), fn(value values.Octets) values.Octets { value.Clone() })
-            const sig = values.NewVar<values.Octets>(values.NoOctets(), fn(value values.Octets) values.Octets { value.Clone() })
-            const user = values.NewVar<values.Octets>(values.NoOctets(), fn(value values.Octets) values.Octets { value.Clone() })
-            const rc = self.WithTouch(NewKeyCall(fn() i32 {
-                unported("webauthn_ui:362", "function Singularity.Apps.Browser.FidoDevice.get_assertion")
-            }))
+            const answer = self.WithTouch(NewFidoAssertion(cells.OrEmpty(path), hash, rpId, allow, verify, pin.Get()))
+            const rc = answer.Code
             if rc == Ok() {
-                return .Ok(WebAuthnCoreAssertionResponse(id.Get(), client, auth.Get(), sig.Get(), user.Get() if !user.Get().IsNull() else values.NoOctets(), "cross-platform"))
+                return .Ok(WebAuthnCoreAssertionResponse(answer.CredentialId, client, answer.AuthData, answer.Signature, answer.UserId, "cross-platform"))
             }
             if rc == ErrPinRequired() || rc == ErrPinInvalid() {
-                const got3 = self.KeyPin(cells.OrEmpty(path), .Some(i18n.Tr("The PIN is wrong. Try again.")) if rc == ErrPinInvalid() else .Some(i18n.Tr("Enter the PIN of your security key."))) else fault { return .Err(fault) }
+                const got3 = self.KeyPin(cells.OrEmpty(path), .Some(Tr("The PIN is wrong. Try again.")) if rc == ErrPinInvalid() else .Some(Tr("Enter the PIN of your security key."))) else fault { return .Err(fault) }
                 pin.Set(cells.CopyOption(got3))
                 continue
             }
-            self.Notice(i18n.Tr("Security Key"), WebAuthnPromptKeyError(rc))
+            self.Notice(Tr("Security Key"), WebAuthnPromptKeyError(rc))
             return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", WebAuthnPromptKeyError(rc)))
         }
-        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", i18n.Tr("The PIN is wrong.")))
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", Tr("The PIN is wrong.")))
     }
 
     fn Ask(self, dialog sinty.ConfirmDialog, focus bool) bool {
-        if !self.Parent().IsNone() {
-            dialog.Dialog.Window.SetTransientFor(values.Must(self.Parent()))
-        }
-        dialog.Dialog.Window.SetModal(true)
-        const ok = values.NewFlagVar(false)
-        const waiting = fibers.Current()
-        const resume = NewSourceFunc(fn() bool capture($waiting) {
-            waiting.Resume()
-            false
+        self.attach(dialog)
+        AwaitPrimaryAfter(dialog, fn() void capture(dialog, focus) {
+            if focus { dialog.FocusPrimary() }
         })
-        const ok2 = ok.Clone()
-        const resume3 = resume.Clone()
-        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($ok2, $resume3) {
-            ok2.Set(r.Same(sinty.ConfirmResponse.Primary))
-            const resume2 = resume3.Clone()
-            discard sit.AddIdle(200, fn() bool capture($resume2) {
-                discard resume2.Call()
-                return false
-            })
-        })
-        dialog.Present()
-        if focus {
-            dialog.FocusPrimary()
-        }
-        fibers.Pause()
-        return ok.Get()
     }
 
     fn Notice(self, title String, text String) void {
-        const dialog = sinty.NewConfirmDialog(self.App(), title, "dialog-password", text, i18n.Tr("OK"), sinty.ConfirmActionStyle.Suggested)
+        const dialog = sinty.NewApplicationConfirmDialog(self.App(), title, "dialog-password", text, Tr("OK"), .Suggested)
         discard self.Ask(dialog, true)
     }
 
@@ -525,8 +426,8 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
                 } else {
                     const e = raised.Clone()
                     values.Warn("Passkey verification: " + e.Message)
-                    self.Notice(i18n.Tr("Can't Confirm It Is You"), i18n.Tr("Password or fingerprint prompt failed. Reinstall the browser and try again."))
-                    return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", i18n.Tr("Your identity could not be confirmed")))
+                    self.Notice(Tr("Can't Confirm It Is You"), Tr("Password or fingerprint prompt failed. Reinstall the browser and try again."))
+                    return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", Tr("Your identity could not be confirmed")))
                 }
             }
             None: {}
@@ -535,14 +436,15 @@ struct WebAuthnPrompt implements cells.Handle<WebAuthnPrompt> {
     }
 
     fn CheckIdentity(self, rpId String) Result<bool, values.Fault> {
-        const authority = unported("webauthn_ui:409", "function Polkit.Authority.get_async")
-        const subject = unported("webauthn_ui:410", "new Polkit.UnixProcess (Polkit.UnixProcess.for_owner)")
-        const details = unported("webauthn_ui:411", "new Polkit.Details (Polkit.Details)")
-        unported("webauthn_ui:412", "call Polkit.Details.insert on Polkit.Details")
-        const result = unported("webauthn_ui:413", "call Polkit.Authority.check_authorization on Polkit.Authority")
-        if !unported("webauthn_ui:415", "call Polkit.AuthorizationResult.get_is_authorized on Polkit.AuthorizationResult") {
-            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", i18n.Tr("Your identity was not confirmed")))
-        }
+        const site = strings.Copy(rpId)
+        const answer = fibers.Await<identityAnswer>(fn(answer fibers.Answer<identityAnswer>) void capture($site) {
+            const given = answer.Clone()
+            sinty.AskAuthorization(WebAuthnPromptActionId(), "site", site, fn(allowed bool, problem String) void capture($given) {
+                given.Give(identityAnswer { allowed = allowed problem = strings.Copy(problem) })
+            })
+        })
+        if answer.problem != "" return .Err(values.NewFault("Polkit.Error.FAILED", answer.problem))
+        if !answer.allowed return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_ALLOWED", Tr("Your identity was not confirmed")))
         .Ok(true)
     }
 }
@@ -596,14 +498,12 @@ fn WebAuthnPromptCredentialReply(credential String) String {
     return "{\"credential\":" + credential + "}"
 }
 
-fn WebAuthnPromptPlaces(computer bool) cells.List<sinty.AppSettingOption> {
-    const list = cells.NewList<sinty.AppSettingOption>(fn(value sinty.AppSettingOption) sinty.AppSettingOption { value.Clone() }, fn(left sinty.AppSettingOption, right sinty.AppSettingOption) bool { false })
-    if computer {
-        list.Add(unported("webauthn_ui:86", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-    }
-    list.Add(unported("webauthn_ui:87", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-    list.Add(unported("webauthn_ui:88", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-    return list
+fn WebAuthnPromptPlaces(computer bool) col.Vec<sinty.AppSettingOption> {
+    var list = col.NewVec<sinty.AppSettingOption>()
+    if computer { list.Push(choiceOption(WebAuthnPromptOnComputer(), Tr("This Computer"))) }
+    list.Push(choiceOption(WebAuthnPromptOnPhone(), Tr("Phone or Tablet")))
+    list.Push(choiceOption(WebAuthnPromptOnKey(), Tr("Security Key")))
+    list
 }
 
 fn WebAuthnPromptAttachmentOf(options jsondoc.Object) String {
@@ -622,67 +522,64 @@ fn WebAuthnPromptWantsVerification(options jsondoc.Object) bool {
 }
 
 fn WebAuthnPromptKeyError(rc i32) String {
-    if rc == ErrPinInvalid() return i18n.Tr("The PIN is wrong.")
+    if rc == ErrPinInvalid() return Tr("The PIN is wrong.")
     if rc == ErrPinBlocked() || rc == ErrPinAuthBlocked() {
-        return i18n.Tr("The security key is locked. Unplug it and plug it back in.")
+        return Tr("The security key is locked. Unplug it and plug it back in.")
     }
-    if rc == ErrUvBlocked() return i18n.Tr("The security key could not confirm it is you.")
-    if rc == ErrNoCredentials() return i18n.Tr("This security key has no passkey for this site.")
+    if rc == ErrUvBlocked() return Tr("The security key could not confirm it is you.")
+    if rc == ErrNoCredentials() return Tr("This security key has no passkey for this site.")
     if rc == ErrCredentialExcluded() {
-        return i18n.Tr("This security key already has a passkey for this account.")
+        return Tr("This security key already has a passkey for this account.")
     }
     if rc == ErrKeepaliveCancel() || rc == ErrActionTimeout() || rc == ErrOperationDenied() {
-        return i18n.Tr("The security key was not touched.")
+        return Tr("The security key was not touched.")
     }
-    return i18n.Fill1(i18n.Tr("The security key reported an error (%d)."), format.I32(rc))
+    return i18n.Fill1(Tr("The security key reported an error (%d)."), format.I32(rc))
 }
 
-fn WebAuthnPromptQrView(text String) sit.WidgetRef {
+fn WebAuthnPromptQrView(content String) sit.WidgetRef {
     const area = sit.NewDrawingArea()
     area.SetContentWidth(240)
     area.SetContentHeight(240)
-    area.SetHalign(sit.Align.Center)
-    const code = values.NewVar<Unported_Singularity_QrCode_>(.None, fn(value Unported_Singularity_QrCode_) Unported_Singularity_QrCode_ { value })
-    var failure Option<values.Fault> = .None
-    while true {
-        code.Set(.Some(unported("webauthn_ui:230", "function Singularity.QrCode.encode_text")))
-        break
-    }
-    match failure {
-        Some(e): {
-            values.Warn("QR code: " + e.Message)
+    area.SetHalign(.Center)
+    const code Option<qr.Code> = match qr.EncodeText(values.Up(content), .Low, -1) {
+        Ok(made): .Some(made)
+        Err(problem): {
+            values.Warn("QR code: " + qr.DescribeError(problem))
+            .None
         }
-        None: {}
     }
-    const code2 = code.Clone()
-    area.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, width i32, height i32) void capture($code2) {
+    area.SetDrawFunc(fn(_area sit.DrawingArea, cr sit.Canvas, width i32, height i32) void capture($code) {
         cr.SetSourceRgb(1.0, 1.0, 1.0)
         cr.Paint()
-        if code2.Get().IsNone() return
-        const quiet = 2
-        const cell = numeric.Min(f64.From(width), f64.From(height)) / f64.From(unported("webauthn_ui:239", "member Singularity.QrCode.size of Singularity.QrCode?") + quiet * 2)
-        const ox = (f64.From(width) - cell * f64.From(unported("webauthn_ui:240", "member Singularity.QrCode.size of Singularity.QrCode?") + quiet * 2)) / 2.0
-        const oy = (f64.From(height) - cell * f64.From(unported("webauthn_ui:241", "member Singularity.QrCode.size of Singularity.QrCode?") + quiet * 2)) / 2.0
-        cr.SetSourceRgb(0.0, 0.0, 0.0)
-        for y in range(0, unported("webauthn_ui:243", "member Singularity.QrCode.size of Singularity.QrCode?"), 1) {
-            for x in range(0, unported("webauthn_ui:244", "member Singularity.QrCode.size of Singularity.QrCode?"), 1) {
-                if unported("webauthn_ui:245", "call Singularity.QrCode.get_module on Singularity.QrCode?") {
-                    cr.Rectangle(ox + f64.From(x + quiet) * cell, oy + f64.From(y + quiet) * cell, cell + 0.5, cell + 0.5)
-                }
-            }
+        match code {
+            Some(shown): drawQrCode(cr, shown, f64.From(width), f64.From(height))
+            None: {}
         }
-        cr.Fill()
     })
-    return area.AsWidget()
+    area.AsWidget()
 }
 
-fn ProcessId() i32 {
-    unported("webauthn_ui:7", "external method")
+fn drawQrCode(cr sit.Canvas, code qr.Code, width f64, height f64) void {
+    const quiet = 2
+    const across = f64.From(code.Size + quiet * 2)
+    const side = numeric.Min(width, height) / across
+    const left = (width - side * across) / 2.0
+    const top = (height - side * across) / 2.0
+    cr.SetSourceRgb(0.0, 0.0, 0.0)
+    for y in range(0, code.Size, 1) {
+        for x in range(0, code.Size, 1) {
+            if code.Module(x, y) { cr.Rectangle(left + f64.From(x + quiet) * side, top + f64.From(y + quiet) * side, side + 0.5, side + 0.5) }
+        }
+    }
+    cr.Fill()
 }
 
-fn UserId() i32 {
-    unported("webauthn_ui:9", "external method")
+struct identityAnswer {
+    allowed bool
+    problem String
 }
+
 
 fn Ok() i32 { 0 }
 

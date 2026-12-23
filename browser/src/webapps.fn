@@ -10,6 +10,7 @@ import sinty.platform
 import sinty.values
 import sinty.xmldoc
 import sit
+import sit.gio
 import std.text as strings
 
 struct webAppInfoData {
@@ -74,12 +75,11 @@ struct WebAppInfo implements cells.Handle<WebAppInfo> {
             file.SetString("Web App", "FormFactors", cells.OrEmpty(self.FormFactors()))
         }
         const got = file.SaveToFile(values.JoinPath([self.Dir(), "app.ini"])) else fault { return .Err(fault) }
-        const exe = cells.Or(unported("webapps:68", "function GLib.Environment.find_program_in_path"), unported("webapps:68", "function GLib.FileUtils.read_link"))
+        const exe = installedBrowser() else fault { return .Err(fault) }
         const desktop = platform.NewKeyFile()
-        unported("webapps:70", "call GLib.KeyFile.set_list_separator on GLib.KeyFile")
         desktop.SetString("Desktop Entry", "Type", "Application")
         desktop.SetString("Desktop Entry", "Name", self.Name())
-        desktop.SetString("Desktop Entry", "Comment", i18n.Fill1(i18n.Tr("Web app for %s"), self.Scope()))
+        desktop.SetString("Desktop Entry", "Comment", i18n.Fill1(Tr("Web app for %s"), self.Scope()))
         desktop.SetString("Desktop Entry", "Exec", WebAppInfoExecQuote(exe) + " --webapp " + self.IdValue() + " %u")
         desktop.SetString("Desktop Entry", "Icon", icon)
         desktop.SetString("Desktop Entry", "StartupWMClass", self.IdValue())
@@ -108,7 +108,7 @@ struct WebAppInfo implements cells.Handle<WebAppInfo> {
                 break
             }
             const exec = strings.Copy(got2)
-            if unported("webapps:91", "in on string") || unported("webapps:91", "in on string") return
+            if strings.Contains(exec, "%u") || strings.Contains(exec, "%U") return
             desktop.SetString("Desktop Entry", "Exec", exec + " %u")
             const got3 = desktop.SaveToFile(self.DesktopPath()) else fault {
                 failure = .Some(fault)
@@ -276,8 +276,7 @@ fn WebAppsBestIconUrl(html String, baseUri String) Option<String> {
     if doc.IsNull() return .None
     var best Option<String> = .None
     var bestSize = 0
-    WebAppsScanLinks(unported("webapps:136", "call Xml.Doc.get_root_element on Html.Doc*"), &best, &bestSize)
-    unported("webapps:137", "delete")
+    WebAppsScanLinks(doc.Root(), &best, &bestSize)
     if best.IsNone() return .None
     var failure Option<values.Fault> = .None
     while true {
@@ -384,49 +383,18 @@ fn WebAppsInstallHeadless(id String, url String, name String, formFactors Option
 }
 
 fn WebAppsSaveIcon(session appcore.HttpSession, uri String, png String) bool {
-    var failure Option<values.Fault> = .None
-    while true {
-        const message = appcore.NewHttpMessage("GET", uri)
-        const got = appcore.ReadBody(session, message, i64.From(8 * 1024 * 1024)) else fault {
-            failure = .Some(fault)
-            break
-        }
-        const bytes = got.Clone()
-        if message.StatusCode() != 200 return false
-        var texture Option<sit.Texture> = .None
-        var failure2 Option<values.Fault> = .None
-        while true {
-            const texture2 = values.OrFault(sit.NewTextureFromBytes(bytes))
-            const got2 = texture2 else fault {
-                failure2 = .Some(fault)
-                break
-            }
-            texture = .Some(got2)
-            break
-        }
-        match failure2 {
-            Some(e): {
-                const pixbuf = unported("webapps:210", "new Gdk.Pixbuf (Gdk.Pixbuf.from_stream)")
-                texture = .Some(unported("webapps:211", "function Singularity.Imaging.texture_from_pixbuf"))
-            }
-            None: {}
-        }
-        return !texture.IsNone() && values.Must(texture).GetWidth() >= 32 && values.Must(texture).SaveToPng(png)
-    }
-    match failure {
-        Some(e): {
-            return false
-        }
-        None: {}
-    }
-    panic("not reached")
+    const message = appcore.NewHttpMessage("GET", uri)
+    const bytes = appcore.ReadBody(session, message, 8 * 1024 * 1024) else { return false }
+    if message.StatusCode() != 200 return false
+    const texture = sit.NewTextureFromBytes(bytes.ToBytes()) else { return false }
+    texture.GetWidth() >= 32 && texture.SaveToPng(png)
 }
 
 fn WebAppsInstallDialog(parent BrowserWindow, tab BrowserTab) void {
     if !StoreRecordable(.Some(tab.Uri())) return
     const dialog = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
     dialog.Window.SetTransientFor(parent.Clone())
-    dialog.Window.SetTitle(i18n.Tr("Install as Web App"))
+    dialog.Window.SetTitle(Tr("Install as Web App"))
     dialog.Window.SetDefaultSize(420, 0)
     const box = sit.NewBox(sit.Orientation.Vertical, 16)
     box.SetMarginTop(12)
@@ -443,14 +411,14 @@ fn WebAppsInstallDialog(parent BrowserWindow, tab BrowserTab) void {
         icon.SetFromIconName("dev.sinty.browser")
     }
     box.Append(icon)
-    const note = sit.NewLabel(i18n.Fill1(i18n.Tr("The app opens %s in its own window, with its own dock icon and its own sign-ins."), AddressSiteKey(.Some(tab.Uri()))))
+    const note = sit.NewLabel(i18n.Fill1(Tr("The app opens %s in its own window, with its own dock icon and its own sign-ins."), AddressSiteKey(.Some(tab.Uri()))))
     note.SetWrap(true)
     note.SetMaxWidthChars(40)
     note.SetJustify(sit.Justification.Center)
     note.AddCssClass("dim-label")
     box.Append(note)
-    const group = sinty.NewPreferencesGroup(i18n.Tr("App"))
-    const name = sinty.NewEntryRow(i18n.Tr("Name"), "")
+    const group = sinty.NewPreferencesGroup(Tr("App"))
+    const name = sinty.NewEntryRow(Tr("Name"), "")
     var suggested = tab.DisplayTitle()
     if cells.Length(suggested) > 40 {
         suggested = cells.Substring(suggested, 0, cells.CharOffset(suggested, 40))
@@ -462,7 +430,7 @@ fn WebAppsInstallDialog(parent BrowserWindow, tab BrowserTab) void {
     buttons.SetHalign(sit.Align.End)
     const cancel = dialog.AddCancelButton("")
     buttons.Append(cancel)
-    const install = sit.NewButtonWithLabel(i18n.Tr("Install"))
+    const install = sit.NewButtonWithLabel(Tr("Install"))
     install.AddCssClass("suggested-action")
     buttons.Append(install)
     box.Append(buttons)
@@ -503,8 +471,8 @@ fn WebAppsInstallDialog(parent BrowserWindow, tab BrowserTab) void {
                 break
             }
             discard done
-            const toast = sinty.NewLiveToast(i18n.Fill1(i18n.Tr("%s installed"), title))
-            toast.SetButtonLabel(i18n.Tr("Open"))
+            const toast = sinty.NewLiveToast(i18n.Fill1(Tr("%s installed"), title))
+            toast.SetButtonLabel(Tr("Open"))
             const info2 = info.Clone()
             discard toast.OnButtonClicked(fn() void capture($info2) {
                 BrowserAppLaunchWebapp(info2)
@@ -514,7 +482,7 @@ fn WebAppsInstallDialog(parent BrowserWindow, tab BrowserTab) void {
         }
         match failure {
             Some(e): {
-                parent2.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.Tr("The web app could not be installed: %s"), e.Message)))
+                parent2.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(Tr("The web app could not be installed: %s"), e.Message)))
             }
             None: {}
         }
@@ -524,40 +492,25 @@ fn WebAppsInstallDialog(parent BrowserWindow, tab BrowserTab) void {
 }
 
 fn WebAppsFetchIcon(tab BrowserTab) Option<sit.Texture> {
-    const viewValue = tab.View()
-    if viewValue.IsNone() return .None
-    const resource = unported("webapps:294", "call WebKit.WebView.get_main_resource on WebKit.WebView?")
-    if resource.IsNull() return .None
-    var failure Option<values.Fault> = .None
-    while true {
-        const data = unported("webapps:297", "call WebKit.WebResource.get_data on WebKit.WebResource")
-        const copy = values.NewOctets(data.Size() + 1)
-        copy.Write(0, data, 0, data.Size())
-        const html = values.ValidText(copy.Text())
-        const iconUrl = WebAppsBestIconUrl(html, tab.Uri())
-        if iconUrl.IsNone() return .None
-        const session = appcore.NewHttpSession()
-        session.SetTimeout(10)
-        const message = appcore.NewHttpMessage("GET", cells.OrEmpty(iconUrl))
-        const got = appcore.ReadBody(session, message, i64.From(8 * 1024 * 1024)) else fault {
-            failure = .Some(fault)
-            break
-        }
-        const bytes = got.Clone()
-        if message.StatusCode() != 200 return .None
-        const texture = values.OrFault(sit.NewTextureFromBytes(bytes))
-        const got2 = texture else fault {
-            failure = .Some(fault)
-            break
-        }
-        const texture2 = got2
-        return .Some(texture2) if texture2.GetWidth() >= 48 else .None
+    const page = tab.View() else { return .None }
+    const html = PageSource(page) else { return .None }
+    const address = WebAppsBestIconUrl(html, tab.Uri()) else { return .None }
+    const session = appcore.NewHttpSession()
+    session.SetTimeout(10)
+    const message = appcore.NewHttpMessage("GET", address)
+    const bytes = appcore.ReadBody(session, message, 8 * 1024 * 1024) else { return .None }
+    if message.StatusCode() != 200 return .None
+    const texture = sit.NewTextureFromBytes(bytes.ToBytes()) else { return .None }
+    if texture.GetWidth() < 48 return .None
+    .Some(texture)
+}
+
+/// Returns the browser to start for a web app: the installed one, or this program.
+fn installedBrowser() Result<String, values.Fault> {
+    const installed = gio.FindProgramInPath("singularity-browser")
+    if installed != "" return .Ok(installed)
+    match gio.FileReadLink("/proc/self/exe") {
+        Ok(program): .Ok(program)
+        Err(problem): .Err(values.NewFault("GLib.FileError", problem.Message))
     }
-    match failure {
-        Some(e): {
-            return .None
-        }
-        None: {}
-    }
-    panic("not reached")
 }

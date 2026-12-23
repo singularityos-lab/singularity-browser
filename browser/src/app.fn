@@ -4,7 +4,7 @@ import gvariant
 import sinty
 import sinty.appcore
 import sinty.cells
-import sinty.collections
+import sinty.collab
 import sinty.fibers
 import sinty.i18n
 import sinty.jsondoc
@@ -12,52 +12,24 @@ import sinty.platform
 import sinty.streams
 import sinty.values
 import sit
+import sit.gio
+import sinty.collections as col
 import std.format
 import std.text as strings
-
-struct bubbleActionData {
-    run fn() void
-}
-
-struct BubbleAction implements cells.Handle<BubbleAction> {
-    cell cells.Cell<bubbleActionData>
-
-    fn Clone(self) BubbleAction { BubbleAction { cell = self.cell.Clone() } }
-
-    fn Same(self, other BubbleAction) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn Call(self) void { self.cell.With(fn(data bubbleActionData) void { runBubbleAction(data.run) }) }
-}
-
-fn NoBubbleAction() BubbleAction { BubbleAction { cell = cells.NullCell<bubbleActionData>() } }
-
-fn NewBubbleAction($run fn() void) BubbleAction { BubbleAction { cell = cells.NewCell<bubbleActionData>(bubbleActionData { run = run }) } }
-
-fn runBubbleAction(call fn() void) void { call() }
-
-struct weakBrowserApp {
-    native Option<sinty.Application>
-    cell cells.Weak<browserAppData>
-
-    fn Clone(self) weakBrowserApp { weakBrowserApp { native = self.native cell = self.cell.Clone() } }
-
-    fn Get(self) BrowserApp { BrowserApp { native = self.native cell = self.cell.Get() } }
-}
+import texts
 
 struct browserAppData {
+    host Option<sinty.AppHost>
+    windows cells.List<BrowserWindow>
     dockMenu Option<sinty.DockMenu>
     dockSource u32
     saveSource u32
     readonlyStore Store
     closedSection Option<sit.Menu>
+    collabExport Option<sinty.Export>
     started bool
     automation Automation
     automationHeld bool
-    collabBusId u32
     syncing bool
     syncedData VaultSync
     settings appcore.Settings
@@ -65,11 +37,19 @@ struct browserAppData {
     webapp WebAppInfo
 }
 
+struct weakBrowserApp {
+    cell cells.Weak<browserAppData>
+
+    fn Clone(self) weakBrowserApp { weakBrowserApp { cell = self.cell.Clone() } }
+
+    fn Get(self) BrowserApp { BrowserApp { cell = self.cell.Get() } }
+}
+
+/// The Browser application: its services, its windows and its session.
 struct BrowserApp implements cells.Handle<BrowserApp> {
-    native Option<sinty.Application>
     cell cells.Cell<browserAppData>
 
-    fn Clone(self) BrowserApp { BrowserApp { native = self.native cell = self.cell.Clone() } }
+    fn Clone(self) BrowserApp { BrowserApp { cell = self.cell.Clone() } }
 
     fn Same(self, other BrowserApp) bool { self.cell.Same(other.cell) }
 
@@ -77,17 +57,14 @@ struct BrowserApp implements cells.Handle<BrowserApp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn base(self) sinty.Application { values.Must(self.native) }
+    fn Weak(self) weakBrowserApp { weakBrowserApp { cell = self.cell.Weak() } }
 
-    fn Weak(self) weakBrowserApp { weakBrowserApp { native = self.native cell = self.cell.Weak() } }
+    /// Returns what connects the application to the desktop.
+    fn Host(self) sinty.AppHost { cells.Read(self.cell, fn(data browserAppData) sinty.AppHost { values.Must(data.host) }) }
 
-    fn DockMenu(self) Option<sinty.DockMenu> { cells.Read(self.cell, fn(data browserAppData) Option<sinty.DockMenu> { data.dockMenu }) }
+    fn Native(self) sit.Application { self.Host().Application.Native }
 
-    fn SetDockMenu(self, value Option<sinty.DockMenu>) void { self.cell.Edit(fn(&data browserAppData) void capture(value) { data.dockMenu = value }) }
-
-    fn DockSource(self) u32 { cells.Read(self.cell, fn(data browserAppData) u32 { data.dockSource }) }
-
-    fn SetDockSource(self, value u32) void { self.cell.Edit(fn(&data browserAppData) void capture(value) { data.dockSource = value }) }
+    fn windows(self) cells.List<BrowserWindow> { cells.Read(self.cell, fn(data browserAppData) cells.List<BrowserWindow> { data.windows.Clone() }) }
 
     fn SaveSource(self) u32 { cells.Read(self.cell, fn(data browserAppData) u32 { data.saveSource }) }
 
@@ -99,7 +76,7 @@ struct BrowserApp implements cells.Handle<BrowserApp> {
 
     fn ClosedSection(self) Option<sit.Menu> { cells.Read(self.cell, fn(data browserAppData) Option<sit.Menu> { data.closedSection }) }
 
-    fn SetClosedSection(self, value Option<sit.Menu>) void { self.cell.Edit(fn(&data browserAppData) void capture(value) { data.closedSection = value }) }
+    fn SetClosedSection(self, value sit.Menu) void { self.cell.Edit(fn(&data browserAppData) void capture(value) { data.closedSection = .Some(value) }) }
 
     fn Started(self) bool { cells.Read(self.cell, fn(data browserAppData) bool { data.started }) }
 
@@ -108,14 +85,6 @@ struct BrowserApp implements cells.Handle<BrowserApp> {
     fn Automation(self) Automation { cells.Read(self.cell, fn(data browserAppData) Automation { data.automation.Clone() }) }
 
     fn SetAutomation(self, value Automation) void { self.cell.Edit(fn(&data browserAppData) void capture(value) { data.automation = value.Clone() }) }
-
-    fn AutomationHeld(self) bool { cells.Read(self.cell, fn(data browserAppData) bool { data.automationHeld }) }
-
-    fn SetAutomationHeld(self, value bool) void { self.cell.Edit(fn(&data browserAppData) void capture(value) { data.automationHeld = value }) }
-
-    fn CollabBusId(self) u32 { cells.Read(self.cell, fn(data browserAppData) u32 { data.collabBusId }) }
-
-    fn SetCollabBusId(self, value u32) void { self.cell.Edit(fn(&data browserAppData) void capture(value) { data.collabBusId = value }) }
 
     fn Syncing(self) bool { cells.Read(self.cell, fn(data browserAppData) bool { data.syncing }) }
 
@@ -138,74 +107,77 @@ struct BrowserApp implements cells.Handle<BrowserApp> {
     fn SetWebapp(self, value WebAppInfo) void { self.cell.Edit(fn(&data browserAppData) void capture(value) { data.webapp = value.Clone() }) }
 
     fn ReadStore(self) Store {
-        if self.ReadonlyStore().IsNull() {
-            const path = values.JoinPath([values.UserDataDirectory(), "singularity", "browser", "browser.db"])
-            self.SetReadonlyStore(NewStore(.Some(strings.Copy(path)) if values.FileExists(path) else .None, values.FileExists(path)))
-        }
-        return self.ReadonlyStore()
-    }
-
-    fn LoadSettings(self) appcore.Settings {
-        const source = unported("app:46", "function GLib.SettingsSchemaSource.get_default")
-        if source.IsNone() || unported("app:47", "call GLib.SettingsSchemaSource.lookup on GLib.SettingsSchemaSource?").IsNone() {
-            var failure Option<values.Fault> = .None
-            while true {
-                const exe = unported("app:49", "function GLib.FileUtils.read_link")
-                const dir = values.JoinPath([values.DirectoryName(exe), "data"])
-                if values.FileExists(values.JoinPath([strings.Copy(dir), "gschemas.compiled"])) {
-                    const compiled = unported("app:52", "new GLib.SettingsSchemaSource (GLib.SettingsSchemaSource.from_directory)")
-                    const schema = unported("app:53", "call GLib.SettingsSchemaSource.lookup on GLib.SettingsSchemaSource")
-                    if !schema.IsNone() return unported("app:54", "new GLib.Settings (GLib.Settings.full)")
-                }
-                break
-            }
-            match failure {
-                Some(e): {
-                    values.Warn("Browser settings: " + e.Message)
-                }
-                None: {}
-            }
-        }
-        return appcore.NewSettings(BrowserAppAppId())
+        const kept = self.ReadonlyStore()
+        if !kept.IsNull() return kept
+        const path = values.JoinPath([values.UserDataDirectory(), "singularity", "browser", "browser.db"])
+        const present = values.FileExists(path)
+        const opened = NewStore(.Some(strings.Copy(path)) if present else .None, present)
+        self.SetReadonlyStore(opened)
+        opened
     }
 
     fn Startup(self) void {
-        unported("app:64", "emission of GLib.Application.startup")
-        BrowserIntentsInstall(self)
-        self.SetSettings(self.LoadSettings())
-        const provider = sit.NewCssProvider()
-        provider.LoadFromResource("/dev/sinty/browser/browser.css")
-        sit.StyleContextAddProviderForDisplay(values.Must(sit.DisplayGetDefault()), provider, values.UintOfI32(unported("app:69", "constant Sit.STYLE_PROVIDER_PRIORITY_USER") + 1))
-        sit.IconThemeGetForDisplay(values.Must(sit.DisplayGetDefault())).AddResourcePath("/dev/sinty/browser/icons")
-        self.SetServices(NewServices(self.Settings(), "webapp-" + cells.Substring(self.Webapp().IdValue(), cells.Length(WebAppsPrefix()), -1) if !self.Webapp().IsNull() else "default", AutomationRequested()))
-        if AutomationRequested() {
-            self.SetAutomation(NewAutomation(self, self.Services().MainProfile()))
-        }
-        const owner = self.Clone()
-        fibers.Start(fn() void capture($owner) {
-            owner.Services().Blocker().Start()
+        self.Host().Application.SetAbout(sinty.AboutInfo {
+            Name = Tr("Browser")
+            Icon = BrowserAppAppId()
+            Version = Version()
+            Description = Tr("Browse the web with tiles, tabs and bubbles that never cover the page.")
+            Website = "https://github.com/singularityos-lab/singularity-desktop"
+            License = Tr("GNU General Public License, version 3 only")
         })
-        const owner2 = self.Clone()
-        self.Services().Extensions().SetOpener(NewExtensionTabOpener(fn(url String, active bool) BrowserTab capture($owner2) {
-            const found = BrowserWindowOf(owner2.base().Native.GetActiveWindow())
-            const win = found.Clone() if !found.IsNull() else owner2.MainWindow()
-            if win.IsNull() return NoBrowserTab()
-            const tab = win.AddTab(.Some(strings.Copy(url)), NoBrowserTile(), -1, active)
-            if !tab.Materialized() {
-                tab.Materialize()
-            }
-            return tab
+        BrowserIntentsInstall(self)
+        self.SetSettings(loadBrowserSettings())
+        sinty.LoadCss(BrowserCss())
+        self.Host().AddIcons("singularity-browser/icons")
+        const webapp = self.Webapp()
+        const profile = "default" if webapp.IsNull() else "webapp-" + cells.Substring(webapp.IdValue(), cells.Length(WebAppsPrefix()), -1)
+        self.SetServices(NewServices(self.Settings(), profile, AutomationRequested()))
+        if AutomationRequested() { self.SetAutomation(NewAutomation(self, self.Services().MainProfile())) }
+        const blocking = self.Clone()
+        fibers.Start(fn() void capture($blocking) { blocking.Services().Blocker().Start() })
+        const opening = self.Weak()
+        self.Services().Extensions().SetOpener(NewExtensionTabOpener(fn(url String, active bool) BrowserTab capture($opening) {
+            const app = opening.Get()
+            if app.IsNull() return NoBrowserTab()
+            app.openForExtension(url, active)
         }))
-        const owner3 = self.Clone()
-        discard self.Services().OnClosedChanged(fn() void capture($owner3) { discard owner3.QueueSave() })
-        self.BuildMenu()
-        self.InstallActions()
-        if self.Webapp().IsNull() && !AutomationRequested() {
-            const owner4 = self.Clone()
-            discard self.Services().Store().OnHistoryChanged(fn() void capture($owner4) { discard owner4.QueueDock() })
-            self.QueueDock()
+        const saving = self.Weak()
+        discard self.Services().OnClosedChanged(fn() void capture($saving) {
+            const app = saving.Get()
+            if !app.IsNull() { app.QueueSave() }
+        })
+        self.buildMenu()
+        self.installActions()
+        if webapp.IsNull() { self.exportCollab() }
+        if webapp.IsNull() && !AutomationRequested() {
+            const docking = self.Weak()
+            discard self.Services().Store().OnHistoryChanged(fn() void capture($docking) {
+                const app = docking.Get()
+                if !app.IsNull() { app.queueDock() }
+            })
+            self.queueDock()
         }
         self.SetStarted(true)
+    }
+
+    fn openForExtension(self, url String, active bool) BrowserTab {
+        const focused = self.ActiveWindow()
+        const window = self.MainWindow() if focused.IsNull() else focused.Clone()
+        if window.IsNull() return NoBrowserTab()
+        const tab = window.AddTab(.Some(strings.Copy(url)), NoBrowserTile(), -1, active)
+        if !tab.Materialized() { tab.Materialize() }
+        tab
+    }
+
+    fn exportCollab(self) void {
+        const bus = self.Host().Application.Bus() else { return }
+        match sinty.ExportCalls(bus, pageCollabPath(), pageCollabXml(), pageCollabInterface(), self.Host().Emitter(), collabCallCode()) {
+            Ok(made): {
+                var kept Option<sinty.Export> = .Some($made)
+                self.cell.Edit(fn(&data browserAppData) void capture(&kept) { data.collabExport = replace kept with .None })
+            }
+            Err(problem): values.Warn("Browser: shared pages are unavailable: " + problem)
+        }
     }
 
     fn Shutdown(self) void {
@@ -213,42 +185,28 @@ struct BrowserApp implements cells.Handle<BrowserApp> {
             discard sit.RemoveSource(self.SaveSource())
             self.SetSaveSource(0)
         }
-        if self.Webapp().IsNull() && !AutomationRequested() {
-            self.SaveSession()
-        }
-        unported("app:98", "emission of GLib.Application.shutdown")
+        if self.Webapp().IsNull() && !AutomationRequested() { self.SaveSession() }
+        self.cell.Edit(fn(&data browserAppData) void {
+            data.collabExport = .None
+            data.dockMenu = .None
+        })
     }
 
-    fn BuildPlan(self, request sinty.StartupRequest) sinty.StartupPlan {
-        const plan = unported("app:102", "NewStartupPlan wants kind StartupPlanKind")
-        plan.Version = "browser-1"
-        if request.Kind == sinty.StartupRequestKind.Service {
-            unported("app:105", "call Singularity.Startup.Task.reaches on Singularity.Startup.Task")
-            return plan
+    /// Handles a pick in the dock menu or a call of the object that takes shared pages.
+    fn Message(self, code u64, $item Option<sinty.EventItem>) void {
+        const given = item else { return }
+        if code == collabCallCode() {
+            AnswerPageCollab(self, sinty.CallOf($given))
+            return
         }
-        if request.Kind == sinty.StartupRequestKind.Open {
-            const files = request.Files()
-            unported("app:113", "call Singularity.Startup.Task.reaches on Singularity.Startup.Task")
-            return plan
-        }
-        unported("app:121", "call Singularity.Startup.Task.reaches on Singularity.Startup.Task")
-        return plan
-    }
-
-    fn HandleRequest(self, request sinty.StartupRequest) void {
-        if request.Kind == sinty.StartupRequestKind.Open {
-            self.OpenFiles(request.Files())
-        } else {
-            self.ShowWindow()
-        }
+        if code != dockPickCode() return
+        const picked = sinty.ItemText(given)
+        if strings.StartsWith(picked, "open:") { self.OpenUriFromOutside(cells.Substring(picked, 5, -1)) }
     }
 
     fn ShowWindow(self) void {
         if AutomationRequested() {
-            if !self.AutomationHeld() {
-                self.SetAutomationHeld(true)
-                self.base().Hold()
-            }
+            self.holdForAutomation()
             return
         }
         const windows = self.BrowserWindows()
@@ -256,1152 +214,624 @@ struct BrowserApp implements cells.Handle<BrowserApp> {
             windows.At(0).base().Present()
             return
         }
-        if !self.Webapp().IsNull() {
-            const win = NewBrowserWindow(self, self.Services(), false, self.Webapp())
-            discard win.AddTab(.Some(self.Webapp().Url()), NoBrowserTile(), -1, true)
-            win.base().Present()
+        const webapp = self.Webapp()
+        if !webapp.IsNull() {
+            const window = self.CreateWindow(false)
+            discard window.AddTab(.Some(webapp.Url()), NoBrowserTile(), -1, true)
+            window.base().Present()
             return
         }
-        var restored = false
-        if self.Settings().GetBoolean("restore-session") {
-            restored = self.RestoreSession()
-        }
-        if !restored {
-            const win = self.CreateWindow(false)
-            win.StartBlank()
-            win.base().Present()
+        if self.Settings().GetBoolean("restore-session") && self.RestoreSession() return
+        discard self.NewWindow(.None, false)
+    }
+
+    fn holdForAutomation(self) void {
+        const held = self.cell.Edit(fn(&data browserAppData) bool {
+            const before = data.automationHeld
+            data.automationHeld = true
+            before
+        })
+        if !held { self.Host().Hold() }
+    }
+
+    fn OpenFiles(self, files texts.List) void {
+        var index = 0
+        while index < files.Len() {
+            self.OpenUriFromOutside(files.At(index))
+            index += 1
         }
     }
 
-    fn OpenFiles(self, files cells.List<platform.File>) void {
-        for file in files.Items() {
-            self.OpenUriFromOutside(file.GetUri())
+    /// Acts on a command line; returns the request the start-up still has to carry out.
+    fn CommandLine(self, arguments texts.List, directory String) Option<sinty.StartupRequest> {
+        if AutomationRequested() return .Some(plainActivation())
+        const asked = readBrowserArguments(arguments, directory)
+        const uris = asked.uris.Clone()
+        if asked.kiosk {
+            const window = self.filledWindow(uris, asked.hidden)
+            window.base().SetTvScaleDisabled(asked.nativeScale)
+            window.EnterKiosk()
+            window.base().Present()
+            return .None
         }
+        if asked.hidden || asked.fresh {
+            self.filledWindow(uris, asked.hidden).base().Present()
+            return .None
+        }
+        if uris.IsEmpty() return .Some(plainActivation())
+        if !self.BrowserWindows().IsEmpty() {
+            self.openAll(uris, 0)
+            return .None
+        }
+        const webapp = self.Webapp()
+        if !webapp.IsNull() {
+            if !webapp.InScope(uris.At(0)) {
+                self.ShowWindow()
+                self.openAll(uris, 0)
+                return .None
+            }
+            const window = self.CreateWindow(false)
+            discard window.AddTab(.Some(uris.At(0)), NoBrowserTile(), -1, true)
+            window.base().Present()
+            self.openAll(uris, 1)
+            return .None
+        }
+        if self.Settings().GetBoolean("restore-session") && self.RestoreSession() {
+            self.openAll(uris, 0)
+            return .None
+        }
+        self.filledWindow(uris, false).base().Present()
+        .None
     }
 
-    fn CommandLine(self, cmdline Unported_GLib_ApplicationCommandLine) i32 {
-        if AutomationRequested() {
-            unported("app:169", "emission of GLib.Application.activate")
-            return 0
-        }
-        const args = unported("app:172", "call GLib.ApplicationCommandLine.get_arguments on GLib.ApplicationCommandLine")
-        var privateWindow = false
-        var newWindow = false
-        var kiosk = false
-        var nativeScale = false
-        var uris = cells.Texts()
-        var i = 1
-        while i < args.Size() {
-            const a = args.At(i)
-            if a == "--private" || a == "--private-window" {
-                privateWindow = true
-            } else {
-                if a == "--new-window" {
-                    newWindow = true
-                } else {
-                    if a == "--kiosk" {
-                        kiosk = true
-                    } else {
-                        if a == "--native-scale" {
-                            nativeScale = true
-                        } else {
-                            if a == "--webapp" {
-                                i += 1
-                            } else {
-                                if a == "--gapplication-service" {
-                                    i += 1
-                                    continue
-                                } else {
-                                    if strings.StartsWith(a, "-") {
-                                        i += 1
-                                        continue
-                                    } else {
-                                        const scheme = AddressSchemeOf(a)
-                                        if scheme.IsNone() || cells.Length(cells.OrEmpty(scheme)) == 1 {
-                                            uris.Add(unported("app:189", "call GLib.ApplicationCommandLine.create_file_for_arg on GLib.ApplicationCommandLine").GetUri())
-                                        } else {
-                                            uris.Add(strings.Copy(a))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            i += 1
-        }
-        if kiosk {
-            const win = self.CreateWindow(privateWindow)
-            if uris.Size() == 0 {
-                win.StartBlank()
-            }
-            for u in uris.Items() {
-                discard win.AddTab(.Some(strings.Copy(u)), NoBrowserTile(), -1, true)
-            }
-            win.base().SetTvScaleDisabled(nativeScale)
-            win.EnterKiosk()
-            win.base().Present()
-            return 0
-        }
-        if privateWindow || newWindow {
-            const win = self.CreateWindow(privateWindow)
-            if uris.Size() == 0 {
-                win.StartBlank()
-            }
-            for u in uris.Items() {
-                discard win.AddTab(.Some(strings.Copy(u)), NoBrowserTile(), -1, true)
-            }
-            win.base().Present()
-            return 0
-        }
-        if self.BrowserWindows().IsEmpty() && !self.Webapp().IsNull() && uris.Size() > 0 && self.Webapp().InScope(uris.At(0)) {
-            const win = NewBrowserWindow(self, self.Services(), false, self.Webapp())
-            discard win.AddTab(.Some(uris.At(0)), NoBrowserTile(), -1, true)
-            win.base().Present()
-            for i2 in range(1, uris.Size(), 1) {
-                self.OpenUriFromOutside(uris.At(i2))
-            }
-            return 0
-        }
-        if self.BrowserWindows().IsEmpty() {
-            if uris.Size() > 0 && self.Webapp().IsNull() {
-                if !self.Settings().GetBoolean("restore-session") || !self.RestoreSession() {
-                    const win = self.CreateWindow(false)
-                    for uri in uris.Items() {
-                        discard win.AddTab(.Some(strings.Copy(uri)), NoBrowserTile(), -1, true)
-                    }
-                    win.base().Present()
-                    return 0
-                }
-            } else {
-                if uris.Size() == 0 {
-                    unported("app:225", "emission of GLib.Application.activate")
-                    return 0
-                } else {
-                    unported("app:227", "emission of GLib.Application.activate")
-                }
-            }
-        }
-        for u in uris.Items() {
-            self.OpenUriFromOutside(u)
-        }
-        if uris.Size() == 0 {
-            unported("app:230", "emission of GLib.Application.activate")
-        }
-        return 0
+    fn openAll(self, uris cells.List<String>, from i32) void {
+        for index in range(from, uris.Size(), 1) { self.OpenUriFromOutside(uris.At(index)) }
     }
 
+    fn filledWindow(self, uris cells.List<String>, isPrivate bool) BrowserWindow {
+        const window = self.CreateWindow(isPrivate)
+        if uris.IsEmpty() { window.StartBlank() }
+        for uri in uris.Items() { discard window.AddTab(.Some(strings.Copy(uri)), NoBrowserTile(), -1, true) }
+        window
+    }
+
+    /// Returns the browser window around a toolkit window, null for any other one.
+    fn WindowAround(self, window sit.Window) BrowserWindow {
+        const wanted = window.Id()
+        for known in self.windows().Items() {
+            const id = known.base().Window.Id()
+            if id.Slot == wanted.Slot && id.Generation == wanted.Generation return known
+        }
+        NoBrowserWindow()
+    }
+
+    /// Returns the browser windows, the one used last first.
     fn BrowserWindows(self) cells.List<BrowserWindow> {
-        const list = cells.Handles<BrowserWindow>()
-        const found = self.base().Native.GetWindows()
-        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value })
-        for at in range(0, found.Len()) {
-            const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
-            each.Add(taken)
+        const found = cells.Handles<BrowserWindow>()
+        const open = self.Native().GetWindows()
+        for index in range(0, open.Len()) {
+            const each = open.At(index, fn(value sit.Window) sit.Window { value }) else { break }
+            const known = self.WindowAround(each)
+            if !known.IsNull() { found.Add(known) }
         }
-        for w in each.Items() {
-            if !BrowserWindowOf(.Some(w)).IsNull() {
-                list.Add(BrowserWindowOf(.Some(w)))
-            }
-        }
-        return list
+        found
+    }
+
+    fn ActiveWindow(self) BrowserWindow {
+        const active = self.Native().GetActiveWindow() else { return NoBrowserWindow() }
+        self.WindowAround(active)
     }
 
     fn MainWindow(self) BrowserWindow {
-        const active = BrowserWindowOf(self.base().Native.GetActiveWindow())
+        const active = self.ActiveWindow()
         if !active.IsNull() && !active.IsPrivate() return active
-        for w in self.BrowserWindows().Items() {
-            if !w.IsPrivate() return w.Clone()
+        for window in self.BrowserWindows().Items() {
+            if !window.IsPrivate() return window.Clone()
         }
-        return NoBrowserWindow()
+        NoBrowserWindow()
     }
 
     fn CreateWindow(self, isPrivate bool) BrowserWindow {
-        const win = NewBrowserWindow(self, self.Services(), isPrivate, self.Webapp())
-        const owner = self.Clone()
-        discard win.OnSessionChanged(fn() void capture($owner) { discard owner.QueueSave() })
-        return win
+        const window = NewBrowserWindow(self, self.Services(), isPrivate, self.Webapp())
+        self.windows().Add(window.Clone())
+        const saving = self.Weak()
+        discard window.OnSessionChanged(fn() void capture($saving) {
+            const app = saving.Get()
+            if !app.IsNull() { app.QueueSave() }
+        })
+        const leaving = self.Weak()
+        const gone = window.Clone()
+        discard window.base().Window.OnDestroy(fn() void capture($leaving, $gone) {
+            const app = leaving.Get()
+            if !app.IsNull() { discard app.windows().Remove(gone) }
+        })
+        window
     }
 
-    fn SaveModel(self) appcore.Variant {
-        return appcore.NewVariantDict(appcore.NoVariant()).End()
-    }
-
-    fn RestoreModel(self, model appcore.Variant) Result<bool, values.Fault> {
-        .Ok(true)
-    }
-
-    fn WindowKind(self, w sit.Window) String {
-        return "browser" if !BrowserWindowOf(.Some(w)).IsNull() else ""
-    }
-
-    fn SaveWindow(self, w sit.Window) appcore.Variant {
-        return BrowserWindowOf(.Some(w)).SaveMigration()
-    }
-
-    fn RebuildWindow(self, kind String, data appcore.Variant) Result<Option<sit.Window>, values.Fault> {
-        if kind != "browser" return .Ok(.None)
-        const isPrivate = appcore.NewVariantDict(data).LookupValue("private", "b")
-        const win = self.CreateWindow(!isPrivate.IsNull() && isPrivate.GetBoolean())
-        if !win.RestoreMigration(data) {
-            win.StartBlank()
-        }
-        return .Ok(.Some(win.base().Window))
+    fn RebuildWindow(self, kind String, data sinty.Variant) Option<sit.Window> {
+        if kind != "browser" return .None
+        const saved = appcore.VariantFromSinty(data)
+        const isPrivate = appcore.NewVariantDict(saved).LookupValue("private", "b")
+        const window = self.CreateWindow(!isPrivate.IsNull() && isPrivate.GetBoolean())
+        if !window.RestoreMigration(saved) { window.StartBlank() }
+        .Some(window.base().Window)
     }
 
     fn NewWindow(self, uri Option<String>, isPrivate bool) BrowserWindow {
-        const win = self.CreateWindow(isPrivate)
-        if !uri.IsNone() {
-            discard win.AddTab(uri, NoBrowserTile(), -1, true)
-        } else {
-            win.StartBlank()
+        const window = self.CreateWindow(isPrivate)
+        match uri {
+            Some(address): { discard window.AddTab(.Some(strings.Copy(address)), NoBrowserTile(), -1, true) }
+            None: window.StartBlank()
         }
-        win.base().Present()
-        return win
+        window.base().Present()
+        window
     }
 
     fn WindowWithTab(self, tab BrowserTab, isPrivate bool) BrowserWindow {
-        const win = self.CreateWindow(isPrivate)
-        if !tab.IsNull() {
-            win.AdoptTab(tab, NoBrowserTile(), sinty.TileZone.Center)
-        }
-        win.base().Present()
-        return win
+        const window = self.CreateWindow(isPrivate)
+        if !tab.IsNull() { window.AdoptTab(tab, NoBrowserTile(), sinty.TileZone.Center) }
+        window.base().Present()
+        window
     }
 
     fn MoveTabBetweenWindows(self, tabId String, target BrowserWindow, tile BrowserTile, zone sinty.TileZone) void {
-        for win in self.BrowserWindows().Items() {
-            if win.Same(target) || win.IsPrivate() != target.IsPrivate() continue
-            const tab = win.TakeTab(tabId)
-            if !tab.IsNull() {
-                target.AdoptTab(tab, tile, zone)
-                return
+        for window in self.BrowserWindows().Items() {
+            if window.Same(target) || window.IsPrivate() != target.IsPrivate() continue
+            const tab = window.TakeTab(tabId)
+            if tab.IsNull() continue
+            target.AdoptTab(tab, tile, zone)
+            return
+        }
+    }
+
+    /// Returns the window a tab is in, or null.
+    fn WindowOf(self, tab BrowserTab) BrowserWindow {
+        for window in self.BrowserWindows().Items() {
+            for tile in window.Tiles().Values().Items() {
+                if tile.Tabs().Contains(tab) return window.Clone()
             }
         }
+        NoBrowserWindow()
     }
 
     fn OpenUriFromOutside(self, uri String) void {
         if !self.Webapp().IsNull() {
-            var win = NoBrowserWindow() if self.BrowserWindows().IsEmpty() else self.BrowserWindows().At(0)
-            if win.IsNull() {
-                self.ShowWindow()
-                win = self.BrowserWindows().At(0)
-            }
-            if self.Webapp().InScope(uri) {
-                win.Open(uri, TabOpen.Foreground)
-            } else {
-                self.OpenInMainBrowser(uri)
-            }
-            win.base().Present()
+            self.openInWebApp(uri)
             return
         }
-        var win = self.MainWindow()
-        if win.IsNull() {
-            win = self.CreateWindow(false)
-            discard win.AddTab(.Some(strings.Copy(uri)), NoBrowserTile(), -1, true)
-            win.base().Present()
+        const window = self.MainWindow()
+        if window.IsNull() {
+            discard self.NewWindow(.Some(strings.Copy(uri)), false)
             return
         }
-        const current = win.CurrentTab()
-        if !current.IsNull() && current.IsNewTab() {
-            current.Load(uri)
-        } else {
-            discard win.AddTab(.Some(strings.Copy(uri)), NoBrowserTile(), -1, true)
-        }
-        win.base().Present()
+        const current = window.CurrentTab()
+        if !current.IsNull() && current.IsNewTab() { current.Load(uri) } else { discard window.AddTab(.Some(strings.Copy(uri)), NoBrowserTile(), -1, true) }
+        window.base().Present()
     }
 
-    fn DbusRegister(self, connection Unported_GLib_DBusConnection, objectPath String) Result<bool, values.Fault> {
-        if !unported("app:331", "call GLib.Application.dbus_register") return .Ok(false)
-        if self.Webapp().IsNull() {
-            self.SetCollabBusId(unported("app:332", "call GLib.DBusConnection.register_object on GLib.DBusConnection"))
-        }
-        return .Ok(true)
-    }
-
-    fn DbusUnregister(self, connection Unported_GLib_DBusConnection, objectPath String) void {
-        if self.CollabBusId() != 0 {
-            unported("app:337", "call GLib.DBusConnection.unregister_object on GLib.DBusConnection")
-        }
-        self.SetCollabBusId(0)
-        unported("app:339", "call GLib.Application.dbus_unregister")
+    fn openInWebApp(self, uri String) void {
+        if self.BrowserWindows().IsEmpty() { self.ShowWindow() }
+        const windows = self.BrowserWindows()
+        if windows.IsEmpty() return
+        const window = windows.At(0)
+        if self.Webapp().InScope(uri) { window.Open(uri, TabOpen.Foreground) } else { self.OpenInMainBrowser(uri) }
+        window.base().Present()
     }
 
     fn OpenSharedPage(self, uri String) BrowserTab {
-        var win = self.MainWindow()
-        if win.IsNull() {
-            win = self.CreateWindow(false)
-        }
-        const current = win.CurrentTab()
-        var tab = NoBrowserTab()
-        if !current.IsNull() && current.IsNewTab() && current.Together().IsNull() {
-            tab = current.Clone()
-            tab.Load(uri)
-        } else {
-            tab = win.AddTab(.Some(strings.Copy(uri)), NoBrowserTile(), -1, true)
-        }
-        win.base().Present()
-        return tab
+        const found = self.MainWindow()
+        const window = self.CreateWindow(false) if found.IsNull() else found.Clone()
+        const current = window.CurrentTab()
+        const reused = !current.IsNull() && current.IsNewTab() && current.Together().IsNull()
+        if reused { current.Load(uri) }
+        const tab = current.Clone() if reused else window.AddTab(.Some(strings.Copy(uri)), NoBrowserTile(), -1, true)
+        window.base().Present()
+        tab
     }
 
     fn OpenInMainBrowser(self, uri String) void {
-        var failure Option<values.Fault> = .None
-        while true {
-            const exe = unported("app:359", "function GLib.FileUtils.read_link")
-            unported("app:360", "function GLib.Process.spawn_async")
-            break
-        }
-        match failure {
-            Some(e): {
-                values.Warn("Could not open " + uri + ": " + e.Message)
-            }
-            None: {}
-        }
+        startBrowser([strings.Copy(uri)]) else problem { values.Warn("Could not open " + uri + ": " + problem) }
     }
 
-    fn PrintTab(self, win BrowserWindow, tab BrowserTab) void {
-        const viewValue = tab.PrintableFrame()
-        if viewValue.IsNone() return
-        const win2 = win.Clone()
-        const tab2 = tab.Clone()
-        fibers.Start(fn() void capture($win2, viewValue, $tab2) {
-            PagePrinterPrintWithDialog(win2.base().Window, values.Must(viewValue), tab2.DisplayTitle())
-        })
+    fn PrintTab(self, window BrowserWindow, tab BrowserTab) void {
+        const page = tab.PrintableFrame() else { return }
+        const shown = window.Clone()
+        const title = tab.DisplayTitle()
+        fibers.Start(fn() void capture($shown, page, $title) { PagePrinterPrintWithDialog(shown.base().Window, page, title) })
     }
 
-    fn PickPasswordFile(self, win BrowserWindow) void {
+    fn PickPasswordFile(self, window BrowserWindow) void {
         const dialog = sit.NewFileDialog()
-        dialog.SetTitle(i18n.Tr("Import Passwords"))
+        dialog.SetTitle(Tr("Import Passwords"))
         const filter = sit.NewFileFilter()
-        filter.SetName(i18n.Tr("Password Exports (CSV)"))
+        filter.SetName(Tr("Password Exports (CSV)"))
         filter.AddSuffix("csv")
         filter.AddMimeType("text/csv")
-        const filters = sinty.NewFileFilters()
-        filters.Append(filter)
-        dialog.SetFilters(filters)
-        const win3 = win.Clone()
-        const owner2 = self.Clone()
-        fibers.Start(fn() void capture(dialog, $win3, $owner2) {
-            const outcome = dialog.Open(.Some(win3.Clone()), .None)
-            var failure Option<values.Fault> = .None
-            while true {
-                const file = outcome
-                if !file.IsNull() {
-                    const owner = owner2.Clone()
-                    const win2 = win3.Clone()
-                    const file2 = file.Clone()
-                    fibers.Start(fn() void capture($owner, $win2, $file2) {
-                        owner.ImportPasswords(win2, file2)
-                    })
-                }
-                break
-            }
+        dialog.SetFilters([filter])
+        const shown = window.Clone()
+        fibers.Start(fn() void capture(dialog, $shown) {
+            const file = appcore.ChooseOpen(.Some(shown.base().Window), dialog) else { return }
+            importPasswords(shown, file)
         })
     }
 
-    fn ImportPasswords(self, win BrowserWindow, file platform.File) void {
-        var failure Option<values.Fault> = .None
-        while true {
-            var data = values.NoOctets()
-            const got = appcore.LoadContentsAsync(file) else fault {
-                failure = .Some(fault)
-                break
-            }
-            data = got
-            const text = cells.NewWriter()
-            text.Append(cells.Substring(data.Text(), 0, data.Size()))
-            var skipped = 0
-            const got2 = PasswordImportParse(text.Text(), win.Profile().IdValue(), &skipped) else fault {
-                failure = .Some(fault)
-                break
-            }
-            const credentials = got2.Clone()
-            var saved = 0
-            for credential in credentials.Items() {
-                if PasswordsSave(credential) {
-                    saved += 1
-                } else {
-                    skipped += 1
-                }
-            }
-            var message = i18n.Fill1(i18n.TrN("%d password imported", "%d passwords imported", saved), format.I32(saved))
-            if skipped > 0 {
-                message += ", " + i18n.Fill1(i18n.TrN("%d skipped", "%d skipped", skipped), format.I32(skipped))
-            }
-            win.base().AddLiveToast(sinty.NewLiveToast(message))
-            break
+    fn ImportBookmarks(self, window BrowserWindow, source ImportSource) void {
+        const tree = source.Read() else fault {
+            window.base().AddLiveToast(sinty.NewLiveToast(fault.Message))
+            return
         }
-        match failure {
-            Some(e): {
-                win.base().AddLiveToast(sinty.NewLiveToast(e.Message))
-            }
-            None: {}
-        }
+        const store = self.Services().Store()
+        const folder = store.AddFolder(StoreRoot(), i18n.Fill1(Tr("Imported from %s"), source.Name()))
+        const count = store.ImportTree(tree, folder)
+        window.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(TrN("%d bookmark imported", "%d bookmarks imported", count), format.I32(count))))
     }
 
-    fn ImportBookmarks(self, win BrowserWindow, source ImportSource) void {
-        var failure Option<values.Fault> = .None
-        while true {
-            const got = source.Read() else fault {
-                failure = .Some(fault)
-                break
-            }
-            const tree = got.Clone()
-            const folder = self.Services().Store().AddFolder(StoreRoot(), i18n.Fill1(i18n.Tr("Imported from %s"), source.Name()))
-            const count = self.Services().Store().ImportTree(tree, folder)
-            win.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(i18n.TrN("%d bookmark imported", "%d bookmarks imported", count), format.I32(count))))
-            break
-        }
-        match failure {
-            Some(e): {
-                win.base().AddLiveToast(sinty.NewLiveToast(e.Message))
-            }
-            None: {}
-        }
-    }
-
-    fn SyncSession(self) Result<jsondoc.Object, values.Fault> {
+    fn syncSession(self) jsondoc.Object {
         const builder = jsondoc.NewBuilder()
         builder.BeginObject()
         builder.SetMemberName("version")
         builder.AddIntValue(1)
         builder.SetMemberName("windows")
         builder.BeginArray()
-        for win in self.BrowserWindows().Items() {
-            if !win.IsPrivate() && !win.Kiosk() && win.Webapp().IsNull() {
-                win.WriteSession(builder)
-            }
+        for window in self.BrowserWindows().Items() {
+            if !window.IsPrivate() && !window.Kiosk() && window.Webapp().IsNull() { window.WriteSession(builder) }
         }
         builder.EndArray()
         builder.EndObject()
         const object = builder.GetRoot().GetObject()
-        for window in object.GetArrayMember("windows").GetElements().Items() {
-            for tile in window.GetObject().GetArrayMember("tiles").GetElements().Items() {
-                for tab in tile.GetObject().GetArrayMember("tabs").GetElements().Items() {
-                    const url = tab.GetObject().GetStringMember("url")
-                    if !cells.IsText(AddressSchemeOf(url), "http") && !cells.IsText(AddressSchemeOf(url), "https") {
-                        tab.GetObject().SetStringMember("url", AddressNewTab())
-                    }
-                }
-            }
+        for tab in sessionTabs(object).Items() {
+            if !isWebAddress(tab.GetStringMember("url")) { tab.SetStringMember("url", AddressNewTab()) }
         }
-        return .Ok(object)
+        object
     }
 
-    fn OpenSyncedTabs(self, win BrowserWindow) void {
-        if win.IsPrivate() || !win.Webapp().IsNull() return
+    /// Creates a dialog that belongs to a window.
+    fn ask(self, window BrowserWindow, title String, icon String, description String, primary String) sinty.ConfirmDialog {
+        const dialog = sinty.NewApplicationConfirmDialog(self.Native(), title, icon, description, primary, .Suggested)
+        dialog.Dialog.Window.SetTransientFor(.Some(window.base().Window))
+        dialog.Dialog.Window.SetModal(true)
+        dialog
+    }
+
+    fn tell(self, window BrowserWindow, title String, icon String, description String, primary String) void {
+        const dialog = sinty.NewApplicationConfirmDialog(self.Native(), title, icon, description, primary, .Suggested)
+        dialog.Dialog.Window.SetTransientFor(.Some(window.base().Window))
+        dialog.Present()
+    }
+
+    fn OpenSyncedTabs(self, window BrowserWindow) void {
+        if window.IsPrivate() || !window.Webapp().IsNull() return
         const sync = self.SyncedData()
         if sync.IsNull() {
-            win.base().AddLiveToast(sinty.NewLiveToast(i18n.Tr("Sync this profile first to find tabs from other devices")))
+            window.base().AddLiveToast(sinty.NewLiveToast(Tr("Sync this profile first to find tabs from other devices")))
             return
         }
-        const options = cells.NewList<sinty.AppSettingOption>(fn(value sinty.AppSettingOption) sinty.AppSettingOption { value.Clone() }, fn(left sinty.AppSettingOption, right sinty.AppSettingOption) bool { false })
+        var options = col.NewVec<sinty.AppSettingOption>()
+        const writer = sync.Keys().Writer()
         for item in sync.Items().Items() {
-            if item.Kind() != "session" || item.Versions().Size() != 1 || item.Versions().At(0).Deleted() || item.Versions().At(0).Writer() == sync.Keys().Writer() continue
-            options.Add(unported("app:488", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
+            if item.Kind() != "session" || item.Versions().Size() != 1 continue
+            const version = item.Versions().At(0)
+            if version.Deleted() || version.Writer() == writer continue
+            options.Push(choiceOption(item.IdValue(), i18n.Fill1(Tr("Device %s"), cells.Substring(version.Writer(), 0, 8))))
         }
-        if options.IsEmpty() {
-            win.base().AddLiveToast(sinty.NewLiveToast(i18n.Tr("No tabs from another enrolled device are available")))
+        if options.Len() == 0 {
+            window.base().AddLiveToast(sinty.NewLiveToast(Tr("No tabs from another enrolled device are available")))
             return
         }
-        const dialog = sinty.NewConfirmDialog(self.Clone(), i18n.Tr("Open Synced Tabs"), "tab-new-symbolic", i18n.Tr("Open this device's saved web tabs in new windows. Local files and private tabs are excluded."), i18n.Tr("Open"), sinty.ConfirmActionStyle.Suggested)
-        dialog.Dialog.Window.SetTransientFor(win.Clone())
-        dialog.Dialog.Window.SetModal(true)
+        const dialog = self.ask(window, Tr("Open Synced Tabs"), "tab-new-symbolic",
+            Tr("Open this device's saved web tabs in new windows. Local files and private tabs are excluded."), Tr("Open"))
         const group = sinty.NewPreferencesGroup("")
-        const row = unported("app:500", "new Singularity.Widgets.SelectionRow (Singularity.Widgets.SelectionRow.with_options)")
-        group.AddRow(row.AsWidget())
-        dialog.CustomArea().Append(group.AsWidget())
-        const selected = values.NewTextVar("")
-        const waiting = fibers.Current()
-        const resume = NewSourceFunc(fn() bool capture($waiting) {
-            waiting.Resume()
-            false
-        })
-        const selected2 = selected.Clone()
-        const resume3 = resume.Clone()
-        discard dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($selected2, row, $resume3) {
-            if response.Same(sinty.ConfirmResponse.Primary) {
-                selected2.Set(row.CurrentValue())
-            }
-            const resume2 = resume3.Clone()
-            discard sit.AddIdle(200, fn() bool capture($resume2) {
-                discard resume2.Call()
-                return false
-            })
-        })
-        dialog.Present()
-        fibers.Pause()
-        if selected.Get() == "" || win.IsPrivate() return
-        const item2 = sync.GetItem(selected.Get())
-        if item2.IsNull() || item2.Versions().Size() != 1 || item2.Versions().At(0).Deleted() return
-        const node = item2.Versions().At(0).Payload()
-        for window in node.GetObject().GetArrayMember("windows").GetElements().Items() {
-            var opened = NoBrowserWindow()
-            for tile in window.GetObject().GetArrayMember("tiles").GetElements().Items() {
-                for tab in tile.GetObject().GetArrayMember("tabs").GetElements().Items() {
-                    const url = tab.GetObject().GetStringMember("url")
-                    if !cells.IsText(AddressSchemeOf(url), "http") && !cells.IsText(AddressSchemeOf(url), "https") continue
-                    if opened.IsNull() {
-                        opened = self.NewWindow(.Some(strings.Copy(url)), false)
-                    } else {
-                        discard opened.AddTab(.Some(strings.Copy(url)), NoBrowserTile(), -1, true)
-                    }
-                }
-            }
+        const row = NewChoiceRow(Tr("Device"), options, col.At(options, 0).Id)
+        group.AddRow(row.Row())
+        dialog.CustomArea().Append(group.Root)
+        if !AwaitPrimary(dialog) || row.CurrentValue() == "" || window.IsPrivate() return
+        const chosen = sync.GetItem(row.CurrentValue())
+        if chosen.IsNull() || chosen.Versions().Size() != 1 || chosen.Versions().At(0).Deleted() return
+        for saved in chosen.Versions().At(0).Payload().GetObject().GetArrayMember("windows").GetElements().Items() {
+            self.openSyncedWindow(saved.GetObject())
         }
     }
 
-    fn SyncCode(self, win BrowserWindow, title String, description String, code String, fingerprint Option<String>) Result<bool, values.Fault> {
-        const dialog = sinty.NewConfirmDialog(self.Clone(), title, "folder-remote-symbolic", description, i18n.Tr("Continue"), sinty.ConfirmActionStyle.Suggested)
-        dialog.Dialog.Window.SetTransientFor(win.Clone())
-        dialog.Dialog.Window.SetModal(true)
-        const viewValue = sit.NewTextView()
-        viewValue.SetEditable(false)
-        viewValue.SetCursorVisible(false)
-        viewValue.SetMonospace(true)
-        viewValue.SetWrapMode(sit.WrapMode.Char)
-        viewValue.GetBuffer().SetText(strings.Copy(code), -1)
+    fn openSyncedWindow(self, saved jsondoc.Object) void {
+        var opened = NoBrowserWindow()
+        for tab in windowTabs(saved).Items() {
+            const url = tab.GetStringMember("url")
+            if !isWebAddress(url) continue
+            if opened.IsNull() {
+                opened = self.NewWindow(.Some(strings.Copy(url)), false)
+                continue
+            }
+            discard opened.AddTab(.Some(strings.Copy(url)), NoBrowserTile(), -1, true)
+        }
+    }
+
+    fn syncCode(self, window BrowserWindow, title String, description String, code String, fingerprint Option<String>) Result<bool, values.Fault> {
+        const dialog = self.ask(window, title, "folder-remote-symbolic", description, Tr("Continue"))
+        const page = sit.NewTextView()
+        page.SetEditable(false)
+        page.SetCursorVisible(false)
+        page.SetMonospace(true)
+        page.SetWrapMode(.Char)
+        page.GetBuffer().SetText(code, -1)
         const scroll = sit.NewScrolledWindow()
         scroll.SetMinContentHeight(100)
         scroll.SetMaxContentHeight(160)
         scroll.SetMinContentWidth(280)
-        scroll.SetChild(viewValue)
+        scroll.SetChild(page)
         dialog.CustomArea().Append(scroll)
-        if !fingerprint.IsNone() {
-            const label = sit.NewLabel(i18n.Fill1(i18n.Tr("Fingerprint: %s"), cells.OrEmpty(fingerprint)))
-            label.SetWrap(true)
-            label.SetWrapMode(sit.WrapMode.Char)
-            label.SetSelectable(true)
-            label.SetMaxWidthChars(40)
-            dialog.CustomArea().Append(label)
+        match fingerprint {
+            Some(value): {
+                const label = sit.NewLabel(i18n.Fill1(Tr("Fingerprint: %s"), value))
+                label.SetWrap(true)
+                label.SetWrapMode(.Char)
+                label.SetSelectable(true)
+                label.SetMaxWidthChars(40)
+                dialog.CustomArea().Append(label)
+            }
+            None: {}
         }
-        const copy = sit.NewButtonWithLabel(i18n.Tr("Copy Code"))
-        const win2 = win.Clone()
-        const code2 = strings.Copy(code)
-        discard copy.OnClicked(fn() void capture($win2, $code2) {
-            win2.base().Window.GetClipboard().SetText(code2)
-        })
-        dialog.CustomArea().Append(copy)
-        const accepted = values.NewFlagVar(false)
-        const waiting = fibers.Current()
-        const resume = NewSourceFunc(fn() bool capture($waiting) {
-            waiting.Resume()
-            false
-        })
-        const accepted2 = accepted.Clone()
-        const resume3 = resume.Clone()
-        discard dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($accepted2, $resume3) {
-            accepted2.Set(response.Same(sinty.ConfirmResponse.Primary))
-            const resume2 = resume3.Clone()
-            discard sit.AddIdle(200, fn() bool capture($resume2) {
-                discard resume2.Call()
-                return false
-            })
-        })
-        dialog.Present()
-        fibers.Pause()
-        if !accepted.Get() {
-            return .Err(values.NewFault("GLib.IOError.CANCELLED", i18n.Tr("Device setup canceled")))
-        }
+        const copying = sit.NewButtonWithLabel(Tr("Copy Code"))
+        const owner = window.Clone()
+        const copied = strings.Copy(code)
+        discard copying.OnClicked(fn() void capture($owner, $copied) { owner.base().Window.GetClipboard().SetText(copied) })
+        dialog.CustomArea().Append(copying)
+        if !AwaitPrimary(dialog) return .Err(setupCancelled())
         .Ok(true)
     }
 
-    fn SyncInput(self, win BrowserWindow, title String, description String, first String, second Option<String>, secret bool) Result<cells.List<String>, values.Fault> {
-        const dialog = sinty.NewConfirmDialog(self.Clone(), title, "folder-remote-symbolic", description, i18n.Tr("Continue"), sinty.ConfirmActionStyle.Suggested)
-        dialog.Dialog.Window.SetTransientFor(win.Clone())
-        dialog.Dialog.Window.SetModal(true)
+    fn syncInput(self, window BrowserWindow, title String, description String, first String, second Option<String>, secret bool) Result<syncAnswer, values.Fault> {
+        const dialog = self.ask(window, title, "folder-remote-symbolic", description, Tr("Continue"))
         const group = sinty.NewPreferencesGroup("")
-        const input Option<sinty.EntryRow> = .Some(sinty.NewPasswordRow(first, "") if secret else sinty.NewEntryRow(first, ""))
-        group.AddRow(values.Must(input).AsWidget())
-        const trust = sinty.NewEntryRow(cells.Or(second, ""), "")
-        if !second.IsNone() {
-            group.AddRow(trust.AsWidget())
-        }
-        dialog.CustomArea().Append(group.AsWidget())
-        const result = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
-        const waiting = fibers.Current()
-        const resume = NewSourceFunc(fn() bool capture($waiting) {
-            waiting.Resume()
-            false
-        })
-        const result2 = result.Clone()
-        const resume3 = resume.Clone()
-        discard dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($result2, input, trust, $resume3) {
-            if response.Same(sinty.ConfirmResponse.Primary) {
-                result2.Set(cells.TextsOf([cells.Strip(values.Must(input).Entry.GetText()), cells.Strip(trust.Entry.GetText())]))
-            }
-            const resume2 = resume3.Clone()
-            discard sit.AddIdle(200, fn() bool capture($resume2) {
-                discard resume2.Call()
-                return false
-            })
-        })
-        dialog.Present()
-        discard values.Must(input).Row.GrabFocus()
-        fibers.Pause()
-        if result.Get().Size() == 0 {
-            return .Err(values.NewFault("GLib.IOError.CANCELLED", i18n.Tr("Device setup canceled")))
-        }
-        return .Ok(result.Get().Copy())
+        const input = sinty.NewPasswordRow(first, "") if secret else sinty.NewEntryRow(first, "")
+        group.AddRow(input.Row)
+        const trust = sinty.NewEntryRow(cells.OrEmpty(second), "")
+        if second.IsSome() { group.AddRow(trust.Row) }
+        dialog.CustomArea().Append(group.Root)
+        if !AwaitPrimaryAfter(dialog, fn() void capture(input) { discard input.Entry.GrabFocus() }) return .Err(setupCancelled())
+        .Ok(syncAnswer { first = cells.Strip(input.Entry.GetText()) second = cells.Strip(trust.Entry.GetText()) })
     }
 
-    fn SetupSync(self, win BrowserWindow, account sinty.Account, cancel streams.Cancellable) Result<VaultSync, values.Fault> {
-        const done = self.Services().MainProfile().Store().SyncReady() else fault { return .Err(fault) }
-        discard done
-        const got = NewVaultEnrollment(account, self.Services().MainProfile()) else fault { return .Err(fault) }
-        const setup = got.Clone()
-        const options = cells.NewList<sinty.AppSettingOption>(fn(value sinty.AppSettingOption) sinty.AppSettingOption { value.Clone() }, fn(left sinty.AppSettingOption, right sinty.AppSettingOption) bool { false })
-        options.Add(unported("app:591", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-        options.Add(unported("app:592", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-        options.Add(unported("app:593", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-        const dialog = sinty.NewConfirmDialog(self.Clone(), i18n.Tr("Set Up Browser Sync"), "folder-remote-symbolic", i18n.Tr("This profile has no authorized sync keys. Pair with your administrator device or use your saved recovery key to reopen existing data. Creating a new dataset keeps it separate."), i18n.Tr("Continue"), sinty.ConfirmActionStyle.Suggested)
-        dialog.Dialog.Window.SetTransientFor(win.Clone())
-        dialog.Dialog.Window.SetModal(true)
+    fn setupSync(self, window BrowserWindow, account sinty.Account, cancel streams.Cancellable) Result<VaultSync, values.Fault> {
+        const profile = self.Services().MainProfile()
+        profile.Store().SyncReady() else fault { return .Err(fault) }
+        const setup = NewVaultEnrollment(account, profile) else fault { return .Err(fault) }
+        var options = col.NewVec<sinty.AppSettingOption>()
+        options.Push(choiceOption("new", Tr("Create a New Dataset")))
+        options.Push(choiceOption("pair", Tr("Pair with an Existing Device")))
+        options.Push(choiceOption("recover", Tr("Use a Recovery Key")))
+        const dialog = self.ask(window, Tr("Set Up Browser Sync"), "folder-remote-symbolic",
+            Tr("This profile has no authorized sync keys. Pair with your administrator device or use your saved recovery key to reopen existing data. Creating a new dataset keeps it separate."), Tr("Continue"))
         const group = sinty.NewPreferencesGroup("")
-        const row = unported("app:600", "new Singularity.Widgets.SelectionRow (Singularity.Widgets.SelectionRow.with_options)")
-        group.AddRow(row.AsWidget())
-        dialog.CustomArea().Append(group.AsWidget())
-        const selected = values.NewTextVar("")
-        const waiting = fibers.Current()
-        const resume = NewSourceFunc(fn() bool capture($waiting) {
-            waiting.Resume()
-            false
-        })
-        const selected2 = selected.Clone()
-        const resume3 = resume.Clone()
-        discard dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($selected2, row, $resume3) {
-            if response.Same(sinty.ConfirmResponse.Primary) {
-                selected2.Set(row.CurrentValue())
-            }
-            const resume2 = resume3.Clone()
-            discard sit.AddIdle(200, fn() bool capture($resume2) {
-                discard resume2.Call()
-                return false
-            })
-        })
-        dialog.Present()
-        fibers.Pause()
-        const got2 = cancel.Check() else fault { return .Err(fault) }
-        if selected.Get() == "" {
-            return .Err(values.NewFault("GLib.IOError.CANCELLED", i18n.Tr("Device setup canceled")))
+        const row = NewChoiceRow(Tr("Setup"), options, "pair")
+        group.AddRow(row.Row())
+        dialog.CustomArea().Append(group.Root)
+        const accepted = AwaitPrimary(dialog)
+        cancel.Check() else fault { return .Err(fault) }
+        if !accepted || row.CurrentValue() == "" return .Err(setupCancelled())
+        const chosen = row.CurrentValue()
+        if chosen == "recover" {
+            const entered = self.syncInput(window, Tr("Recover Browser Data"),
+                Tr("Use the independent recovery key you saved outside your account. Recovery creates a new device identity and rotates the encryption root before confirming success."), Tr("Recovery Key"), .None, true) else fault { return .Err(fault) }
+            return setup.Recover(entered.first, cancel)
         }
-        if selected.Get() == "recover" {
-            const got3 = self.SyncInput(win, i18n.Tr("Recover Browser Data"), i18n.Tr("Use the independent recovery key you saved outside your account. Recovery creates a new device identity and rotates the encryption root before confirming success."), i18n.Tr("Recovery Key"), .None, true) else fault { return .Err(fault) }
-            const entered = got3.Clone()
-            const got4 = setup.Recover(entered.At(0), cancel) else fault { return .Err(fault) }
-            return .Ok(got4.Clone())
-        }
-        if selected.Get() == "pair" {
-            var request Option<String> = .None
-            var failure Option<values.Fault> = .None
-            while true {
-                const got3 = setup.Request(false, cancel) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                request = .Some(strings.Copy(got3))
-                break
-            }
-            match failure {
-                Some(raised): {
-                    if raised.Matches("GLib.IOError.TIMED_OUT") {
-                        const e = raised.Clone()
-                        const expired = sinty.NewConfirmDialog(self.Clone(), i18n.Tr("Device Request Expired"), "folder-remote-symbolic", i18n.Tr("Create a new request and compare its new fingerprint with your trusted device. Existing Browser data and the previous request keys are retained. An older approval cannot authorize this new request."), i18n.Tr("Create New Request"), sinty.ConfirmActionStyle.Suggested)
-                        expired.Dialog.Window.SetTransientFor(win.Clone())
-                        expired.Dialog.Window.SetModal(true)
-                        const renew = values.NewFlagVar(false)
-                        const renew2 = renew.Clone()
-                        const resume5 = resume.Clone()
-                        discard expired.OnResponse(fn(response sinty.ConfirmResponse) void capture($renew2, $resume5) {
-                            renew2.Set(response.Same(sinty.ConfirmResponse.Primary))
-                            const resume4 = resume5.Clone()
-                            discard sit.AddIdle(200, fn() bool capture($resume4) {
-                                discard resume4.Call()
-                                return false
-                            })
-                        })
-                        expired.Present()
-                        fibers.Pause()
-                        const got3 = cancel.Check() else fault { return .Err(fault) }
-                        if !renew.Get() {
-                            return .Err(values.NewFault("GLib.IOError.CANCELLED", i18n.Tr("Device request renewal canceled")))
-                        }
-                        const got4 = setup.Request(true, cancel) else fault { return .Err(fault) }
-                        request = .Some(strings.Copy(got4))
-                    } else {
-                        return .Err(raised.Clone())
-                    }
-                }
-                None: {}
-            }
-            const got3 = setup.RequestFingerprint(cells.OrEmpty(request)) else fault { return .Err(fault) }
-            const done2 = self.SyncCode(win, i18n.Tr("Request Device Approval"), i18n.Tr("Copy this request to your trusted administrator device using File > Sync Devices. Compare this fingerprint on both devices before approval. The request expires after one hour and can be used once."), cells.OrEmpty(request), .Some(strings.Copy(got3))) else fault { return .Err(fault) }
-            discard done2
-            const got4 = cancel.Check() else fault { return .Err(fault) }
-            const got5 = self.SyncInput(win, i18n.Tr("Accept Device Approval"), i18n.Tr("Paste the encrypted approval and the administrator fingerprint shown on your trusted device. Verify the fingerprint independently before accepting. The account cannot supply this trust for you."), i18n.Tr("Approval Code"), .Some(i18n.Tr("Administrator Fingerprint")), false) else fault { return .Err(fault) }
-            const entered = got5.Clone()
-            const got6 = setup.Accept(entered.At(0), entered.At(1), cancel) else fault { return .Err(fault) }
-            return .Ok(got6.Clone())
-        }
-        if selected.Get() != "new" {
-            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.Tr("Unknown Browser setup choice")))
-        }
-        const drive = unported("app:647", "function Singularity.Accounts.CloudDrive.for_app_data")
-        if drive.IsNone() {
-            return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.Tr("This account has no Browser app-data storage")))
-        }
-        unported("app:649", "call Singularity.Accounts.CloudDrive.list on Singularity.Accounts.CloudDrive?")
-        const got3 = VaultSyncOpen(account, self.Services().MainProfile(), true, true) else fault { return .Err(fault) }
-        const sync = got3.Clone()
-        const got4 = NewVaultBridge(sync, self.Services().MainProfile()) else fault { return .Err(fault) }
-        const bridge = got4.Clone()
-        const got5 = self.SyncSession() else fault { return .Err(fault) }
-        const done2 = bridge.Capture(got5, true) else fault { return .Err(fault) }
-        discard done2
-        const done3 = sync.Sync(cancel) else fault { return .Err(fault) }
-        discard done3
-        const got6 = setup.RecoveryCode(sync, cancel) else fault { return .Err(fault) }
-        const recovery = strings.Copy(got6)
-        const done4 = self.SyncCode(win, i18n.Tr("Keep Your Recovery Key"), i18n.Tr("Store this key somewhere separate from this account and device. Anyone with it can recover your encrypted Browser data and approve devices. It is required if every enrolled device is lost."), recovery, .None) else fault { return .Err(fault) }
-        discard done4
-        return .Ok(sync)
+        if chosen == "pair" return self.pairSync(window, setup, cancel)
+        if chosen != "new" return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("Unknown Browser setup choice")))
+        self.createSync(window, account, setup, cancel)
     }
 
-    fn SyncDeviceState(self, win BrowserWindow, sync VaultSync) Result<bool, values.Fault> {
-        const got = sync.Ledger().Roster() else fault { return .Err(fault) }
-        const roster = got.Clone()
-        const dialog = sinty.NewConfirmDialog(self.Clone(), i18n.Tr("Enrolled Browser Devices"), "folder-remote-symbolic", i18n.Fill2(i18n.Tr("These signing identities belong to the current authenticated roster. This device is %s. Roster revision: %s. Account access alone cannot authorize another device."), (i18n.Tr("a paired device") if sync.Keys().Authority().IsNull() else i18n.Tr("an administrator")), format.I64(roster.Revision())), i18n.Tr("Done"), sinty.ConfirmActionStyle.Suggested)
-        dialog.Dialog.Window.SetTransientFor(win.Clone())
-        dialog.Dialog.Window.SetModal(true)
+    fn pairSync(self, window BrowserWindow, setup VaultEnrollment, cancel streams.Cancellable) Result<VaultSync, values.Fault> {
+        const request = self.pairRequest(window, setup, cancel) else fault { return .Err(fault) }
+        const fingerprint = setup.RequestFingerprint(request) else fault { return .Err(fault) }
+        self.syncCode(window, Tr("Request Device Approval"),
+            Tr("Copy this request to your trusted administrator device using File > Sync Devices. Compare this fingerprint on both devices before approval. The request expires after one hour and can be used once."),
+            request, .Some(fingerprint)) else fault { return .Err(fault) }
+        cancel.Check() else fault { return .Err(fault) }
+        const entered = self.syncInput(window, Tr("Accept Device Approval"),
+            Tr("Paste the encrypted approval and the administrator fingerprint shown on your trusted device. Verify the fingerprint independently before accepting. The account cannot supply this trust for you."),
+            Tr("Approval Code"), .Some(Tr("Administrator Fingerprint")), false) else fault { return .Err(fault) }
+        setup.Accept(entered.first, entered.second, cancel)
+    }
+
+    fn pairRequest(self, window BrowserWindow, setup VaultEnrollment, cancel streams.Cancellable) Result<String, values.Fault> {
+        const problem = match setup.Request(false, cancel) {
+            Ok(request): { return .Ok(request) }
+            Err(fault): fault
+        }
+        if !problem.Matches("GLib.IOError.TIMED_OUT") return .Err(problem)
+        const expired = self.ask(window, Tr("Device Request Expired"), "folder-remote-symbolic",
+            Tr("Create a new request and compare its new fingerprint with your trusted device. Existing Browser data and the previous request keys are retained. An older approval cannot authorize this new request."), Tr("Create New Request"))
+        const renew = AwaitPrimary(expired)
+        cancel.Check() else fault { return .Err(fault) }
+        if !renew return .Err(values.NewFault("GLib.IOError.CANCELLED", Tr("Device request renewal canceled")))
+        setup.Request(true, cancel)
+    }
+
+    fn createSync(self, window BrowserWindow, account sinty.Account, setup VaultEnrollment, cancel streams.Cancellable) Result<VaultSync, values.Fault> {
+        const drive = OpenSyncDrive(account, cancel) else fault { return .Err(fault) }
+        if drive.IsNull() return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", Tr("This account has no Browser app-data storage")))
+        drive.List(drive.RootId(), cancel) else fault { return .Err(fault) }
+        const profile = self.Services().MainProfile()
+        const sync = VaultSyncOpen(account, profile, true, true) else fault { return .Err(fault) }
+        self.exchange(sync, profile, cancel) else fault { return .Err(fault) }
+        const recovery = setup.RecoveryCode(sync, cancel) else fault { return .Err(fault) }
+        self.syncCode(window, Tr("Keep Your Recovery Key"),
+            Tr("Store this key somewhere separate from this account and device. Anyone with it can recover your encrypted Browser data and approve devices. It is required if every enrolled device is lost."),
+            recovery, .None) else fault { return .Err(fault) }
+        .Ok(sync)
+    }
+
+    /// Records what this device has and sends it with what is waiting.
+    fn exchange(self, sync VaultSync, profile Profile, cancel streams.Cancellable) Result<VaultBridge, values.Fault> {
+        const bridge = NewVaultBridge(sync, profile) else fault { return .Err(fault) }
+        bridge.Capture(self.syncSession(), true) else fault { return .Err(fault) }
+        sync.Sync(cancel) else fault { return .Err(fault) }
+        .Ok(bridge)
+    }
+
+    fn syncDeviceState(self, window BrowserWindow, sync VaultSync) Result<bool, values.Fault> {
+        const roster = sync.Ledger().Roster() else fault { return .Err(fault) }
+        const role = Tr("a paired device") if sync.Keys().Authority().IsNull() else Tr("an administrator")
+        const dialog = self.ask(window, Tr("Enrolled Browser Devices"), "folder-remote-symbolic",
+            i18n.Fill2(Tr("These signing identities belong to the current authenticated roster. This device is %s. Roster revision: %s. Account access alone cannot authorize another device."), role, format.I64(roster.Revision())), Tr("Done"))
         const group = sinty.NewPreferencesGroup("")
-        const devices = cells.Texts()
-        devices.AddAll(roster.Devices().Keys())
-        devices.Sort(fn(a String, b String) i32 {
-            strings.Compare(strings.Copy(a), strings.Copy(b))
-        })
+        const devices = roster.Devices().Keys()
+        devices.Sort(cells.CompareTexts)
+        const writer = sync.Keys().Writer()
         for device in devices.Items() {
-            const row = sinty.NewActionRow(i18n.Tr("This Device") if device == sync.Keys().Writer() else i18n.Tr("Enrolled Device"), "")
-            row.SetSubtitle(device + "\n" + VaultEnrollmentFingerprint(values.ValueOr<values.Octets>(roster.Devices().Get(device), values.NoOctets())))
-            group.AddRow(row.AsWidget())
+            const title = Tr("This Device") if device == writer else Tr("Enrolled Device")
+            group.AddRow(sinty.NewActionRow(title, device + "\n" + VaultEnrollmentFingerprint(roster.Devices().Get(device))).Row)
         }
         const scroll = sit.NewScrolledWindow()
         scroll.SetMinContentWidth(280)
         scroll.SetMaxContentHeight(240)
         scroll.SetPropagateNaturalHeight(true)
-        scroll.SetChild(group.AsWidget())
+        scroll.SetChild(group.Root)
         dialog.CustomArea().Append(scroll)
-        const administrator = sit.NewLabel(i18n.Fill1(i18n.Tr("Administrator fingerprint: %s"), VaultEnrollmentFingerprint(sync.Keys().Administrator())))
+        const administrator = sit.NewLabel(i18n.Fill1(Tr("Administrator fingerprint: %s"), VaultEnrollmentFingerprint(sync.Keys().Administrator())))
         administrator.SetWrap(true)
-        administrator.SetWrapMode(sit.WrapMode.Char)
+        administrator.SetWrapMode(.Char)
         administrator.SetMaxWidthChars(40)
         administrator.SetSelectable(true)
         dialog.CustomArea().Append(administrator)
-        const waiting = fibers.Current()
-        const resume = NewSourceFunc(fn() bool capture($waiting) {
-            waiting.Resume()
-            false
-        })
-        const resume3 = resume.Clone()
-        discard dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($resume3) {
-            const resume2 = resume3.Clone()
-            discard sit.AddIdle(200, fn() bool capture($resume2) {
-                discard resume2.Call()
-                return false
-            })
-        })
-        dialog.Present()
-        fibers.Pause()
+        discard AwaitPrimary(dialog)
         .Ok(true)
     }
 
-    fn SyncDevices(self, win BrowserWindow) void {
-        if self.Syncing() || win.IsPrivate() || !win.Webapp().IsNull() return
-        self.SetSyncing(true)
-        self.base().Hold()
-        const cancel = streams.NewCancellable()
-        const cancel2 = cancel.Clone()
-        const closed = win.base().Window.OnCloseRequest(fn() bool capture($cancel2) {
-            cancel2.Cancel()
-            return false
+    fn SyncDevices(self, window BrowserWindow) void {
+        self.whileSyncing(window, fn(app BrowserApp, shown BrowserWindow, cancel streams.Cancellable) void {
+            app.manageDevices(shown, cancel) else fault {
+                if fault.Matches("GLib.IOError.CANCELLED") || cancel.IsCancelled() return
+                app.tell(shown, Tr("Device Setup Needs Attention"), "dialog-warning-symbolic", fault.Message, Tr("Close"))
+            }
         })
-        var left Option<values.Fault> = .None
-        while true {
-            var failure Option<values.Fault> = .None
-            while true {
-                const manager = sinty.AccountsManagerDefault()
-                unported("app:702", "Load wants done fn() void")
-                const options = cells.NewList<sinty.AppSettingOption>(fn(value sinty.AppSettingOption) sinty.AppSettingOption { value.Clone() }, fn(left sinty.AppSettingOption, right sinty.AppSettingOption) bool { false })
-                const found = manager.GetAccountsFor(sinty.AccountsCapability.Files)
-                const each = cells.NewList<sinty.Account>(fn(value sinty.Account) sinty.Account { value.Clone() })
-                for at in range(0, found.Len(), 1) {
-                    each.Add(col.At(found, at))
-                }
-                for account in each.Items() {
-                    if account.Healthy() && (account.Provider() == "google" || account.Provider() == "microsoft" || account.Provider() == "nextcloud") {
-                        options.Add(unported("app:706", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-                    }
-                }
-                if options.IsEmpty() {
-                    failure = .Some(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("Add an enabled sync account in Online Accounts first")))
-                    break
-                }
-                const dialog = sinty.NewConfirmDialog(self.Clone(), i18n.Tr("Sync Devices"), "folder-remote-symbolic", i18n.Tr("Inspect your enrolled devices, use an administrator to approve another device, or obtain your independent recovery key. Existing devices receive fresh roots only while they remain in the signed roster."), i18n.Tr("Continue"), sinty.ConfirmActionStyle.Suggested)
-                dialog.Dialog.Window.SetTransientFor(win.Clone())
-                dialog.Dialog.Window.SetModal(true)
-                const group = sinty.NewPreferencesGroup("")
-                const accountRow = unported("app:715", "new Singularity.Widgets.SelectionRow (Singularity.Widgets.SelectionRow.with_options)")
-                group.AddRow(accountRow.AsWidget())
-                const actions = cells.NewList<sinty.AppSettingOption>(fn(value sinty.AppSettingOption) sinty.AppSettingOption { value.Clone() }, fn(left sinty.AppSettingOption, right sinty.AppSettingOption) bool { false })
-                actions.Add(unported("app:718", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-                actions.Add(unported("app:719", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-                actions.Add(unported("app:720", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-                actions.Add(unported("app:721", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-                const actionRow = unported("app:722", "new Singularity.Widgets.SelectionRow (Singularity.Widgets.SelectionRow.with_options)")
-                group.AddRow(actionRow.AsWidget())
-                dialog.CustomArea().Append(group.AsWidget())
-                const accountId = values.NewTextVar("")
-                const actionValue = values.NewTextVar("")
-                const waiting = fibers.Current()
-                const resume = NewSourceFunc(fn() bool capture($waiting) {
-                    waiting.Resume()
-                    false
-                })
-                const accountId2 = accountId.Clone()
-                const actionValue2 = actionValue.Clone()
-                const resume3 = resume.Clone()
-                discard dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($accountId2, accountRow, $actionValue2, actionRow, $resume3) {
-                    if response.Same(sinty.ConfirmResponse.Primary) {
-                        accountId2.Set(accountRow.CurrentValue())
-                        actionValue2.Set(actionRow.CurrentValue())
-                    }
-                    const resume2 = resume3.Clone()
-                    discard sit.AddIdle(200, fn() bool capture($resume2) {
-                        discard resume2.Call()
-                        return false
-                    })
-                })
-                dialog.Present()
-                fibers.Pause()
-                const got = cancel.Check() else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                if accountId.Get() == "" {
-                    win.DisconnectHandler(closed)
-                    self.SetSyncing(false)
-                    self.base().Release()
-                    return
-                }
-                const account2 = manager.GetAccount(accountId.Get())
-                if account2.IsNone() {
-                    failure = .Some(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("The sync account was removed")))
-                    break
-                }
-                const got2 = VaultSyncOpen(values.Must(account2), self.Services().MainProfile(), false, true) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const sync = got2.Clone()
-                const got3 = NewVaultEnrollment(values.Must(account2), self.Services().MainProfile()) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const setup = got3.Clone()
-                const done = setup.Refresh(sync, cancel) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                discard done
-                const got4 = NewVaultBridge(sync, self.Services().MainProfile()) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const bridge = got4.Clone()
-                const got5 = self.SyncSession() else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const done2 = bridge.Capture(got5, true) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                discard done2
-                const done3 = sync.Sync(cancel) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                discard done3
-                if actionValue.Get() == "devices" {
-                    const done4 = self.SyncDeviceState(win, sync) else fault {
-                        failure = .Some(fault)
-                        break
-                    }
-                    discard done4
-                } else {
-                    if actionValue.Get() == "recovery" {
-                        const got6 = setup.RecoveryCode(sync, cancel) else fault {
-                            failure = .Some(fault)
-                            break
-                        }
-                        const recovery = strings.Copy(got6)
-                        const done4 = self.SyncCode(win, i18n.Tr("Keep Your Recovery Key"), i18n.Tr("Keep this capability outside your account. Anyone with it can recover your Browser data and approve devices."), recovery, .None) else fault {
-                            failure = .Some(fault)
-                            break
-                        }
-                        discard done4
-                    } else {
-                        if actionValue.Get() == "approve" || actionValue.Get() == "previous" {
-                            const got6 = self.SyncInput(win, i18n.Tr("Retrieve a Previous Approval") if actionValue.Get() == "previous" else i18n.Tr("Approve a Device"), i18n.Tr("Use the original request and compare its fingerprint on the requesting device. The existing approval can be copied again only while its signed roster is current and its request has not expired.") if actionValue.Get() == "previous" else i18n.Tr("Read the request fingerprint on the new device and compare it independently before authorizing. Approval rotates the root and publishes a complete snapshot for enrolled devices."), i18n.Tr("Device Request"), .Some(i18n.Tr("Request Fingerprint")), false) else fault {
-                                failure = .Some(fault)
-                                break
-                            }
-                            const input = got6.Clone()
-                            var chosen String = ""
-                            if actionValue.Get() == "previous" {
-                                const got7 = setup.PreviousApproval(sync, input.At(0), input.At(1), cancel) else fault {
-                                    failure = .Some(fault)
-                                    break
-                                }
-                                chosen = strings.Copy(got7)
-                            } else {
-                                const got8 = setup.Approve(sync, input.At(0), input.At(1), cancel) else fault {
-                                    failure = .Some(fault)
-                                    break
-                                }
-                                chosen = strings.Copy(got8)
-                            }
-                            const approval = strings.Copy(chosen)
-                            const done4 = self.SyncCode(win, i18n.Tr("Encrypted Device Approval"), i18n.Tr("Return this encrypted approval to the requesting device. Verify this administrator fingerprint there before accepting."), approval, .Some(VaultEnrollmentFingerprint(sync.Keys().Administrator()))) else fault {
-                                failure = .Some(fault)
-                                break
-                            }
-                            discard done4
-                        } else {
-                            failure = .Some(values.NewFault("GLib.IOError.INVALID_ARGUMENT", i18n.Tr("Unknown device setup action")))
-                            break
-                        }
-                    }
-                }
-                self.SetSyncedData(sync.Clone())
-                break
-            }
-            match failure {
-                Some(raised): {
-                    if raised.Matches("GLib.IOError.CANCELLED") {
-                    } else {
-                        const e = raised.Clone()
-                        if !cancel.IsCancelled() {
-                            const failed = sinty.NewConfirmDialog(self.Clone(), i18n.Tr("Device Setup Needs Attention"), "dialog-warning-symbolic", e.Message, i18n.Tr("Close"), sinty.ConfirmActionStyle.Suggested)
-                            failed.Dialog.Window.SetTransientFor(win.Clone())
-                            failed.Present()
-                        }
-                    }
-                }
-                None: {}
-            }
-            break
-        }
-        win.DisconnectHandler(closed)
-        self.SetSyncing(false)
-        self.base().Release()
     }
 
-    fn SyncBrowser(self, win BrowserWindow) void {
-        if self.Syncing() || win.IsPrivate() || !win.Webapp().IsNull() return
-        self.SetSyncing(true)
-        self.base().Hold()
-        const cancel = streams.NewCancellable()
-        const cancel2 = cancel.Clone()
-        const closed = win.base().Window.OnCloseRequest(fn() bool capture($cancel2) {
-            cancel2.Cancel()
-            return false
+    fn SyncBrowser(self, window BrowserWindow) void {
+        self.whileSyncing(window, fn(app BrowserApp, shown BrowserWindow, cancel streams.Cancellable) void {
+            app.syncData(shown, cancel) else fault {
+                if fault.Matches("GLib.IOError.CANCELLED") || cancel.IsCancelled() return
+                const refused = fault.Matches("Singularity.Accounts.AccountsError.AUTH_FAILED") || fault.Matches("Singularity.Accounts.AccountsError.NEEDS_REAUTH")
+                const detail = Tr("Sign in again in Online Accounts to approve Browser app-data access. Your local data and pending encrypted changes were kept.") if refused else strings.Copy(fault.Message)
+                app.tell(shown, Tr("Browser Sync Needs Attention"), "dialog-warning-symbolic", detail, Tr("Close"))
+            }
         })
-        var left Option<values.Fault> = .None
-        while true {
-            var failure Option<values.Fault> = .None
-            while true {
-                const manager = sinty.AccountsManagerDefault()
-                unported("app:776", "Load wants done fn() void")
-                if !manager.Available() {
-                    failure = .Some(values.NewFault("GLib.IOError.NOT_CONNECTED", i18n.Tr("Online Accounts is unavailable")))
-                    break
-                }
-                const options = cells.NewList<sinty.AppSettingOption>(fn(value sinty.AppSettingOption) sinty.AppSettingOption { value.Clone() }, fn(left sinty.AppSettingOption, right sinty.AppSettingOption) bool { false })
-                const found = manager.GetAccountsFor(sinty.AccountsCapability.Files)
-                const each = cells.NewList<sinty.Account>(fn(value sinty.Account) sinty.Account { value.Clone() })
-                for at in range(0, found.Len(), 1) {
-                    each.Add(col.At(found, at))
-                }
-                for account in each.Items() {
-                    if !account.Healthy() || account.Provider() != "google" && account.Provider() != "microsoft" && account.Provider() != "nextcloud" continue
-                    options.Add(unported("app:781", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-                }
-                if options.IsEmpty() {
-                    failure = .Some(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("Add an enabled Google, Microsoft or Nextcloud account in Online Accounts first")))
-                    break
-                }
-                const dialog = sinty.NewConfirmDialog(self.Clone(), i18n.Tr("Sync Browser Data"), "folder-remote-symbolic", i18n.Tr("Encrypt this profile's history, bookmarks, saved logins and open tabs before sending them to your account. Keep this device's keyring to reopen the data."), i18n.Tr("Sync"), sinty.ConfirmActionStyle.Suggested)
-                dialog.Dialog.Window.SetTransientFor(win.Clone())
-                dialog.Dialog.Window.SetModal(true)
-                const group = sinty.NewPreferencesGroup("")
-                const row = unported("app:790", "new Singularity.Widgets.SelectionRow (Singularity.Widgets.SelectionRow.with_options)")
-                group.AddRow(row.AsWidget())
-                dialog.CustomArea().Append(group.AsWidget())
-                const selected = values.NewTextVar("")
-                const waiting = fibers.Current()
-                const resume = NewSourceFunc(fn() bool capture($waiting) {
-                    waiting.Resume()
-                    false
-                })
-                const selected2 = selected.Clone()
-                const resume3 = resume.Clone()
-                discard dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($selected2, row, $resume3) {
-                    if response.Same(sinty.ConfirmResponse.Primary) {
-                        selected2.Set(row.CurrentValue())
-                    }
-                    const resume2 = resume3.Clone()
-                    discard sit.AddIdle(200, fn() bool capture($resume2) {
-                        discard resume2.Call()
-                        return false
-                    })
-                })
-                dialog.Present()
-                fibers.Pause()
-                const got = cancel.Check() else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                if selected.Get() == "" {
-                    win.DisconnectHandler(closed)
-                    self.SetSyncing(false)
-                    self.base().Release()
-                    return
-                }
-                const account2 = manager.GetAccount(selected.Get())
-                if account2.IsNone() {
-                    failure = .Some(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("The account was removed")))
-                    break
-                }
-                win.base().AddLiveToast(sinty.NewLiveToast(i18n.Tr("Syncing encrypted browser data")))
-                var sync = NoVaultSync()
-                var failure2 Option<values.Fault> = .None
-                while true {
-                    const got2 = VaultSyncOpen(values.Must(account2), self.Services().MainProfile(), false, true) else fault {
-                        failure2 = .Some(fault)
-                        break
-                    }
-                    sync = got2.Clone()
-                    break
-                }
-                match failure2 {
-                    Some(raised): {
-                        if raised.Matches("GLib.IOError.NOT_FOUND") {
-                            const e = raised.Clone()
-                            const got2 = self.SetupSync(win, values.Must(account2), cancel) else fault {
-                                failure = .Some(fault)
-                                break
-                            }
-                            sync = got2.Clone()
-                        } else {
-                            failure = .Some(raised.Clone())
-                            break
-                        }
-                    }
-                    None: {}
-                }
-                const got2 = NewVaultEnrollment(values.Must(account2), self.Services().MainProfile()) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const done = got2.Refresh(sync, cancel) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                discard done
-                const got3 = NewVaultBridge(sync, self.Services().MainProfile()) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const bridge = got3.Clone()
-                const got4 = self.SyncSession() else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const done2 = bridge.Capture(got4, true) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                discard done2
-                const done3 = sync.Sync(cancel) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                discard done3
-                const got5 = cancel.Check() else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const got6 = self.SyncSession() else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const done4 = bridge.Capture(got6, false) else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                discard done4
-                const got7 = bridge.Apply() else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const changed = got7
-                self.SetSyncedData(sync.Clone())
-                const got8 = cancel.Check() else fault {
-                    failure = .Some(fault)
-                    break
-                }
-                const done5 = sinty.NewConfirmDialog(self.Clone(), i18n.Tr("Browser Data Synced"), "folder-remote-symbolic", i18n.Fill1(i18n.Tr("Encrypted changes were acknowledged by your account. %d received changes were applied. Other devices require enrollment before they can decrypt this dataset."), format.I32(changed)), i18n.Tr("Done"), sinty.ConfirmActionStyle.Suggested)
-                done5.Dialog.Window.SetTransientFor(win.Clone())
-                done5.Present()
-                break
-            }
-            match failure {
-                Some(raised): {
-                    if raised.Matches("GLib.IOError.CANCELLED") {
-                    } else {
-                        const e = raised.Clone()
-                        if !cancel.IsCancelled() {
-                            var detail = strings.Copy(e.Message)
-                            if e.Matches("Singularity.Accounts.AccountsError.AUTH_FAILED") || e.Matches("Singularity.Accounts.AccountsError.NEEDS_REAUTH") {
-                                detail = i18n.Tr("Sign in again in Online Accounts to approve Browser app-data access. Your local data and pending encrypted changes were kept.")
-                            }
-                            const failure2 = sinty.NewConfirmDialog(self.Clone(), i18n.Tr("Browser Sync Needs Attention"), "dialog-warning-symbolic", detail, i18n.Tr("Close"), sinty.ConfirmActionStyle.Suggested)
-                            failure2.Dialog.Window.SetTransientFor(win.Clone())
-                            failure2.Present()
-                        }
-                    }
-                }
-                None: {}
-            }
-            break
-        }
-        win.DisconnectHandler(closed)
-        self.SetSyncing(false)
-        self.base().Release()
     }
 
-    fn SessionPath(self) String {
-        return values.JoinPath([unported("app:841", "function GLib.Environment.get_user_state_dir"), "singularity", "browser", "session.json"])
+    /// Runs one piece of sync work at a time, stopped when its window closes.
+    fn whileSyncing(self, window BrowserWindow, $work fn(BrowserApp, BrowserWindow, streams.Cancellable) void) void {
+        if self.Syncing() || window.IsPrivate() || !window.Webapp().IsNull() return
+        self.SetSyncing(true)
+        self.Host().Hold()
+        const cancel = streams.NewCancellable()
+        const stopping = cancel.Clone()
+        const closed = window.base().Window.OnCloseRequest(fn() bool capture($stopping) {
+            stopping.Cancel()
+            false
+        })
+        work(self, window, cancel)
+        closed.Disconnect()
+        self.SetSyncing(false)
+        self.Host().Release()
+    }
+
+    fn manageDevices(self, window BrowserWindow, cancel streams.Cancellable) Result<bool, values.Fault> {
+        const manager = loadedAccounts()
+        const accounts = syncAccounts(manager)
+        if accounts.Len() == 0 return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("Add an enabled sync account in Online Accounts first")))
+        const dialog = self.ask(window, Tr("Sync Devices"), "folder-remote-symbolic",
+            Tr("Inspect your enrolled devices, use an administrator to approve another device, or obtain your independent recovery key. Existing devices receive fresh roots only while they remain in the signed roster."), Tr("Continue"))
+        const group = sinty.NewPreferencesGroup("")
+        const accountRow = NewChoiceRow(Tr("Online Account"), accounts, col.At(accounts, 0).Id)
+        group.AddRow(accountRow.Row())
+        var choices = col.NewVec<sinty.AppSettingOption>()
+        choices.Push(choiceOption("devices", Tr("Show Enrolled Devices")))
+        choices.Push(choiceOption("approve", Tr("Approve a Device")))
+        choices.Push(choiceOption("previous", Tr("Retrieve a Previous Approval")))
+        choices.Push(choiceOption("recovery", Tr("Show Recovery Key")))
+        const choiceRow = NewChoiceRow(Tr("Action"), choices, "devices")
+        group.AddRow(choiceRow.Row())
+        dialog.CustomArea().Append(group.Root)
+        const accepted = AwaitPrimary(dialog)
+        cancel.Check() else fault { return .Err(fault) }
+        if !accepted || accountRow.CurrentValue() == "" return .Ok(false)
+        const account = manager.GetAccount(accountRow.CurrentValue()) else { return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("The sync account was removed"))) }
+        const profile = self.Services().MainProfile()
+        const sync = VaultSyncOpen(account, profile, false, false) else fault { return .Err(fault) }
+        const setup = NewVaultEnrollment(account, profile) else fault { return .Err(fault) }
+        setup.Refresh(sync, cancel) else fault { return .Err(fault) }
+        self.exchange(sync, profile, cancel) else fault { return .Err(fault) }
+        self.runDeviceChoice(window, choiceRow.CurrentValue(), sync, setup, cancel) else fault { return .Err(fault) }
+        self.SetSyncedData(sync)
+        .Ok(true)
+    }
+
+    fn runDeviceChoice(self, window BrowserWindow, chosen String, sync VaultSync, setup VaultEnrollment, cancel streams.Cancellable) Result<bool, values.Fault> {
+        if chosen == "devices" return self.syncDeviceState(window, sync)
+        if chosen == "recovery" {
+            const recovery = setup.RecoveryCode(sync, cancel) else fault { return .Err(fault) }
+            return self.syncCode(window, Tr("Keep Your Recovery Key"),
+                Tr("Keep this capability outside your account. Anyone with it can recover your Browser data and approve devices."), recovery, .None)
+        }
+        const previous = chosen == "previous"
+        if chosen != "approve" && !previous return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("Unknown device setup action")))
+        const title = Tr("Retrieve a Previous Approval") if previous else Tr("Approve a Device")
+        const description = Tr("Use the original request and compare its fingerprint on the requesting device. The existing approval can be copied again only while its signed roster is current and its request has not expired.") if previous else Tr("Read the request fingerprint on the new device and compare it independently before authorizing. Approval rotates the root and publishes a complete snapshot for enrolled devices.")
+        const entered = self.syncInput(window, title, description, Tr("Device Request"), .Some(Tr("Request Fingerprint")), false) else fault { return .Err(fault) }
+        const answered = setup.PreviousApproval(sync, entered.first, entered.second, cancel) if previous else setup.Approve(sync, entered.first, entered.second, cancel)
+        const approval = answered else fault { return .Err(fault) }
+        self.syncCode(window, Tr("Encrypted Device Approval"),
+            Tr("Return this encrypted approval to the requesting device. Verify this administrator fingerprint there before accepting."), approval, .Some(VaultEnrollmentFingerprint(sync.Keys().Administrator())))
+    }
+
+    fn syncData(self, window BrowserWindow, cancel streams.Cancellable) Result<bool, values.Fault> {
+        const manager = loadedAccounts()
+        if !manager.Available() return .Err(values.NewFault("GLib.IOError.NOT_CONNECTED", Tr("Online Accounts is unavailable")))
+        const accounts = syncAccounts(manager)
+        if accounts.Len() == 0 return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("Add an enabled Google, Microsoft or Nextcloud account in Online Accounts first")))
+        const dialog = self.ask(window, Tr("Sync Browser Data"), "folder-remote-symbolic",
+            Tr("Encrypt this profile's history, bookmarks, saved logins and open tabs before sending them to your account. Keep this device's keyring to reopen the data."), Tr("Sync"))
+        const group = sinty.NewPreferencesGroup("")
+        const row = NewChoiceRow(Tr("Online Account"), accounts, col.At(accounts, 0).Id)
+        group.AddRow(row.Row())
+        dialog.CustomArea().Append(group.Root)
+        const accepted = AwaitPrimary(dialog)
+        cancel.Check() else fault { return .Err(fault) }
+        if !accepted || row.CurrentValue() == "" return .Ok(false)
+        const account = manager.GetAccount(row.CurrentValue()) else { return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("The account was removed"))) }
+        window.base().AddLiveToast(sinty.NewLiveToast(Tr("Syncing encrypted browser data")))
+        const profile = self.Services().MainProfile()
+        const sync = self.openedSync(window, account, profile, cancel) else fault { return .Err(fault) }
+        const setup = NewVaultEnrollment(account, profile) else fault { return .Err(fault) }
+        setup.Refresh(sync, cancel) else fault { return .Err(fault) }
+        const bridge = self.exchange(sync, profile, cancel) else fault { return .Err(fault) }
+        cancel.Check() else fault { return .Err(fault) }
+        bridge.Capture(self.syncSession(), false) else fault { return .Err(fault) }
+        const changed = bridge.Apply() else fault { return .Err(fault) }
+        self.SetSyncedData(sync)
+        cancel.Check() else fault { return .Err(fault) }
+        self.tell(window, Tr("Browser Data Synced"), "folder-remote-symbolic",
+            i18n.Fill1(Tr("Encrypted changes were acknowledged by your account. %d received changes were applied. Other devices require enrollment before they can decrypt this dataset."), format.I32(changed)), Tr("Done"))
+        .Ok(true)
+    }
+
+    fn openedSync(self, window BrowserWindow, account sinty.Account, profile Profile, cancel streams.Cancellable) Result<VaultSync, values.Fault> {
+        const problem = match VaultSyncOpen(account, profile, false, true) {
+            Ok(sync): { return .Ok(sync) }
+            Err(fault): fault
+        }
+        if !problem.Matches("GLib.IOError.NOT_FOUND") return .Err(problem)
+        self.setupSync(window, account, cancel)
     }
 
     fn QueueSave(self) void {
         if !self.Webapp().IsNull() || self.SaveSource() != 0 return
-        const owner = self.Clone()
-        self.SetSaveSource(sit.AddTimeout(0, 400, fn() bool capture($owner) {
-            owner.SetSaveSource(0)
-            owner.SaveSession()
-            return false
+        const saving = self.Weak()
+        self.SetSaveSource(sit.AddTimeout(0, 400, fn() bool capture($saving) {
+            const app = saving.Get()
+            if app.IsNull() return false
+            app.SetSaveSource(0)
+            app.SaveSession()
+            false
         }))
     }
 
@@ -1413,496 +843,620 @@ struct BrowserApp implements cells.Handle<BrowserApp> {
         builder.AddIntValue(1)
         builder.SetMemberName("windows")
         builder.BeginArray()
-        for win in self.BrowserWindows().Items() {
-            if win.IsPrivate() || !win.Webapp().IsNull() continue
-            win.WriteSession(builder)
+        for window in self.BrowserWindows().Items() {
+            if !window.IsPrivate() && window.Webapp().IsNull() { window.WriteSession(builder) }
         }
         builder.EndArray()
         builder.SetMemberName("closed")
         builder.BeginArray()
-        for c in self.Services().Closed().Items() {
+        for closed in self.Services().Closed().Items() {
             builder.BeginObject()
             builder.SetMemberName("url")
-            builder.AddStringValue(c.Url())
+            builder.AddStringValue(closed.Url())
             builder.SetMemberName("title")
-            builder.AddStringValue(c.Title())
+            builder.AddStringValue(closed.Title())
             builder.SetMemberName("pinned")
-            builder.AddBooleanValue(c.Pinned())
+            builder.AddBooleanValue(closed.Pinned())
             builder.EndObject()
         }
         builder.EndArray()
         builder.EndObject()
-        const generator = jsondoc.NewGenerator()
-        generator.SetRoot(builder.GetRoot())
-        const path = self.SessionPath()
-        discard values.MakeDirectories(values.DirectoryName(path))
-        var failure Option<values.Fault> = .None
-        while true {
-            const got = values.WriteFile(path, values.OctetsOfText(generator.ToData())) else fault {
-                failure = .Some(fault)
-                break
-            }
-            break
-        }
-        match failure {
-            Some(e): {
-                values.Warn("Session could not be saved: " + e.Message)
-            }
-            None: {}
+        const path = browserSessionPath()
+        discard gio.MkdirWithParents(values.DirectoryName(path), 448)
+        const text = values.OctetsOfText(jsondoc.ToString(builder.GetRoot(), false))
+        gio.FileSetContentsFull(path, text.ToBytes(), gio.FileSetContentsFlagsConsistent() | gio.FileSetContentsFlagsOnlyExisting(), 384) else problem {
+            values.Warn("Session could not be saved: " + problem.Message)
         }
     }
 
     fn RestoreSession(self) bool {
         const parser = jsondoc.NewParser()
-        var failure Option<values.Fault> = .None
-        while true {
-            const got = parser.LoadFromFile(self.SessionPath()) else fault {
-                failure = .Some(fault)
-                break
-            }
-            break
-        }
-        match failure {
-            Some(e): {
-                return false
-            }
-            None: {}
-        }
+        parser.LoadFromFile(browserSessionPath()) else { return false }
         const root = parser.GetRoot()
         if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object return false
-        const obj = root.GetObject()
-        if obj.HasMember("closed") {
-            const closed = obj.GetArrayMember("closed")
-            var i u32 = 0
-            while i < closed.GetLength() {
-                const c = closed.GetObjectElement(i)
-                if c.IsNull() {
-                    i = values.AddU32(i, 1)
-                    continue
-                }
-                self.Services().Closed().Add(NewClosedTab(c.GetStringMemberWithDefault("url", ""), c.GetStringMemberWithDefault("title", ""), c.GetBooleanMemberWithDefault("pinned", false)))
-                i = values.AddU32(i, 1)
-            }
-            self.Services().EmitClosedChanged()
-        }
-        if !obj.HasMember("windows") return false
-        const windows = obj.GetArrayMember("windows")
+        const saved = root.GetObject()
+        if saved.HasMember("closed") { self.restoreClosed(saved.GetArrayMember("closed")) }
+        if !saved.HasMember("windows") return false
+        const windows = saved.GetArrayMember("windows")
         var any = false
-        var i u32 = 0
-        while i < windows.GetLength() {
-            const w = windows.GetObjectElement(i)
-            if w.IsNull() {
-                i = values.AddU32(i, 1)
+        for node in windows.GetElements().Items() {
+            const each = node.GetObject()
+            if each.IsNull() continue
+            const window = self.CreateWindow(false)
+            if !window.RestoreSession(each) {
+                window.base().Window.Destroy()
                 continue
             }
-            const win = self.CreateWindow(false)
-            if win.RestoreSession(w) {
-                win.base().Present()
-                any = true
-            } else {
-                win.base().Destroy()
-            }
-            i = values.AddU32(i, 1)
+            window.base().Present()
+            any = true
         }
-        return any
+        any
     }
 
-    fn QueueDock(self) void {
-        if self.DockSource() != 0 return
+    fn restoreClosed(self, saved jsondoc.Array) void {
+        const services = self.Services()
+        for node in saved.GetElements().Items() {
+            const each = node.GetObject()
+            if each.IsNull() continue
+            services.Closed().Add(NewClosedTab(each.GetStringMemberWithDefault("url", ""), each.GetStringMemberWithDefault("title", ""), each.GetBooleanMemberWithDefault("pinned", false)))
+        }
+        services.EmitClosedChanged()
+    }
+
+    fn queueDock(self) void {
+        if cells.Read(self.cell, fn(data browserAppData) bool { data.dockSource != 0 }) return
+        const docking = self.Weak()
+        const source = sit.AddTimeout(0, 1500, fn() bool capture($docking) {
+            const app = docking.Get()
+            if app.IsNull() return false
+            app.cell.Edit(fn(&data browserAppData) void { data.dockSource = 0 })
+            app.updateDock()
+            false
+        })
+        self.cell.Edit(fn(&data browserAppData) void capture(source) { data.dockSource = source })
+    }
+
+    fn updateDock(self) void {
+        const bus = self.Host().Application.Bus() else { return }
+        const emitter = self.Host().Emitter()
+        const recent = self.Services().Store().RecentHistory(40, 0)
+        self.cell.Edit(fn(&data browserAppData) void capture(bus, emitter, recent) {
+            var menu = sinty.NewDockMenu(bus, BrowserAppAppId(), emitter, dockPickCode()) if data.dockMenu.IsNone() else values.Must(replace data.dockMenu with .None)
+            fillDockMenu(&menu, recent)
+            data.dockMenu = .Some($menu)
+        })
+    }
+
+    fn addWindowCommand(self, name String, $run fn(BrowserApp, BrowserWindow) void) void {
         const owner = self.Clone()
-        self.SetDockSource(sit.AddTimeout(0, 1500, fn() bool capture($owner) {
-            owner.SetDockSource(0)
-            owner.UpdateDock()
-            return false
-        }))
+        discard self.Host().AddCommand(name, fn() void capture($owner, $run) {
+            const window = owner.ActiveWindow()
+            if window.IsNull() return
+            const app = owner.Clone()
+            fibers.Start(fn() void capture($app, $window, run) { run(app, window) })
+        })
     }
 
-    fn UpdateDock(self) void {
-        if self.DockMenu().IsNone() {
-            self.SetDockMenu(.Some(unported("app:940", "NewDockMenu wants bus Bus, identifier String, emitter Emitter, code u64")))
-            unported("app:941", "signal Singularity.DockMenu.activated")
-        }
-        values.Must(self.DockMenu()).Clear()
-        var shown = 0
-        const seen = cells.TextSet()
-        for entry in self.Services().Store().RecentHistory(40, 0).Items() {
-            const site = AddressSiteKey(.Some(entry.Url()))
-            if site == "" || seen.Has(site) continue
-            discard seen.Add(strings.Copy(site))
-            values.Must(self.DockMenu()).AddItem("open:" + entry.Url(), entry.Title() if entry.Title() != "" else strings.Copy(site), "web-browser-symbolic")
-            shown += 1
-            if shown >= 6 break
-        }
-        if shown == 0 {
-            values.Must(self.DockMenu()).Unpublish()
-        } else {
-            values.Must(self.DockMenu()).Publish()
-        }
+    fn installActions(self) void {
+        const host = self.Host()
+        const opening = self.Clone()
+        discard host.AddCommand("new-window", fn() void capture($opening) { discard opening.NewWindow(.None, false) })
+        const hiding = self.Clone()
+        discard host.AddCommand("new-private-window", fn() void capture($hiding) { discard hiding.NewWindow(.None, true) })
+        const quitting = self.Clone()
+        discard host.AddCommand("quit", fn() void capture($quitting) {
+            quitting.SaveSession()
+            const open = sinty.ApplicationWindows(quitting.Native())
+            for index in range(0, open.Len()) { open.At(index).Close() }
+        })
+        discard host.AddCommand("settings", fn() void {
+            if !sinty.OpenAppSettings(BrowserAppAppId()) { values.Warn("Browser: settings unavailable") }
+        })
+        self.addWindowCommand("open-synced-tabs", fn(app BrowserApp, window BrowserWindow) void { app.OpenSyncedTabs(window) })
+        self.addWindowCommand("sync-devices", fn(app BrowserApp, window BrowserWindow) void { app.SyncDevices(window) })
+        self.addWindowCommand("sync-browser", fn(app BrowserApp, window BrowserWindow) void { app.SyncBrowser(window) })
+        const importing = self.Clone()
+        discard host.AddCommand("import-bookmarks", fn() void capture($importing) {
+            const window = importing.MainWindow()
+            if !window.IsNull() { window.OpenLibrary(AddressBookmarks()) }
+        })
+        const picking = self.Clone()
+        discard host.AddCommand("import-passwords", fn() void capture($picking) {
+            const window = picking.usedWindow()
+            if !window.IsNull() { picking.PickPasswordFile(window) }
+        })
+        const removing = self.Clone()
+        discard host.AddCommand("remove-webapp", fn() void capture($removing) {
+            const webapp = removing.Webapp()
+            if webapp.IsNull() return
+            webapp.Uninstall()
+            removing.Host().Quit()
+        })
+        const secluded = self.Clone()
+        discard host.AddValueCommand("open-private", "s", fn(address sinty.Variant) void capture($secluded) { discard secluded.NewWindow(.Some(address.Text()), true) })
+        const printing = self.Clone()
+        discard host.AddValueCommand("print-to-pdf", "s", fn(target sinty.Variant) void capture($printing) { printing.printToPdf(target.Text()) })
+        const filtering = self.Clone()
+        discard host.AddCommand("update-filters", fn() void capture($filtering) {
+            const app = filtering.Clone()
+            fibers.Start(fn() void capture($app) { app.Services().Blocker().Refresh(true) })
+        })
+        self.installShortcuts()
     }
 
-    fn AddAppAction(self, name String, callback BubbleAction) void {
-        const actionValue = sit.NewSimpleAction(name, .None)
-        const callback2 = callback.Clone()
-        const chosen = fn(parameter appcore.Variant) void capture($callback2) {
-            callback2.Call()
-        }
-        discard actionValue.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
-        self.base().AddAction(actionValue)
+    /// Returns the window in use, or the main one when another kind of window is.
+    fn usedWindow(self) BrowserWindow {
+        const active = self.ActiveWindow()
+        return self.MainWindow() if active.IsNull() else active.Clone()
     }
 
-    fn InstallActions(self) void {
-        const owner = self.Clone()
-        self.AddAppAction("new-window", NewBubbleAction(fn() void capture($owner) {
-            discard owner.NewWindow(.None, false)
-        }))
-        const owner2 = self.Clone()
-        self.AddAppAction("new-private-window", NewBubbleAction(fn() void capture($owner2) {
-            discard owner2.NewWindow(.None, true)
-        }))
-        const owner3 = self.Clone()
-        self.AddAppAction("quit", NewBubbleAction(fn() void capture($owner3) {
-            owner3.SaveSession()
-            const windows = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { false })
-            for w in unported("app:971", "call GLib.List.copy on #collections.List<sit.Window>").Items() {
-                windows.Add(w)
-            }
-            for w2 in windows.Items() {
-                w2.Close()
-            }
-        }))
-        self.AddAppAction("settings", NewBubbleAction(fn() void {
-            var failure Option<values.Fault> = .None
-            while true {
-                const shell = unported("app:976", "function GLib.Bus.get_proxy_sync")
-                unported("app:977", "call Singularity.Shell.ShellService.open_app_settings on Singularity.Shell.ShellService?")
-                break
-            }
-            match failure {
-                Some(e): {
-                    values.Warn("Browser: settings unavailable: " + e.Message)
-                }
-                None: {}
-            }
-        }))
-        const owner5 = self.Clone()
-        self.AddAppAction("open-synced-tabs", NewBubbleAction(fn() void capture($owner5) {
-            const win = BrowserWindowOf(owner5.base().Native.GetActiveWindow())
-            if !win.IsNull() {
-                const owner4 = owner5.Clone()
-                const win2 = win.Clone()
-                fibers.Start(fn() void capture($owner4, $win2) {
-                    owner4.OpenSyncedTabs(win2)
-                })
-            }
-        }))
-        const owner7 = self.Clone()
-        self.AddAppAction("sync-devices", NewBubbleAction(fn() void capture($owner7) {
-            const win = BrowserWindowOf(owner7.base().Native.GetActiveWindow())
-            if !win.IsNull() {
-                const owner6 = owner7.Clone()
-                const win2 = win.Clone()
-                fibers.Start(fn() void capture($owner6, $win2) {
-                    owner6.SyncDevices(win2)
-                })
-            }
-        }))
-        const owner9 = self.Clone()
-        self.AddAppAction("sync-browser", NewBubbleAction(fn() void capture($owner9) {
-            const win = BrowserWindowOf(owner9.base().Native.GetActiveWindow())
-            if !win.IsNull() {
-                const owner8 = owner9.Clone()
-                const win2 = win.Clone()
-                fibers.Start(fn() void capture($owner8, $win2) {
-                    owner8.SyncBrowser(win2)
-                })
-            }
-        }))
-        const owner10 = self.Clone()
-        self.AddAppAction("import-bookmarks", NewBubbleAction(fn() void capture($owner10) {
-            const win = owner10.MainWindow()
-            if !win.IsNull() {
-                win.OpenLibrary(AddressBookmarks())
-            }
-        }))
-        const owner11 = self.Clone()
-        self.AddAppAction("import-passwords", NewBubbleAction(fn() void capture($owner11) {
-            const found = BrowserWindowOf(owner11.base().Native.GetActiveWindow())
-            const win = found.Clone() if !found.IsNull() else owner11.MainWindow()
-            if !win.IsNull() {
-                owner11.PickPasswordFile(win)
-            }
-        }))
-        const owner12 = self.Clone()
-        self.AddAppAction("remove-webapp", NewBubbleAction(fn() void capture($owner12) {
-            if owner12.Webapp().IsNull() return
-            owner12.Webapp().Uninstall()
-            owner12.base().Native.Quit()
-        }))
-        const openPrivate = sit.NewSimpleAction("open-private", .Some("s"))
-        const owner13 = self.Clone()
-        const chosen = fn(p appcore.Variant) void capture($owner13) {
-            discard owner13.NewWindow(.Some(p.GetString()), true)
-        }
-        discard openPrivate.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
-        self.base().AddAction(openPrivate)
-        const printPdf = sit.NewSimpleAction("print-to-pdf", .Some("s"))
-        const owner15 = self.Clone()
-        const chosen2 = fn(p appcore.Variant) void capture($owner15) {
-            const found = BrowserWindowOf(owner15.base().Native.GetActiveWindow())
-            const win = found.Clone() if !found.IsNull() else owner15.MainWindow()
-            const tab = win.CurrentTab() if !win.IsNull() else NoBrowserTab()
-            const viewValue = tab.PrintableFrame() if !tab.IsNull() else .None
-            if viewValue.IsNone() return
-            const target = p.GetString()
-            owner15.base().Hold()
-            const target2 = strings.Copy(target)
-            const win2 = win.Clone()
-            const owner14 = owner15.Clone()
-            fibers.Start(fn() void capture(viewValue, $target2, $win2, $owner14) {
-                const outcome = PagePrinterToPdf(values.Must(viewValue), target2, .None)
-                const ok = outcome
-                if !win2.IsNull() {
-                    win2.base().AddLiveToast(sinty.NewLiveToast(i18n.Tr("Saved as PDF") if ok else i18n.Tr("The page could not be saved as PDF")))
-                }
-                owner14.base().Release()
-            })
-        }
-        discard printPdf.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
-        self.base().AddAction(printPdf)
-        const updateFilters = sit.NewSimpleAction("update-filters", .None)
-        const owner17 = self.Clone()
-        const chosen3 = fn(parameter appcore.Variant) void capture($owner17) {
-            const owner16 = owner17.Clone()
-            fibers.Start(fn() void capture($owner16) {
-                owner16.Services().Blocker().Refresh(true)
-            })
-        }
-        discard updateFilters.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantFrom(value)) })
-        self.base().AddAction(updateFilters)
-        const accels = values.GridOf<String>(cells.TextsOf(["win.new-tab", "<Control>t", "win.close-tab", "<Control>w|<Control>F4", "win.reopen-tab", "<Control><Shift>t", "app.new-window", "<Control>n", "app.new-private-window", "<Control><Shift>p", "win.close", "<Control><Shift>w", "app.quit", "<Control>q", "win.reload", "<Control>r|F5", "win.reload-hard", "<Control><Shift>r|<Shift>F5", "win.back", "<Alt>Left|<Alt>KP_Left|Back", "win.forward", "<Alt>Right|<Alt>KP_Right|Forward", "win.focus-address", "<Control>l|<Alt>d|F6", "win.search-web", "<Control>k|<Control>e", "win.find", "<Control>f", "win.find-next", "<Control>g|F3", "win.find-previous", "<Control><Shift>g|<Shift>F3", "win.zoom-in", "<Control>plus|<Control>equal|<Control>KP_Add", "win.zoom-out", "<Control>minus|<Control>KP_Subtract", "win.zoom-reset", "<Control>0|<Control>KP_0", "win.bookmark", "<Control>d", "win.show-bookmarks", "<Control><Shift>o", "win.show-history", "<Control>h", "win.show-downloads", "<Control><Shift>y", "win.reader", "<Control><Alt>r", "win.reading-mode", "<Control><Shift>F11", "win.fullscreen", "F11", "win.print", "<Control>p", "win.sketch", "<Control><Alt>d", "win.devtools", "<Control><Shift>i|F12", "win.inspect-element", "<Control><Shift>c", "win.search-tabs", "<Control><Shift>a", "win.new-tile", "<Control><Shift>n", "win.split-right", "<Control><Alt>backslash", "win.split-down", "<Control><Alt>minus", "win.close-tile", "<Control><Alt>w", "win.detach-tile", "<Control><Shift>d", "win.focus-left", "<Control><Alt>Left", "win.focus-right", "<Control><Alt>Right", "win.focus-up", "<Control><Alt>Up", "win.focus-down", "<Control><Alt>Down", "win.move-left", "<Control><Alt><Shift>Left", "win.move-right", "<Control><Alt><Shift>Right", "win.move-up", "<Control><Alt><Shift>Up", "win.move-down", "<Control><Alt><Shift>Down", "win.mute-tab", "<Control>m", "win.fill-password", "<Control><Shift>l", "app.settings", "<Control>comma"]), 2)
-        var i = 0
-        while i < accels.Rows() {
-            self.base().Native.SetAccelsForAction(accels.At(i, 0), cells.Split(accels.At(i, 1), "|", 0))
-            i += 1
-        }
-        for n in range(1, 9 + 1, 1) {
-            self.base().SetAccelsForAction("win.select-tab(" + format.I32(n) + ")", ["<Control>" + format.I32(n), "<Alt>" + format.I32(n)])
+    fn printToPdf(self, target String) void {
+        const window = self.usedWindow()
+        if window.IsNull() return
+        const tab = window.CurrentTab()
+        if tab.IsNull() return
+        const page = tab.PrintableFrame() else { return }
+        const app = self.Clone()
+        const path = strings.Copy(target)
+        self.Host().Hold()
+        fibers.Start(fn() void capture($app, $window, page, $path) {
+            const done = PagePrinterToPdf(page, path)
+            window.base().AddLiveToast(sinty.NewLiveToast(Tr("Saved as PDF") if done else Tr("The page could not be saved as PDF")))
+            app.Host().Release()
+        })
+    }
+
+    fn installShortcuts(self) void {
+        const application = self.Host().Application
+        application.SetAccels("win.new-tab", ["<Control>t"])
+        application.SetAccels("win.close-tab", ["<Control>w", "<Control>F4"])
+        application.SetAccels("win.reopen-tab", ["<Control><Shift>t"])
+        application.SetAccels("app.new-window", ["<Control>n"])
+        application.SetAccels("app.new-private-window", ["<Control><Shift>p"])
+        application.SetAccels("win.close", ["<Control><Shift>w"])
+        application.SetAccels("app.quit", ["<Control>q"])
+        application.SetAccels("win.reload", ["<Control>r", "F5"])
+        application.SetAccels("win.reload-hard", ["<Control><Shift>r", "<Shift>F5"])
+        application.SetAccels("win.back", ["<Alt>Left", "<Alt>KP_Left", "Back"])
+        application.SetAccels("win.forward", ["<Alt>Right", "<Alt>KP_Right", "Forward"])
+        application.SetAccels("win.focus-address", ["<Control>l", "<Alt>d", "F6"])
+        application.SetAccels("win.search-web", ["<Control>k", "<Control>e"])
+        application.SetAccels("win.find", ["<Control>f"])
+        application.SetAccels("win.find-next", ["<Control>g", "F3"])
+        application.SetAccels("win.find-previous", ["<Control><Shift>g", "<Shift>F3"])
+        application.SetAccels("win.zoom-in", ["<Control>plus", "<Control>equal", "<Control>KP_Add"])
+        application.SetAccels("win.zoom-out", ["<Control>minus", "<Control>KP_Subtract"])
+        application.SetAccels("win.zoom-reset", ["<Control>0", "<Control>KP_0"])
+        application.SetAccels("win.bookmark", ["<Control>d"])
+        application.SetAccels("win.show-bookmarks", ["<Control><Shift>o"])
+        application.SetAccels("win.show-history", ["<Control>h"])
+        application.SetAccels("win.show-downloads", ["<Control><Shift>y"])
+        application.SetAccels("win.reader", ["<Control><Alt>r"])
+        application.SetAccels("win.reading-mode", ["<Control><Shift>F11"])
+        application.SetAccels("win.fullscreen", ["F11"])
+        application.SetAccels("win.print", ["<Control>p"])
+        application.SetAccels("win.sketch", ["<Control><Alt>d"])
+        application.SetAccels("win.devtools", ["<Control><Shift>i", "F12"])
+        application.SetAccels("win.inspect-element", ["<Control><Shift>c"])
+        application.SetAccels("win.search-tabs", ["<Control><Shift>a"])
+        application.SetAccels("win.new-tile", ["<Control><Shift>n"])
+        application.SetAccels("win.split-right", ["<Control><Alt>backslash"])
+        application.SetAccels("win.split-down", ["<Control><Alt>minus"])
+        application.SetAccels("win.close-tile", ["<Control><Alt>w"])
+        application.SetAccels("win.detach-tile", ["<Control><Shift>d"])
+        application.SetAccels("win.focus-left", ["<Control><Alt>Left"])
+        application.SetAccels("win.focus-right", ["<Control><Alt>Right"])
+        application.SetAccels("win.focus-up", ["<Control><Alt>Up"])
+        application.SetAccels("win.focus-down", ["<Control><Alt>Down"])
+        application.SetAccels("win.move-left", ["<Control><Alt><Shift>Left"])
+        application.SetAccels("win.move-right", ["<Control><Alt><Shift>Right"])
+        application.SetAccels("win.move-up", ["<Control><Alt><Shift>Up"])
+        application.SetAccels("win.move-down", ["<Control><Alt><Shift>Down"])
+        application.SetAccels("win.mute-tab", ["<Control>m"])
+        application.SetAccels("win.fill-password", ["<Control><Shift>l"])
+        application.SetAccels("app.settings", ["<Control>comma"])
+        for number in range(1, 10) {
+            const digit = format.I32(number)
+            application.SetAccels("win.select-tab(" + digit + ")", ["<Control>" + digit, "<Alt>" + digit])
         }
     }
 
-    fn SyncClosedMenu(self) void {
-        if self.ClosedSection().IsNone() return
-        values.Must(self.ClosedSection()).RemoveAll()
+    fn syncClosedMenu(self) void {
+        const section = self.ClosedSection() else { return }
+        section.RemoveAll()
         if self.Services().Closed().IsEmpty() return
         const recent = sit.NewMenu()
         var shown = 0
-        for item in self.Services().Closed().Items() {
-            const entry = sit.NewMenuItem(.Some(item.Title() if item.Title() != "" else AddressDisplay(.Some(item.Url()))), .None)
-            entry.SetActionAndTargetValue(.Some("win.reopen-closed"), .Some(appcore.VariantInt32(shown)))
-            recent.AppendItem(entry)
+        for closed in self.Services().Closed().Items() {
+            const title = closed.Title()
+            const item = sit.NewMenuItem(.Some(AddressDisplay(closed.Url()) if title == "" else title), .None)
+            item.SetActionAndTargetValue(.Some("win.reopen-closed"), .Some(gvariant.Int32(shown)))
+            recent.AppendItem(item)
             shown += 1
             if shown >= 10 break
         }
-        values.Must(self.ClosedSection()).AppendSubmenu(.Some(i18n.Tr("Recently Closed")), recent)
+        section.AppendSubmenu(.Some(Tr("Recently Closed")), recent)
     }
 
-    fn BuildMenu(self) void {
+    fn buildMenu(self) void {
+        const full = self.Webapp().IsNull()
         const menu = sit.NewMenu()
-        const file = sit.NewMenu()
-        const f1 = sit.NewMenu()
-        if self.Webapp().IsNull() {
-            f1.Append(.Some(i18n.Tr("New Tab")), .Some("win.new-tab"))
-            f1.Append(.Some(i18n.Tr("New Window")), .Some("app.new-window"))
-            f1.Append(.Some(i18n.Tr("New Private Window")), .Some("app.new-private-window"))
-        }
-        file.AppendSection(.None, f1)
-        const f2 = sit.NewMenu()
-        f2.Append(.Some(i18n.Tr("Print…")), .Some("win.print"))
-        f2.Append(.Some(i18n.Tr("Share…")), .Some("win.share"))
-        if self.Webapp().IsNull() && unported("app:1113", "function Singularity.Collab.Client.installed") {
-            f2.Append(.Some(i18n.Tr("Browse Together…")), .Some("win.browse-together"))
-            f2.Append(.Some(i18n.Tr("Add a Shared Note…")), .Some("win.shared-note"))
-            f2.Append(.Some(i18n.Tr("Stop Browsing Together")), .Some("win.stop-together"))
-            f2.Append(.Some(i18n.Tr("Send Page to…")), .Some("win.send-page"))
-        }
-        if self.Webapp().IsNull() {
-            f2.Append(.Some(i18n.Tr("Install as Web App…")), .Some("win.install-webapp"))
-        }
-        if self.Webapp().IsNull() {
-            f2.Append(.Some(i18n.Tr("Import Passwords…")), .Some("app.import-passwords"))
-            f2.Append(.Some(i18n.Tr("Sync Browser Data")), .Some("app.sync-browser"))
-            f2.Append(.Some(i18n.Tr("Sync Devices")), .Some("app.sync-devices"))
-            f2.Append(.Some(i18n.Tr("Open Synced Tabs")), .Some("app.open-synced-tabs"))
-        }
-        file.AppendSection(.None, f2)
-        const f3 = sit.NewMenu()
-        if self.Webapp().IsNull() {
-            f3.Append(.Some(i18n.Tr("Close Tab")), .Some("win.close-tab"))
-            f3.Append(.Some(i18n.Tr("Close Window")), .Some("win.close"))
-        } else {
-            f3.Append(.Some(i18n.Tr("Remove Web App")), .Some("app.remove-webapp"))
-        }
-        f3.Append(.Some(i18n.Tr("Quit")), .Some("app.quit"))
-        file.AppendSection(.None, f3)
-        menu.AppendSubmenu(.Some(i18n.Tr("File")), file)
-        const editValue = sit.NewMenu()
-        const e1 = sit.NewMenu()
-        e1.Append(.Some(i18n.Tr("Find in Page…")), .Some("win.find"))
-        e1.Append(.Some(i18n.Tr("Find Next")), .Some("win.find-next"))
-        e1.Append(.Some(i18n.Tr("Find Previous")), .Some("win.find-previous"))
-        editValue.AppendSection(.None, e1)
-        const e2 = sit.NewMenu()
-        e2.Append(.Some(i18n.Tr("Fill Saved Password")), .Some("win.fill-password"))
-        e2.Append(.Some(i18n.Tr("Settings")), .Some("app.settings"))
-        editValue.AppendSection(.None, e2)
-        menu.AppendSubmenu(.Some(i18n.Tr("Edit")), editValue)
-        const viewValue = sit.NewMenu()
-        const v1 = sit.NewMenu()
-        v1.Append(.Some(i18n.Tr("Reload")), .Some("win.reload"))
-        v1.Append(.Some(i18n.Tr("Reader View")), .Some("win.reader"))
-        v1.Append(.Some(i18n.Tr("Sketch on This Page")), .Some("win.sketch"))
-        v1.Append(.Some(i18n.Tr("Reading Mode")), .Some("win.reading-mode"))
-        v1.Append(.Some(i18n.Tr("Full Screen")), .Some("win.fullscreen"))
-        viewValue.AppendSection(.None, v1)
-        const v2 = sit.NewMenu()
-        v2.Append(.Some(i18n.Tr("Zoom In")), .Some("win.zoom-in"))
-        v2.Append(.Some(i18n.Tr("Zoom Out")), .Some("win.zoom-out"))
-        v2.Append(.Some(i18n.Tr("Actual Size")), .Some("win.zoom-reset"))
-        viewValue.AppendSection(.None, v2)
-        if self.Webapp().IsNull() {
-            const v3 = sit.NewMenu()
-            v3.Append(.Some(i18n.Tr("Vertical Tabs")), .Some("win.vertical-tabs"))
-            viewValue.AppendSection(.None, v3)
-        }
-        const v4 = sit.NewMenu()
-        v4.Append(.Some(i18n.Tr("Developer Tools")), .Some("win.devtools"))
-        viewValue.AppendSection(.None, v4)
-        menu.AppendSubmenu(.Some(i18n.Tr("View")), viewValue)
+        menu.AppendSubmenu(.Some(Tr("File")), fileMenu(full))
+        menu.AppendSubmenu(.Some(Tr("Edit")), editMenu())
+        menu.AppendSubmenu(.Some(Tr("View")), viewMenu(full))
         const history = sit.NewMenu()
-        const h1 = sit.NewMenu()
-        h1.Append(.Some(i18n.Tr("Back")), .Some("win.back"))
-        h1.Append(.Some(i18n.Tr("Forward")), .Some("win.forward"))
-        history.AppendSection(.None, h1)
-        if self.Webapp().IsNull() {
-            const h2 = sit.NewMenu()
-            h2.Append(.Some(i18n.Tr("Show History")), .Some("win.show-history"))
-            h2.Append(.Some(i18n.Tr("Reopen Closed Tab")), .Some("win.reopen-tab"))
-            history.AppendSection(.None, h2)
-            self.SetClosedSection(.Some(sit.NewMenu()))
-            history.AppendSection(.None, values.Must(self.ClosedSection()))
-            const owner = self.Clone()
-            discard self.Services().OnClosedChanged(fn() void capture($owner) { discard owner.SyncClosedMenu() })
-            self.SyncClosedMenu()
+        history.AppendSection(.None, menuOf([Tr("Back"), "win.back", Tr("Forward"), "win.forward"]))
+        if full {
+            history.AppendSection(.None, menuOf([Tr("Show History"), "win.show-history", Tr("Reopen Closed Tab"), "win.reopen-tab"]))
+            const section = sit.NewMenu()
+            self.SetClosedSection(section)
+            history.AppendSection(.None, section)
+            const changing = self.Weak()
+            discard self.Services().OnClosedChanged(fn() void capture($changing) {
+                const app = changing.Get()
+                if !app.IsNull() { app.syncClosedMenu() }
+            })
+            self.syncClosedMenu()
         }
-        menu.AppendSubmenu(.Some(i18n.Tr("History")), history)
-        if self.Webapp().IsNull() {
-            const bookmarks = sit.NewMenu()
-            bookmarks.Append(.Some(i18n.Tr("Bookmark This Page…")), .Some("win.bookmark"))
-            bookmarks.Append(.Some(i18n.Tr("Show Bookmarks")), .Some("win.show-bookmarks"))
-            bookmarks.Append(.Some(i18n.Tr("Import Bookmarks…")), .Some("app.import-bookmarks"))
-            menu.AppendSubmenu(.Some(i18n.Tr("Bookmarks")), bookmarks)
-            const tabs = sit.NewMenu()
-            const t1 = sit.NewMenu()
-            t1.Append(.Some(i18n.Tr("Search Tabs…")), .Some("win.search-tabs"))
-            t1.Append(.Some(i18n.Tr("Pin Tab")), .Some("win.pin-tab"))
-            t1.Append(.Some(i18n.Tr("Add Tab to New Group")), .Some("win.group-tab"))
-            t1.Append(.Some(i18n.Tr("Mute Tab")), .Some("win.mute-tab"))
-            tabs.AppendSection(.None, t1)
-            const t2 = sit.NewMenu()
-            t2.Append(.Some(i18n.Tr("New Tile")), .Some("win.new-tile"))
-            t2.Append(.Some(i18n.Tr("Split Right")), .Some("win.split-right"))
-            t2.Append(.Some(i18n.Tr("Split Down")), .Some("win.split-down"))
-            t2.Append(.Some(i18n.Tr("Move Tile to New Window")), .Some("win.detach-tile"))
-            t2.Append(.Some(i18n.Tr("Close Tile")), .Some("win.close-tile"))
-            tabs.AppendSection(.None, t2)
-            const t3 = sit.NewMenu()
-            t3.Append(.Some(i18n.Tr("Show Downloads")), .Some("win.show-downloads"))
-            tabs.AppendSection(.None, t3)
-            menu.AppendSubmenu(.Some(i18n.Tr("Window")), tabs)
+        menu.AppendSubmenu(.Some(Tr("History")), history)
+        if full {
+            menu.AppendSubmenu(.Some(Tr("Bookmarks")), menuOf([
+                Tr("Bookmark This Page…"), "win.bookmark"
+                Tr("Show Bookmarks"), "win.show-bookmarks"
+                Tr("Import Bookmarks…"), "app.import-bookmarks"
+            ]))
+            menu.AppendSubmenu(.Some(Tr("Window")), tabsMenu())
         }
-        self.base().SetMenubar(menu)
+        self.Host().Application.SetMenubar(menu)
     }
 }
 
-fn NoBrowserApp() BrowserApp { BrowserApp { native = .None cell = cells.NullCell<browserAppData>() } }
+/// Builds a menu from labels, each followed by its action.
+fn menuOf(entries [String]) sit.Menu {
+    const menu = sit.NewMenu()
+    var at usize = 0
+    while at + 1 < len(entries) {
+        menu.Append(.Some(strings.Copy(entries[at])), .Some(strings.Copy(entries[at + 1])))
+        at += 2
+    }
+    menu
+}
 
-fn browserAppFields() browserAppData {
+fn fileMenu(full bool) sit.Menu {
+    const menu = sit.NewMenu()
+    menu.AppendSection(.None, menuOf([
+        Tr("New Tab"), "win.new-tab"
+        Tr("New Window"), "app.new-window"
+        Tr("New Private Window"), "app.new-private-window"
+    ]) if full else sit.NewMenu())
+    const page = menuOf([Tr("Print…"), "win.print", Tr("Share…"), "win.share"])
+    if full && collab.ClientInstalled() {
+        page.Append(.Some(Tr("Browse Together…")), .Some("win.browse-together"))
+        page.Append(.Some(Tr("Add a Shared Note…")), .Some("win.shared-note"))
+        page.Append(.Some(Tr("Stop Browsing Together")), .Some("win.stop-together"))
+        page.Append(.Some(Tr("Send Page to…")), .Some("win.send-page"))
+    }
+    if full {
+        page.Append(.Some(Tr("Install as Web App…")), .Some("win.install-webapp"))
+        page.Append(.Some(Tr("Import Passwords…")), .Some("app.import-passwords"))
+        page.Append(.Some(Tr("Sync Browser Data")), .Some("app.sync-browser"))
+        page.Append(.Some(Tr("Sync Devices")), .Some("app.sync-devices"))
+        page.Append(.Some(Tr("Open Synced Tabs")), .Some("app.open-synced-tabs"))
+    }
+    menu.AppendSection(.None, page)
+    const last = menuOf([Tr("Close Tab"), "win.close-tab", Tr("Close Window"), "win.close"]) if full else menuOf([Tr("Remove Web App"), "app.remove-webapp"])
+    last.Append(.Some(Tr("Quit")), .Some("app.quit"))
+    menu.AppendSection(.None, last)
+    menu
+}
 
-    browserAppData {
+fn editMenu() sit.Menu {
+    const menu = sit.NewMenu()
+    menu.AppendSection(.None, menuOf([Tr("Find in Page…"), "win.find", Tr("Find Next"), "win.find-next", Tr("Find Previous"), "win.find-previous"]))
+    menu.AppendSection(.None, menuOf([Tr("Fill Saved Password"), "win.fill-password", Tr("Settings"), "app.settings"]))
+    menu
+}
+
+fn viewMenu(full bool) sit.Menu {
+    const menu = sit.NewMenu()
+    menu.AppendSection(.None, menuOf([
+        Tr("Reload"), "win.reload"
+        Tr("Reader View"), "win.reader"
+        Tr("Sketch on This Page"), "win.sketch"
+        Tr("Reading Mode"), "win.reading-mode"
+        Tr("Full Screen"), "win.fullscreen"
+    ]))
+    menu.AppendSection(.None, menuOf([Tr("Zoom In"), "win.zoom-in", Tr("Zoom Out"), "win.zoom-out", Tr("Actual Size"), "win.zoom-reset"]))
+    if full { menu.AppendSection(.None, menuOf([Tr("Vertical Tabs"), "win.vertical-tabs"])) }
+    menu.AppendSection(.None, menuOf([Tr("Developer Tools"), "win.devtools"]))
+    menu
+}
+
+fn tabsMenu() sit.Menu {
+    const menu = sit.NewMenu()
+    menu.AppendSection(.None, menuOf([
+        Tr("Search Tabs…"), "win.search-tabs"
+        Tr("Pin Tab"), "win.pin-tab"
+        Tr("Add Tab to New Group"), "win.group-tab"
+        Tr("Mute Tab"), "win.mute-tab"
+    ]))
+    menu.AppendSection(.None, menuOf([
+        Tr("New Tile"), "win.new-tile"
+        Tr("Split Right"), "win.split-right"
+        Tr("Split Down"), "win.split-down"
+        Tr("Move Tile to New Window"), "win.detach-tile"
+        Tr("Close Tile"), "win.close-tile"
+    ]))
+    menu.AppendSection(.None, menuOf([Tr("Show Downloads"), "win.show-downloads"]))
+    menu
+}
+
+fn NoBrowserApp() BrowserApp { BrowserApp { cell = cells.NullCell<browserAppData>() } }
+
+fn NewBrowserApp(host sinty.AppHost, webapp WebAppInfo) BrowserApp {
+    BrowserApp { cell = cells.NewCell<browserAppData>(browserAppData {
+        host = .Some(host)
+        windows = cells.Handles<BrowserWindow>()
         dockMenu = .None
         dockSource = 0
         saveSource = 0
         readonlyStore = NoStore()
         closedSection = .None
+        collabExport = .None
         started = false
         automation = NoAutomation()
         automationHeld = false
-        collabBusId = 0
         syncing = false
         syncedData = NoVaultSync()
         settings = appcore.NoSettings()
         services = NoServices()
-        webapp = NoWebAppInfo()
-    }
-}
-
-fn freshBrowserApp() BrowserApp {
-    const base = unported("app:1", "base widget Singularity.Application")
-    BrowserApp { native = .Some(base) cell = cells.NewCell(browserAppFields()) }
-}
-
-fn NewBrowserApp(webapp WebAppInfo) BrowserApp {
-    const made = freshBrowserApp()
-    unported("app:23", "property application_id")
-    made.base().Native.SetFlags(unported("app:24", "operator | on GLib.ApplicationFlags and GLib.ApplicationFlags"))
-    made.SetWebapp(webapp.Clone())
-    unported("app:27", "function GLib.Environment.set_prgname")
-    unported("app:28", "function GLib.Environment.set_application_name")
-    unported("app:29", "assignment to Singularity.Application.about_name")
-    made.base().SetAboutIcon(BrowserAppAppId())
-    unported("app:31", "assignment to Singularity.Application.about_version")
-    unported("app:32", "assignment to Singularity.Application.about_description")
-    unported("app:33", "assignment to Singularity.Application.about_website")
-    unported("app:34", "assignment to Singularity.Application.about_license")
-    made
+        webapp = webapp.Clone()
+    }) }
 }
 
 fn BrowserAppAppId() String { "dev.sinty.browser" }
 
-fn BrowserAppLaunchWebapp(info WebAppInfo) void {
-    var failure Option<values.Fault> = .None
-    while true {
-        const exe = unported("app:368", "function GLib.FileUtils.read_link")
-        unported("app:369", "function GLib.Process.spawn_async")
-        break
-    }
-    match failure {
-        Some(e): {
-            values.Warn("Could not start " + info.Name() + ": " + e.Message)
+fn dockPickCode() u64 { 1 }
+
+fn collabCallCode() u64 { 2 }
+
+struct syncAnswer {
+    first String
+    second String
+}
+
+struct browserArguments {
+    hidden bool
+    fresh bool
+    kiosk bool
+    nativeScale bool
+    uris cells.List<String>
+}
+
+/// Reads the options and the addresses of a command line; a name without a scheme is a file of the directory.
+fn readBrowserArguments(arguments texts.List, directory String) browserArguments {
+    var asked = browserArguments { hidden = false fresh = false kiosk = false nativeScale = false uris = cells.Texts() }
+    var index = 1
+    while index < arguments.Len() {
+        const argument = arguments.At(index)
+        index += 1
+        if argument == "--private" || argument == "--private-window" { asked.hidden = true }
+        if argument == "--new-window" { asked.fresh = true }
+        if argument == "--kiosk" { asked.kiosk = true }
+        if argument == "--native-scale" { asked.nativeScale = true }
+        if argument == "--webapp" { index += 1 }
+        if strings.StartsWith(argument, "-") continue
+        const scheme = AddressSchemeOf(argument)
+        if cells.Length(cells.OrEmpty(scheme)) > 1 {
+            asked.uris.Add(argument)
+            continue
         }
-        None: {}
+        asked.uris.Add(platform.FileForPath(argument if strings.StartsWith(argument, "/") else directory + "/" + argument).GetUri())
     }
+    asked
+}
+
+fn plainActivation() sinty.StartupRequest { sinty.NewStartupRequest(.Activate, texts.NewList(), "") }
+
+fn setupCancelled() values.Fault { values.NewFault("GLib.IOError.CANCELLED", Tr("Device setup canceled")) }
+
+fn isWebAddress(url String) bool {
+    const scheme = cells.OrEmpty(AddressSchemeOf(url))
+    scheme == "http" || scheme == "https"
+}
+
+fn sessionTabs(session jsondoc.Object) cells.List<jsondoc.Object> {
+    const found = objectList()
+    for window in session.GetArrayMember("windows").GetElements().Items() {
+        for tab in windowTabs(window.GetObject()).Items() { found.Add(tab.Clone()) }
+    }
+    found
+}
+
+fn windowTabs(window jsondoc.Object) cells.List<jsondoc.Object> {
+    const found = objectList()
+    for tile in window.GetArrayMember("tiles").GetElements().Items() {
+        for tab in tile.GetObject().GetArrayMember("tabs").GetElements().Items() { found.Add(tab.GetObject()) }
+    }
+    found
+}
+
+fn loadedAccounts() sinty.AccountsManager {
+    const manager = sinty.AccountsManagerDefault()
+    discard fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(manager) {
+        const given = answer.Clone()
+        manager.Load(fn() void capture($given) { given.Give(true) })
+    })
+    manager
+}
+
+/// Lists the working accounts whose storage can hold browser data.
+fn syncAccounts(manager sinty.AccountsManager) col.Vec<sinty.AppSettingOption> {
+    var options = col.NewVec<sinty.AppSettingOption>()
+    const accounts = manager.GetAccountsFor(.Files)
+    var index = 0
+    while index < accounts.Len() {
+        const account = col.At(accounts, index)
+        index += 1
+        const provider = account.Provider()
+        if !account.Healthy() || (provider != "google" && provider != "microsoft" && provider != "nextcloud") continue
+        options.Push(choiceOption(account.Id(), account.DisplayName()))
+    }
+    options
+}
+
+fn importPasswords(window BrowserWindow, file platform.File) void {
+    const message = importedPasswords(window, file) else fault {
+        window.base().AddLiveToast(sinty.NewLiveToast(fault.Message))
+        return
+    }
+    window.base().AddLiveToast(sinty.NewLiveToast(message))
+}
+
+fn importedPasswords(window BrowserWindow, file platform.File) Result<String, values.Fault> {
+    const data = appcore.LoadContentsAsync(file) else fault { return .Err(fault) }
+    var skipped = 0
+    const credentials = PasswordImportParse(data.Text(), window.Profile().IdValue(), &skipped) else fault { return .Err(fault) }
+    var saved = 0
+    for credential in credentials.Items() {
+        if PasswordsSave(credential) { saved += 1 } else { skipped += 1 }
+    }
+    var message = i18n.Fill1(TrN("%d password imported", "%d passwords imported", saved), format.I32(saved))
+    if skipped > 0 { message += ", " + i18n.Fill1(TrN("%d skipped", "%d skipped", skipped), format.I32(skipped)) }
+    .Ok(message)
+}
+
+fn fillDockMenu(&menu sinty.DockMenu, recent cells.List<HistoryEntry>) void {
+    menu.Clear()
+    var shown = 0
+    const seen = cells.TextSet()
+    for entry in recent.Items() {
+        const site = AddressSiteKey(.Some(entry.Url()))
+        if site == "" || seen.Has(site) continue
+        discard seen.Add(strings.Copy(site))
+        const title = entry.Title()
+        menu.AddItem("open:" + entry.Url(), site if title == "" else title, "web-browser-symbolic")
+        shown += 1
+        if shown >= 6 break
+    }
+    if shown == 0 { menu.Unpublish() } else { menu.Publish() }
+}
+
+fn browserSessionPath() String {
+    const given = cells.OrEmpty(values.EnvironmentText("XDG_STATE_HOME"))
+    const state = given if strings.StartsWith(given, "/") else values.JoinPath([values.HomeDirectory(), ".local", "state"])
+    values.JoinPath([state, "singularity", "browser", "session.json"])
+}
+
+/// Opens the settings, from the directory beside the program when they are not installed.
+fn loadBrowserSettings() appcore.Settings {
+    if gio.SchemaInstalled(BrowserAppAppId()) return appcore.NewSettings(BrowserAppAppId())
+    const program = gio.FileReadLink("/proc/self/exe") else problem {
+        values.Warn("Browser settings: " + problem.Message)
+        return appcore.NewSettings(BrowserAppAppId())
+    }
+    const beside = gio.NewSettingsFromDirectory(BrowserAppAppId(), values.JoinPath([values.DirectoryName(program), "data"])) else { return appcore.NewSettings(BrowserAppAppId()) }
+    appcore.SettingsOf(beside)
+}
+
+/// Starts another process of this program.
+fn startBrowser(arguments [String]) Result<bool, String> {
+    const program = gio.FileReadLink("/proc/self/exe") else problem { return .Err(problem.Message + "") }
+    var command = texts.NewList()
+    command.Append(program)
+    var at usize = 0
+    while at < len(arguments) {
+        command.Append(strings.Copy(arguments[at]))
+        at += 1
+    }
+    sinty.SpawnSilenced(command)
+}
+
+fn BrowserAppLaunchWebapp(info WebAppInfo) void {
+    startBrowser(["--webapp", info.IdValue()]) else problem { values.Warn("Could not start " + info.Name() + ": " + problem) }
 }
 
 fn BrowserAppIsDefaultBrowser() bool {
-    const info = unported("app:433", "function GLib.AppInfo.get_default_for_uri_scheme")
-    return !info.IsNone() && cells.IsText(unported("app:434", "call GLib.AppInfo.get_id on GLib.AppInfo?"), BrowserAppAppId() + ".desktop")
+    const info = gio.AppInfoGetDefaultForUriScheme("https") else { return false }
+    cells.OrEmpty(info.GetId()) == BrowserAppAppId() + ".desktop"
 }
 
 fn BrowserAppMakeDefaultBrowser() void {
-    const info = unported("app:438", "new GLib.DesktopAppInfo (GLib.DesktopAppInfo)")
-    if info.IsNull() return
-    for typeValue in cells.TextsOf(["x-scheme-handler/http", "x-scheme-handler/https", "text/html", "application/xhtml+xml"]).Items() {
-        var failure Option<values.Fault> = .None
-        while true {
-            unported("app:442", "call GLib.AppInfo.set_as_default_for_type on GLib.DesktopAppInfo")
-            break
-        }
-        match failure {
-            Some(e): {
-                values.Warn("Default browser for " + typeValue + ": " + e.Message)
-            }
-            None: {}
-        }
+    const info = gio.NewDesktopAppInfo(BrowserAppAppId() + ".desktop") else { return }
+    for kind in cells.TextsOf(["x-scheme-handler/http", "x-scheme-handler/https", "text/html", "application/xhtml+xml"]).Items() {
+        info.SetAsDefaultForType(kind) else problem { values.Warn("Default browser for " + kind + ": " + problem.Message) }
     }
+}
+
+/// The application as the framework runs it.
+struct browserState implements sinty.AppState<browserState> {
+    app BrowserApp
+
+    fn Startup(&self, host sinty.AppHost) void {
+        discard host
+        self.app.Startup()
+    }
+
+    fn CommandLine(&self, arguments texts.List, directory String) Option<sinty.StartupRequest> { self.app.CommandLine(arguments, directory) }
+
+    fn BuildPlan(&self, $request sinty.StartupRequest) sinty.StartupPlan<browserState> {
+        if sinty.IsServiceRequest(request) return sinty.ServicePlan<browserState>("browser-1")
+        if !sinty.IsOpenRequest(request) {
+            return sinty.SingleTaskPlan<browserState>("browser-1", "window", .Shell, fn(&state browserState, context sinty.StartupContext) Result<void, sinty.StartupError> {
+                state.app.ShowWindow()
+                context.SetWindow(state.app.Native().GetActiveWindow())
+                .Ok
+            })
+        }
+        const files = request.Files()
+        sinty.SingleTaskPlan<browserState>("browser-1", "open-file", .Content, fn(&state browserState, context sinty.StartupContext) Result<void, sinty.StartupError> capture($files) {
+            state.app.OpenFiles(files)
+            context.SetWindow(state.app.Native().GetActiveWindow())
+            .Ok
+        })
+    }
+
+    fn HandleRequest(&self, $request sinty.StartupRequest) void {
+        if sinty.IsOpenRequest(request) { self.app.OpenFiles(request.Files()) } else { self.app.ShowWindow() }
+    }
+
+    fn HasSearch(self) bool { self.app.Webapp().IsNull() && !AutomationRequested() }
+
+    fn Search(&self, call sinty.SearchCall) void { AnswerSearch(self.app, call) }
+
+    fn Message(&self, code u64, $item Option<sinty.EventItem>) void { self.app.Message(code, $item) }
+
+    fn SaveModel(&self) sinty.Variant { emptyModel() }
+
+    fn RestoreModel(&self, model sinty.Variant) Result<void, sinty.MigrationError> {
+        discard model
+        .Ok
+    }
+
+    fn WindowKind(&self, window sit.Window) String { "" if self.app.WindowAround(window).IsNull() else "browser" }
+
+    fn SaveWindow(&self, window sit.Window) sinty.Variant {
+        const found = self.app.WindowAround(window)
+        if found.IsNull() return emptyModel()
+        appcore.SintyVariant(found.SaveMigration())
+    }
+
+    fn RebuildWindow(&self, kind String, data sinty.Variant) Option<sit.Window> { self.app.RebuildWindow(kind, data) }
+
+    fn Shutdown(&self) void { self.app.Shutdown() }
+}
+
+fn emptyModel() sinty.Variant {
+    var builder = sinty.NewVariantBuilder("a{sv}")
+    builder.End()
+}
+
+/// Runs the browser, or one web app, to its end.
+fn RunBrowser(webapp WebAppInfo, args [String]) i32 {
+    const identifier = BrowserAppAppId() if webapp.IsNull() else webapp.IdValue()
+    const name = Tr("Browser") if webapp.IsNull() else webapp.Name()
+    const shown = webapp.Clone()
+    sinty.RunApp<browserState>(identifier, "singularity-browser" if webapp.IsNull() else identifier, name, !AutomationRequested(), args, fn(host sinty.AppHost) browserState capture($shown) {
+        browserState { app = NewBrowserApp(host, shown) }
+    })
 }

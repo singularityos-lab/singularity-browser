@@ -4,10 +4,13 @@ import gvariant
 import sinty
 import sinty.appcore
 import sinty.cells
+import sinty.collab
+import sinty.collections as col
 import sinty.fibers
 import sinty.i18n
 import sinty.jsondoc
 import sinty.numeric
+import sinty.services
 import sinty.streams
 import sinty.values
 import sit
@@ -40,7 +43,9 @@ fn NewTabCallback($run fn(BrowserTab) void) TabCallback { TabCallback { cell = c
 fn runTabCallback(call fn(BrowserTab) void, tab BrowserTab) void { call(tab) }
 
 struct browserWindowData {
-    tree Option<sinty.TileTree>
+    app weakBrowserApp
+    tree sinty.TileTree
+    paneds cells.List<sit.Paned>
     tiles cells.Map<String, BrowserTile>
     groups cells.Map<String, TabGroup>
     focusedTile BrowserTile
@@ -90,9 +95,33 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
 
     fn base(self) sinty.AppWindow { values.Must(self.native) }
 
-    fn Tree(self) sinty.TileTree { cells.Read(self.cell, fn(data browserWindowData) sinty.TileTree { values.Must(data.tree) }) }
+    fn App(self) BrowserApp { cells.Read(self.cell, fn(data browserWindowData) BrowserApp { data.app.Get() }) }
 
-    fn SetTree(self, value sinty.TileTree) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.tree = .Some(value) }) }
+    fn SetApp(self, value BrowserApp) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.app = value.Weak() }) }
+
+    fn paneds(self) cells.List<sit.Paned> { cells.Read(self.cell, fn(data browserWindowData) cells.List<sit.Paned> { data.paneds.Clone() }) }
+
+    fn Tree(self) sinty.TileTree { cells.Read(self.cell, fn(data browserWindowData) sinty.TileTree { data.tree.Clone() }) }
+
+    fn addToTree(self, id String) void { self.cell.Edit(fn(&data browserWindowData) void capture(id) { data.tree.Add(id) }) }
+
+    fn splitTree(self, target String, id String, zone sinty.TileZone) void { self.cell.Edit(fn(&data browserWindowData) void capture(target, id, zone) { discard data.tree.Split(target, id, zone) }) }
+
+    fn removeFromTree(self, id String) void { self.cell.Edit(fn(&data browserWindowData) void capture(id) { discard data.tree.Remove(id) }) }
+
+    fn swapInTree(self, first String, second String) void { self.cell.Edit(fn(&data browserWindowData) void capture(first, second) { discard data.tree.Swap(first, second) }) }
+
+    fn moveInTree(self, id String, target String, zone sinty.TileZone) void { self.cell.Edit(fn(&data browserWindowData) void capture(id, target, zone) { discard data.tree.Move(id, target, zone) }) }
+
+    fn setTreeRatio(self, node i32, ratio f64) void { self.cell.Edit(fn(&data browserWindowData) void capture(node, ratio) { data.tree.SetRatio(node, ratio) }) }
+
+    fn neighbor(self, direction sinty.TileDirection) Option<String> {
+        const next = self.Tree().Neighbor(self.FocusedTile().TileId(), direction)
+        if next == "" return .None
+        .Some(next)
+    }
+
+    fn SetTree(self, value sinty.TileTree) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.tree = value.Clone() }) }
 
     fn Tiles(self) cells.Map<String, BrowserTile> { cells.Read(self.cell, fn(data browserWindowData) cells.Map<String, BrowserTile> { data.tiles.Clone() }) }
 
@@ -245,7 +274,10 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
 
     fn TilesInOrder(self) cells.List<BrowserTile> {
         const list = cells.Handles<BrowserTile>()
-        unported("window:166", "foreach over #texts.List")
+        const ids = self.Tree().Tiles()
+        for i in range(0, ids.Len(), 1) {
+            if self.Tiles().Has(ids.At(i)) { list.Add(self.Tiles().At(ids.At(i))) }
+        }
         return list
     }
 
@@ -356,7 +388,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         const tab3 = tab.Clone()
         discard tab.OnOpenRequested(fn(u String, mode TabOpen) void capture($owner2, $tab3) {
             if !owner2.Webapp().IsNull() && !owner2.Webapp().InScope(u) {
-                unported("window:242", "cast from Sit.Application? to Singularity.Apps.Browser.BrowserApp").OpenInMainBrowser(u)
+                owner2.App().OpenInMainBrowser(u)
                 return
             }
             owner2.OpenFrom(tab3, u, mode)
@@ -406,7 +438,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         })
         const owner8 = self.Clone()
         discard tab.OnImportRequested(fn(source ImportSource) void capture($owner8) {
-            unported("window:273", "cast from Sit.Application? to Singularity.Apps.Browser.BrowserApp").ImportBookmarks(owner8, source)
+            owner8.App().ImportBookmarks(owner8, source)
         })
         const owner10 = self.Clone()
         discard tab.OnExtensionInstall(fn(id String) void capture($owner10) {
@@ -446,7 +478,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     fn EnsureFirstTile(self) BrowserTile {
         if !self.Tiles().IsEmpty() && !self.FocusedTile().IsNull() return self.FocusedTile()
         const tile = self.CreateTile(.None)
-        self.Tree().Add(tile.TileId())
+        self.addToTree(tile.TileId())
         self.RebuildLayout()
         self.FocusTile(tile)
         return tile
@@ -473,7 +505,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     fn OpenFrom(self, source BrowserTab, uri String, mode TabOpen) void {
         match mode {
             Window: {
-                unported("window:327", "cast from Sit.Application? to Singularity.Apps.Browser.BrowserApp").NewWindow(.Some(strings.Copy(uri)), self.IsPrivate())
+                self.App().NewWindow(.Some(strings.Copy(uri)), self.IsPrivate())
                 return
             }
             Tile: {
@@ -512,7 +544,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         const found = self.FocusedTile()
         const anchor = found.Clone() if !found.IsNull() else self.EnsureFirstTile()
         const tile = self.CreateTile(.None)
-        discard self.Tree().Split(anchor.TileId(), tile.TileId(), zone)
+        self.splitTree(anchor.TileId(), tile.TileId(), zone)
         if !moving.IsNull() {
             const from = self.TileOf(moving)
             if !from.IsNull() {
@@ -545,7 +577,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     }
 
     fn NewTile(self) void {
-        if unported("window:381", "member Singularity.TileTree.size of Singularity.TileTree") == 0 {
+        if self.Tree().IsEmpty() {
             self.Split(sinty.TileZone.Right, .None, NoBrowserTab())
             return
         }
@@ -559,17 +591,17 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         if !self.Tiles().Has(tile.TileId()) return
         var next Option<String> = .None
         if tile.Same(self.FocusedTile()) {
-            const items = cells.NewList<Unported_Singularity_TileDirection>(fn(value Unported_Singularity_TileDirection) Unported_Singularity_TileDirection { value }, fn(left Unported_Singularity_TileDirection, right Unported_Singularity_TileDirection) bool { false })
-            items.Add(unported("window:395", "enum value Singularity.TileDirection.LEFT"))
-            items.Add(unported("window:395", "enum value Singularity.TileDirection.UP"))
-            items.Add(unported("window:395", "enum value Singularity.TileDirection.RIGHT"))
-            items.Add(unported("window:395", "enum value Singularity.TileDirection.DOWN"))
+            const items = cells.NewList<sinty.TileDirection>(fn(value sinty.TileDirection) sinty.TileDirection { value }, fn(left sinty.TileDirection, right sinty.TileDirection) bool { false })
+            items.Add(.Left)
+            items.Add(.Up)
+            items.Add(.Right)
+            items.Add(.Down)
             for dir in items.Items() {
-                next = unported("window:396", "call Singularity.TileTree.neighbor on Singularity.TileTree")
+                next = self.neighbor(dir)
                 if !next.IsNone() break
             }
         }
-        discard self.Tree().Remove(tile.TileId())
+        self.removeFromTree(tile.TileId())
         discard self.Tiles().Unset(tile.TileId())
         if self.Tiles().IsEmpty() {
             self.SetFocusedTile(NoBrowserTile())
@@ -663,9 +695,9 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         self.QueueSidebar()
     }
 
-    fn FocusDirection(self, direction Unported_Singularity_TileDirection) void {
+    fn FocusDirection(self, direction sinty.TileDirection) void {
         if self.FocusedTile().IsNull() return
-        const next = unported("window:483", "call Singularity.TileTree.neighbor on Singularity.TileTree")
+        const next = self.neighbor(direction)
         if !next.IsNone() && self.Tiles().Has(cells.OrEmpty(next)) {
             self.FocusTile(values.ValueOr<BrowserTile>(self.Tiles().Get(cells.OrEmpty(next)), NoBrowserTile()))
             const tab = self.FocusedTile().Active()
@@ -675,11 +707,11 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         }
     }
 
-    fn MoveDirection(self, direction Unported_Singularity_TileDirection) void {
+    fn MoveDirection(self, direction sinty.TileDirection) void {
         if self.FocusedTile().IsNull() return
-        const next = unported("window:493", "call Singularity.TileTree.neighbor on Singularity.TileTree")
+        const next = self.neighbor(direction)
         if next.IsNone() return
-        discard self.Tree().Swap(self.FocusedTile().TileId(), cells.OrEmpty(next))
+        self.swapInTree(self.FocusedTile().TileId(), cells.OrEmpty(next))
         self.RebuildLayout()
         self.QueueSave()
     }
@@ -687,7 +719,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     fn OnTabDropped(self, tabId String, target BrowserTile, zone sinty.TileZone) void {
         const tab = self.FindTab(tabId)
         if tab.IsNull() {
-            unported("window:503", "cast from Sit.Application? to Singularity.Apps.Browser.BrowserApp").MoveTabBetweenWindows(tabId, self, target, zone)
+            self.App().MoveTabBetweenWindows(tabId, self, target, zone)
             return
         }
         self.MoveTabTo(tab, target, zone)
@@ -707,7 +739,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             self.FocusTile(target)
             const anchor = target.Clone()
             const tile = self.CreateTile(.None)
-            discard self.Tree().Split(anchor.TileId(), tile.TileId(), zone)
+            self.splitTree(anchor.TileId(), tile.TileId(), zone)
             if !source.IsNull() {
                 source.DetachTab(tab)
             }
@@ -740,7 +772,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
                 target.AddTab(tab, -1, true)
             } else {
                 const tile = self.CreateTile(.None)
-                discard self.Tree().Split(target.TileId(), tile.TileId(), zone)
+                self.splitTree(target.TileId(), tile.TileId(), zone)
                 tile.AddTab(tab, -1, true)
                 self.RebuildLayout()
                 self.FocusTile(tile)
@@ -761,7 +793,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             self.FocusTile(target)
             return
         }
-        discard self.Tree().Move(tileId, target.TileId(), zone)
+        self.moveInTree(tileId, target.TileId(), zone)
         self.RebuildLayout()
         self.FocusTile(moved)
         moved.Reveal()
@@ -774,13 +806,13 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             if !tab.IsNull() && !self.FocusedTile().IsNull() && self.FocusedTile().Tabs().Size() > 1 {
                 self.FocusedTile().DetachTab(tab)
                 self.UpdateCounts()
-                unported("window:582", "cast from Sit.Application? to Singularity.Apps.Browser.BrowserApp").WindowWithTab(tab, self.IsPrivate())
+                self.App().WindowWithTab(tab, self.IsPrivate())
             }
             return
         }
         const tile = self.FocusedTile()
         const tabsList = tile.Tabs().Copy()
-        const win = unported("window:588", "cast from Sit.Application? to Singularity.Apps.Browser.BrowserApp").WindowWithTab(NoBrowserTab(), self.IsPrivate())
+        const win = self.App().WindowWithTab(NoBrowserTab(), self.IsPrivate())
         for tab in tabsList.Items() {
             tile.DetachTab(tab)
             win.AdoptTab(tab, NoBrowserTile(), sinty.TileZone.Center)
@@ -788,38 +820,25 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     }
 
     fn RebuildLayout(self) void {
-        for tile in self.Tiles().Values().Items() {
-            const parent = tile.base().GetParent()
-            if unported("window:598", "type test Sit.Paned") {
-                const paned = unported("window:599", "cast from Sit.Widget? to Sit.Paned")
-                if paned.GetStartChild().Same(tile) {
-                    paned.UnsetStartChild()
-                } else {
-                    if paned.GetEndChild().Same(tile) {
-                        paned.UnsetEndChild()
-                    }
-                }
-            } else {
-                if !values.Must(parent).AsBox().IsNone() {
-                    values.Must(values.Must(parent).AsBox()).Remove(tile.base())
-                }
-            }
+        for paned in self.paneds().Items() {
+            paned.UnsetStartChild()
+            paned.UnsetEndChild()
         }
-        var child Option<sit.WidgetRef> = .None
+        self.paneds().Clear()
+        var child = self.TilesBox().GetFirstChild()
         while true {
+            const shown = replace child with .None else { break }
+            self.TilesBox().Remove(shown)
             child = self.TilesBox().GetFirstChild()
-            if !(!child.IsNone()) break
-            self.TilesBox().Remove(values.Must(child))
         }
-        if !unported("window:608", "member Singularity.TileTree.root of Singularity.TileTree").IsNone() {
-            self.TilesBox().Append(self.BuildNode(values.Must(unported("window:608", "member Singularity.TileTree.root of Singularity.TileTree"))))
-        }
+        const tree = self.Tree()
+        if !tree.IsEmpty() { self.TilesBox().Append(self.BuildNode(tree, 0)) }
         const multi = self.Tiles().Size() > 1
         const tv = self.base().FormFactor() == sinty.FormFactorKind.Tv && !self.base().FormFactorCompat()
-        for tile2 in self.Tiles().Values().Items() {
-            tile2.SetCompactChips(tv && !self.VerticalTabs() && !self.Immersive() && self.Webapp().IsNull())
-            tile2.Configure(!self.VerticalTabs() && !self.Immersive() && !tv && self.Webapp().IsNull(), multi && !self.Immersive())
-            tile2.MarkFocused(multi && tile2.Same(self.FocusedTile()))
+        for tile in self.Tiles().Values().Items() {
+            tile.SetCompactChips(tv && !self.VerticalTabs() && !self.Immersive() && self.Webapp().IsNull())
+            tile.Configure(!self.VerticalTabs() && !self.Immersive() && !tv && self.Webapp().IsNull(), multi && !self.Immersive())
+            tile.MarkFocused(multi && tile.Same(self.FocusedTile()))
         }
         if multi {
             self.TilesBox().AddCssClass("tiled")
@@ -828,53 +847,58 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         }
     }
 
-    fn BuildNode(self, node Unported_Singularity_TileNode) sit.WidgetRef {
-        if !unported("window:621", "member Singularity.TileNode.tile of Singularity.TileNode").IsNone() {
-            return (values.ValueOr<BrowserTile>(self.Tiles().Get(cells.OrEmpty(unported("window:622", "member Singularity.TileNode.tile of Singularity.TileNode"))), NoBrowserTile()) if self.Tiles().Has(cells.OrEmpty(unported("window:622", "member Singularity.TileNode.tile of Singularity.TileNode"))) else sit.NewBox(sit.Orientation.Vertical, 0)).base().AsWidget()
+    fn BuildNode(self, tree sinty.TileTree, node i32) sit.WidgetRef {
+        if tree.IsTile(node) {
+            const id = tree.Tile(node)
+            if !self.Tiles().Has(id) return sit.NewBox(.Vertical, 0).AsWidget()
+            return self.Tiles().At(id).base().AsWidget()
         }
-        const paned = sit.NewPaned(unported("window:624", "member Singularity.TileNode.orientation of Singularity.TileNode"))
+        const horizontal = tree.Horizontal(node)
+        const paned = sit.NewPaned(sit.Orientation.Horizontal if horizontal else sit.Orientation.Vertical)
         paned.AddCssClass("browser-paned")
         paned.SetResizeStartChild(true)
         paned.SetResizeEndChild(true)
         paned.SetShrinkStartChild(true)
         paned.SetShrinkEndChild(true)
         paned.SetWideHandle(false)
-        paned.SetStartChild(self.BuildNode(values.Must(unported("window:631", "member Singularity.TileNode.start of Singularity.TileNode"))))
-        paned.SetEndChild(self.BuildNode(values.Must(unported("window:632", "member Singularity.TileNode.end of Singularity.TileNode"))))
+        paned.SetStartChild(self.BuildNode(tree, tree.First(node)))
+        paned.SetEndChild(self.BuildNode(tree, tree.Second(node)))
+        self.paneds().Add(paned)
         const applying = values.NewFlagVar(true)
-        const applying2 = applying.Clone()
+        const moving = applying.Clone()
         const owner = self.Clone()
-        discard paned.OnNotify("position", fn() void capture($applying2, node, paned, $owner) {
-            if applying2.Get() return
-            const span = paned.GetWidth() if unported("window:636", "member Singularity.TileNode.orientation of Singularity.TileNode") == sit.Orientation.Horizontal else paned.GetHeight()
-            if span > 1 {
-                unported("window:638", "assignment to Singularity.TileNode.ratio")
-                owner.QueueSave()
+        discard paned.OnNotify("position", fn() void capture($moving, $owner, paned, node, horizontal) {
+            const span = panedSpan(paned, horizontal)
+            if moving.Get() || span <= 1 return
+            owner.setTreeRatio(node, numeric.Clamp(f64.From(paned.GetPosition()) / f64.From(span), 0.1, 0.9))
+            owner.QueueSave()
+        })
+        const placing = self.Clone()
+        discard paned.OnMap(fn() void capture($placing, $applying, paned, node, horizontal) {
+            applying.Set(true)
+            placing.placePaned(paned, node, horizontal, applying)
+        })
+        paned.AsWidget()
+    }
+
+    /// Puts the handle where the tree says, once the pane has its size.
+    fn placePaned(self, paned sit.Paned, node i32, horizontal bool, applying values.FlagVar) void {
+        const frames = values.NewIntVar(0)
+        const lastSpan = values.NewIntVar(-1)
+        const owner = self.Clone()
+        const done = applying.Clone()
+        discard paned.AddTickCallback(fn(_clock sit.FrameClock) bool capture($owner, $done, $frames, $lastSpan, paned, node, horizontal) {
+            const span = panedSpan(paned, horizontal)
+            frames.Set(frames.Get() + 1)
+            const changed = span > 1 && span != lastSpan.Get()
+            if changed {
+                lastSpan.Set(span)
+                paned.SetPosition(values.IntOfF64(numeric.Round(f64.From(span) * owner.Tree().Ratio(node))))
             }
+            if (changed || span <= 1) && frames.Get() < 30 return true
+            done.Set(false)
+            false
         })
-        const applying4 = applying.Clone()
-        discard paned.OnMap(fn() void capture($applying4, paned, node) {
-            applying4.Set(true)
-            const frames = values.NewIntVar(0)
-            const lastSpan = values.NewIntVar(-1)
-            const frames2 = frames.Clone()
-            const lastSpan2 = lastSpan.Clone()
-            const applying3 = applying4.Clone()
-            discard paned.AddTickCallback(fn(widget sit.FrameClock) bool capture(node, paned, $frames2, $lastSpan2, $applying3) {
-                const span = paned.GetWidth() if unported("window:647", "member Singularity.TileNode.orientation of Singularity.TileNode") == sit.Orientation.Horizontal else paned.GetHeight()
-                frames2.Set(frames2.Get() + 1)
-                if span > 1 && span != lastSpan2.Get() {
-                    lastSpan2.Set(span)
-                    paned.SetPosition(values.IntOfF64(numeric.Round(f64.From(span) * unported("window:651", "member Singularity.TileNode.ratio of Singularity.TileNode"))))
-                    if frames2.Get() < 30 return true
-                } else {
-                    if span <= 1 && frames2.Get() < 30 return true
-                }
-                applying3.Set(false)
-                return false
-            })
-        })
-        return paned.AsWidget()
     }
 
     fn UpdateCounts(self) void {
@@ -892,7 +916,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         self.SyncBubbles()
         var windowTitle = self.Webapp().Name() if !self.Webapp().IsNull() else tab.DisplayTitle()
         if self.IsPrivate() && self.Webapp().IsNull() && !tab.IsNewTab() {
-            windowTitle = i18n.Fill1(i18n.Tr("%s (Private)"), tab.DisplayTitle())
+            windowTitle = i18n.Fill1(Tr("%s (Private)"), tab.DisplayTitle())
         }
         self.base().SetTitle(windowTitle)
         const owner = self.Clone()
@@ -912,7 +936,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         const icon = "process-stop-symbolic" if tab.Loading() && tab.Materialized() && !AddressIsInternal(.Some(tab.Uri())) else "view-refresh-symbolic"
         if !image.IsNone() && values.Must(image).GetIconName() != icon {
             values.Must(image).SetFromIconName(strings.Copy(icon))
-            self.ReloadBubble().SetTooltipText(i18n.Tr("Stop") if icon == "process-stop-symbolic" else i18n.Tr("Reload"))
+            self.ReloadBubble().SetTooltipText(Tr("Stop") if icon == "process-stop-symbolic" else Tr("Reload"))
             discard sinty.Reveal(values.Must(image), sinty.Preset.Fade, 0)
         }
         self.SetEnabled("back", tab.CanGoBack())
@@ -971,45 +995,28 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         const revision = tab.PasswordRevision()
         const found = PasswordsLookup(cells.OrEmpty(origin), self.Profile().IdValue(), true)
         if found.Size() == 0 || !self.CurrentTab().Same(tab) || tab.PasswordRevision() != revision return
-        const selected = values.NewVar<Credential>(found.At(0), fn(value Credential) Credential { value.Clone() })
-        if found.Size() > 1 {
-            const options = cells.NewList<sinty.AppSettingOption>(fn(value sinty.AppSettingOption) sinty.AppSettingOption { value.Clone() }, fn(left sinty.AppSettingOption, right sinty.AppSettingOption) bool { false })
-            for i in range(0, found.Size(), 1) {
-                options.Add(unported("window:747", "new Singularity.Core.AppSettingOption (Singularity.Core.AppSettingOption)"))
-            }
-            const dlg = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), i18n.Tr("Choose a Saved Login"), "", cells.OrEmpty(origin), i18n.Tr("Fill"), sinty.ConfirmActionStyle.Suggested)
-            dlg.Dialog.Window.SetTransientFor(self.Clone())
-            dlg.Dialog.Window.SetModal(true)
-            const group = sinty.NewPreferencesGroup("")
-            const row = unported("window:753", "new Singularity.Widgets.SelectionRow (Singularity.Widgets.SelectionRow.with_options)")
-            group.AddRow(row.AsWidget())
-            dlg.CustomArea().Append(group.AsWidget())
-            selected.Set(NoCredential())
-            const waiting = fibers.Current()
-            const resume = NewSourceFunc(fn() bool capture($waiting) {
-                waiting.Resume()
-                false
-            })
-            const selected2 = selected.Clone()
-            const found2 = found.Clone()
-            const resume3 = resume.Clone()
-            discard dlg.OnResponse(fn(response sinty.ConfirmResponse) void capture($selected2, $found2, row, $resume3) {
-                if response.Same(sinty.ConfirmResponse.Primary) {
-                    selected2.Set(found2.At(numeric.ParseInt(row.CurrentValue())))
-                }
-                const resume2 = resume3.Clone()
-                discard sit.AddIdle(200, fn() bool capture($resume2) {
-                    discard resume2.Call()
-                    return false
-                })
-            })
-            dlg.Present()
-            fibers.Pause()
+        const selected = found.At(0) if found.Size() == 1 else self.pickLogin(found, cells.OrEmpty(origin))
+        if selected.IsNull() || !self.CurrentTab().Same(tab) || tab.PasswordRevision() != revision || self.Profile().Ephemeral() return
+        if !tab.FillPassword(selected, revision) {
+            self.base().AddLiveToast(sinty.NewLiveToast(Tr("No password field to fill on this page")))
         }
-        if selected.Get().IsNull() || !self.CurrentTab().Same(tab) || tab.PasswordRevision() != revision || self.Profile().Ephemeral() return
-        if !tab.FillPassword(selected.Get(), revision) {
-            self.base().AddLiveToast(sinty.NewLiveToast(i18n.Tr("No password field to fill on this page")))
+    }
+
+    fn pickLogin(self, found cells.List<Credential>, origin String) Credential {
+        var options = col.NewVec<sinty.AppSettingOption>()
+        for i in range(0, found.Size(), 1) {
+            const name = found.At(i).Username()
+            options.Push(choiceOption(format.I32(i), name if name != "" else Tr("No username")))
         }
+        const dialog = sinty.NewApplicationConfirmDialog(self.App().Native(), Tr("Choose a Saved Login"), "", origin, Tr("Fill"), .Suggested)
+        dialog.Dialog.Window.SetTransientFor(self.base().Window)
+        dialog.Dialog.Window.SetModal(true)
+        const group = sinty.NewPreferencesGroup("")
+        const row = NewChoiceRow(Tr("Username"), options, "0")
+        group.AddRow(row.Row())
+        dialog.CustomArea().Append(group.Root)
+        if !AwaitPrimary(dialog) return NoCredential()
+        found.At(numeric.ParseInt(row.CurrentValue()))
     }
 
     fn ShowSitePopover(self) void {
@@ -1043,7 +1050,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         box.SetMarginStart(12)
         box.SetMarginEnd(12)
         box.SetSizeRequest(300, -1)
-        const heading = sit.NewLabel(i18n.Tr("Edit Bookmark") if !existing.IsNull() else i18n.Tr("Bookmark Added"))
+        const heading = sit.NewLabel(Tr("Edit Bookmark") if !existing.IsNull() else Tr("Bookmark Added"))
         heading.AddCssClass("heading")
         heading.SetXalign(0)
         box.Append(heading)
@@ -1052,7 +1059,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         name.SetText(existing.Title() if !existing.IsNull() else tab.DisplayTitle())
         box.Append(name)
         const folders = self.Services().Store().Folders()
-        var labels = cells.TextsOf([i18n.Tr("Bookmarks")])
+        var labels = cells.TextsOf([Tr("Bookmarks")])
         const items = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
         items.Add(StoreRoot())
         const ids = values.NewVar<cells.List<i64>>(items.Clone(), fn(value cells.List<i64>) cells.List<i64> { value.Clone() })
@@ -1070,7 +1077,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         box.Append(folder.AsWidget())
         const buttons = sit.NewBox(sit.Orientation.Horizontal, 8)
         buttons.SetHalign(sit.Align.End)
-        const removeBtn = sit.NewButtonWithLabel(i18n.Tr("Remove"))
+        const removeBtn = sit.NewButtonWithLabel(Tr("Remove"))
         removeBtn.AddCssClass("destructive-action")
         const owner = self.Clone()
         discard removeBtn.OnClicked(fn() void capture($owner, id, popover) {
@@ -1078,7 +1085,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             popover.Popdown()
         })
         buttons.Append(removeBtn)
-        const done = sit.NewButtonWithLabel(i18n.Tr("Done"))
+        const done = sit.NewButtonWithLabel(Tr("Done"))
         done.AddCssClass("suggested-action")
         discard done.OnClicked(fn() void capture(popover) {
             popover.Popdown()
@@ -1121,13 +1128,13 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         if !image.IsNone() {
             values.Must(image).SetFromIconName("browser-download-active-symbolic" if active > 0 else "folder-download-symbolic")
         }
-        self.DownloadsBubble().SetTooltipText(i18n.Fill2(i18n.TrN("%d Download, %d%%", "%d Downloads, %d%%", active), format.I32(active), format.I32(values.IntOfF64(self.Services().Downloads().OverallProgress() * 100.0))) if active > 0 else i18n.Tr("Downloads"))
+        self.DownloadsBubble().SetTooltipText(i18n.Fill2(TrN("%d Download, %d%%", "%d Downloads, %d%%", active), format.I32(active), format.I32(values.IntOfF64(self.Services().Downloads().OverallProgress() * 100.0))) if active > 0 else Tr("Downloads"))
     }
 
     fn OnDownloadCompleted(self, item DownloadItem) void {
         if !self.base().Window.IsActive() return
-        const toast = sinty.NewLiveToast(i18n.Fill1(i18n.Tr("“%s” downloaded"), item.Name()))
-        toast.SetButtonLabel(i18n.Tr("Open"))
+        const toast = sinty.NewLiveToast(i18n.Fill1(Tr("“%s” downloaded"), item.Name()))
+        toast.SetButtonLabel(Tr("Open"))
         const item2 = item.Clone()
         discard toast.OnButtonClicked(fn() void capture($item2) {
             DownloadsOpen(item2)
@@ -1179,7 +1186,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         }
         match failure {
             Some(e): {
-                self.ShowError(i18n.Tr("Couldn't download the extension"), e.Message)
+                self.ShowError(Tr("Couldn't download the extension"), e.Message)
                 return
             }
             None: {}
@@ -1199,36 +1206,18 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         }
         match failure2 {
             Some(e): {
-                self.ShowError(i18n.Tr("Couldn't add the extension"), e.Message)
+                self.ShowError(Tr("Couldn't add the extension"), e.Message)
                 return
             }
             None: {}
         }
         const lines = Describe(preview)
         ExtensionManagerRemoveTree(cells.OrEmpty(staging))
-        const body = i18n.Tr("It needs no special permissions.") if lines.Size() == 0 else i18n.Tr("It can:") + "\n• " + cells.Join("\n• ", lines)
-        const dialog = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), i18n.Fill1(i18n.Tr("Add “%s”?"), preview.Name()), "", body, i18n.Tr("Add Extension"), sinty.ConfirmActionStyle.Suggested)
-        dialog.Dialog.Window.SetTransientFor(self.Clone())
+        const body = Tr("It needs no special permissions.") if lines.Size() == 0 else Tr("It can:") + "\n• " + cells.Join("\n• ", lines)
+        const dialog = sinty.NewApplicationConfirmDialog(self.App().Native(), i18n.Fill1(Tr("Add “%s”?"), preview.Name()), "", body, Tr("Add Extension"), .Suggested)
+        dialog.Dialog.Window.SetTransientFor(self.base().Window)
         dialog.Dialog.Window.SetModal(true)
-        const accepted = values.NewFlagVar(false)
-        const waiting = fibers.Current()
-        const resume = NewSourceFunc(fn() bool capture($waiting) {
-            waiting.Resume()
-            false
-        })
-        const accepted2 = accepted.Clone()
-        const resume3 = resume.Clone()
-        discard dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($accepted2, $resume3) {
-            accepted2.Set(response.Same(sinty.ConfirmResponse.Primary))
-            const resume2 = resume3.Clone()
-            discard sit.AddIdle(200, fn() bool capture($resume2) {
-                discard resume2.Call()
-                return false
-            })
-        })
-        dialog.Present()
-        fibers.Pause()
-        if !accepted.Get() return
+        if !AwaitPrimary(dialog) return
         var failure3 Option<values.Fault> = .None
         while true {
             const got = self.Services().ExtensionManager().Install(packageValue, .Some(strings.Copy(id))) else fault {
@@ -1239,7 +1228,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         }
         match failure3 {
             Some(e): {
-                self.ShowError(i18n.Tr("Couldn't add the extension"), e.Message)
+                self.ShowError(Tr("Couldn't add the extension"), e.Message)
                 return
             }
             None: {}
@@ -1255,8 +1244,8 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     }
 
     fn ShowError(self, title String, message String) void {
-        const dialog = unported("window:942", "NewConfirmDialog wants parent sit.IsWindow, title String, iconName String, description String, primaryLabel String, primaryStyle ConfirmActionStyle")
-        dialog.Dialog.Window.SetTransientFor(self.Clone())
+        const dialog = sinty.NewApplicationConfirmDialog(self.App().Native(), title, "", message, Tr("OK"), .Default)
+        dialog.Dialog.Window.SetTransientFor(self.base().Window)
         dialog.Dialog.Window.SetModal(true)
         dialog.Present()
     }
@@ -1274,15 +1263,13 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         box.SetMarginStart(10)
         box.SetMarginEnd(10)
         box.SetSizeRequest(340, -1)
-        const group = sinty.NewPreferencesGroup(i18n.Tr("Downloads"))
+        const group = sinty.NewPreferencesGroup(Tr("Downloads"))
         const items = self.Services().Downloads().Items()
-        var i u32 = 0
-        while i < items.GetNItems() && i < 6 {
-            group.AddRow(DownloadRowBuild(DownloadItemFrom(items.GetItem(i)), self.Services().Downloads()).AsWidget())
-            i = values.AddU32(i, 1)
+        for item in items.Slice(0, numeric.MinInt(items.Size(), 6)).Items() {
+            group.AddRow(DownloadRowBuild(item, self.Services().Downloads()).AsWidget())
         }
         box.Append(group.AsWidget())
-        const all = sit.NewButtonWithLabel(i18n.Tr("Show All Downloads"))
+        const all = sit.NewButtonWithLabel(Tr("Show All Downloads"))
         const owner = self.Clone()
         discard all.OnClicked(fn() void capture($owner) {
             values.Must(owner.DownloadsPopover()).Popdown()
@@ -1315,51 +1302,51 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         const menu = sinty.NewContextMenu(anchor)
         const owner = self.Clone()
         const tab2 = tab.Clone()
-        menu.AddItem(i18n.Tr("New Tab to the Right"), "tab-new-symbolic", fn() void capture($owner, $tab2) {
+        menu.AddItem(Tr("New Tab to the Right"), "tab-new-symbolic", fn() void capture($owner, $tab2) {
             owner.OpenFrom(tab2, AddressNewTab(), TabOpen.Foreground)
         })
         const tab3 = tab.Clone()
-        menu.AddItem(i18n.Tr("Reload"), "view-refresh-symbolic", fn() void capture($tab3) {
+        menu.AddItem(Tr("Reload"), "view-refresh-symbolic", fn() void capture($tab3) {
             tab3.Reload(false)
         })
         const owner2 = self.Clone()
         const tab4 = tab.Clone()
-        menu.AddItem(i18n.Tr("Duplicate"), "edit-copy-symbolic", fn() void capture($owner2, $tab4) {
+        menu.AddItem(Tr("Duplicate"), "edit-copy-symbolic", fn() void capture($owner2, $tab4) {
             owner2.OpenFrom(tab4, tab4.Uri(), TabOpen.Foreground)
         })
         const tile2 = tile.Clone()
         const tab5 = tab.Clone()
         const owner3 = self.Clone()
-        menu.AddItem(i18n.Tr("Unpin Tab") if tab.Pinned() else i18n.Tr("Pin Tab"), "view-pin-symbolic", fn() void capture($tile2, $tab5, $owner3) {
+        menu.AddItem(Tr("Unpin Tab") if tab.Pinned() else Tr("Pin Tab"), "view-pin-symbolic", fn() void capture($tile2, $tab5, $owner3) {
             tile2.SetPinned(tab5, !tab5.Pinned())
             owner3.QueueSave()
         })
         if tab.PlayingAudio() || tab.Muted() {
             const tab6 = tab.Clone()
-            menu.AddItem(i18n.Tr("Unmute Tab") if tab.Muted() else i18n.Tr("Mute Tab"), "audio-volume-muted-symbolic", fn() void capture($tab6) {
+            menu.AddItem(Tr("Unmute Tab") if tab.Muted() else Tr("Mute Tab"), "audio-volume-muted-symbolic", fn() void capture($tab6) {
                 tab6.ToggleMute()
             })
         }
         menu.AddSeparator()
         const owner4 = self.Clone()
         const tab6 = tab.Clone()
-        menu.AddItem(i18n.Tr("Add to New Group"), "folder-new-symbolic", fn() void capture($owner4, $tab6) {
+        menu.AddItem(Tr("Add to New Group"), "folder-new-symbolic", fn() void capture($owner4, $tab6) {
             owner4.AddToNewGroup(tab6)
         })
-        for g in unported("window:1007", "call GLib.HashTable.get_values on GLib.HashTable<string,Singularity.Apps.Browser.TabGroup>").Items() {
+        for g in self.Groups().Values().Items() {
             if g.IdValue() == tab.GroupId() continue
             const targetGroup = g.Clone()
             const owner5 = self.Clone()
             const tab7 = tab.Clone()
             const targetGroup2 = targetGroup.Clone()
-            menu.AddItem(i18n.Fill1(i18n.Tr("Add to %s"), g.Name()), "folder-symbolic", fn() void capture($owner5, $tab7, $targetGroup2) {
+            menu.AddItem(i18n.Fill1(Tr("Add to %s"), g.Name()), "folder-symbolic", fn() void capture($owner5, $tab7, $targetGroup2) {
                 owner5.SetGroup(tab7, targetGroup2.IdValue())
             })
         }
         if tab.GroupId() != "" {
             const owner5 = self.Clone()
             const tab7 = tab.Clone()
-            menu.AddItem(i18n.Tr("Remove from Group"), "edit-clear-symbolic", fn() void capture($owner5, $tab7) {
+            menu.AddItem(Tr("Remove from Group"), "edit-clear-symbolic", fn() void capture($owner5, $tab7) {
                 owner5.SetGroup(tab7, "")
             })
             const currentGroup = self.Group(tab.GroupId())
@@ -1372,7 +1359,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             const owner5 = self.Clone()
             const tile3 = tile.Clone()
             const tab7 = tab.Clone()
-            menu.AddItem(i18n.Tr("Move to New Tile"), "view-dual-symbolic", fn() void capture($owner5, $tile3, $tab7) {
+            menu.AddItem(Tr("Move to New Tile"), "view-dual-symbolic", fn() void capture($owner5, $tile3, $tab7) {
                 owner5.FocusTile(tile3)
                 if tile3.Tabs().Size() > 1 {
                     owner5.Split(sinty.TileZone.Right, .None, tab7)
@@ -1381,17 +1368,17 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             const tile4 = tile.Clone()
             const tab8 = tab.Clone()
             const owner6 = self.Clone()
-            menu.AddItem(i18n.Tr("Move to New Window"), "window-new-symbolic", fn() void capture($tile4, $tab8, $owner6) {
+            menu.AddItem(Tr("Move to New Window"), "window-new-symbolic", fn() void capture($tile4, $tab8, $owner6) {
                 tile4.DetachTab(tab8)
                 owner6.UpdateCounts()
-                unported("window:1026", "cast from Sit.Application? to Singularity.Apps.Browser.BrowserApp").WindowWithTab(tab8, owner6.IsPrivate())
+                owner6.App().WindowWithTab(tab8, owner6.IsPrivate())
             })
         }
         menu.AddSeparator()
         const tile3 = tile.Clone()
         const tab7 = tab.Clone()
         const owner5 = self.Clone()
-        menu.AddItem(i18n.Tr("Close Other Tabs"), "edit-clear-all-symbolic", fn() void capture($tile3, $tab7, $owner5) {
+        menu.AddItem(Tr("Close Other Tabs"), "edit-clear-all-symbolic", fn() void capture($tile3, $tab7, $owner5) {
             for other in tile3.Tabs().Copy().Items() {
                 if !other.Same(tab7) && !other.Pinned() {
                     owner5.CloseTab(other)
@@ -1400,7 +1387,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         })
         const owner6 = self.Clone()
         const tab8 = tab.Clone()
-        menu.AddItem(i18n.Tr("Close Tab"), "window-close-symbolic", fn() void capture($owner6, $tab8) {
+        menu.AddItem(Tr("Close Tab"), "window-close-symbolic", fn() void capture($owner6, $tab8) {
             owner6.CloseTab(tab8)
         })
         self.AddClosedItems(menu)
@@ -1427,15 +1414,15 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
 
     fn ShowStripMenu(self, tile BrowserTile, anchor sit.WidgetRef, x f64, y f64) void {
         const menu = sinty.NewContextMenu(anchor)
-        const rect = unported("window:1056", "initializer list for Sit.Rectangle")
+        const rect = sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }
         menu.Popover.SetPointingTo(.Some(rect))
         const owner = self.Clone()
         const tile2 = tile.Clone()
-        menu.AddItem(i18n.Tr("New Tab"), "tab-new-symbolic", fn() void capture($owner, $tile2) {
+        menu.AddItem(Tr("New Tab"), "tab-new-symbolic", fn() void capture($owner, $tile2) {
             owner.NewTabIn(tile2)
         })
         const owner2 = self.Clone()
-        menu.AddItem(i18n.Tr("Search Tabs…"), "system-search-symbolic", fn() void capture($owner2) { discard owner2.OpenTabSearch() })
+        menu.AddItem(Tr("Search Tabs…"), "system-search-symbolic", fn() void capture($owner2) { discard owner2.OpenTabSearch() })
         self.AddClosedItems(menu)
         discard menu.Popover.OnClosed(fn() void capture(menu) {
             discard sit.AddIdle(200, fn() bool capture(menu) {
@@ -1450,10 +1437,10 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         if self.IsPrivate() || self.Services().Closed().IsEmpty() return
         menu.AddSeparator()
         const owner = self.Clone()
-        menu.AddItem(i18n.Tr("Reopen Closed Tab"), "edit-undo-symbolic", fn() void capture($owner) {
+        menu.AddItem(Tr("Reopen Closed Tab"), "edit-undo-symbolic", fn() void capture($owner) {
             values.Must(owner.base().Window.AsApplicationWindow()).ActivateAction("reopen-tab", .None)
         })
-        const recent = menu.AddSubmenu(i18n.Tr("Recently Closed"), "document-open-recent-symbolic")
+        const recent = menu.AddSubmenu(Tr("Recently Closed"), "document-open-recent-symbolic")
         var shown = 0
         for item in self.Services().Closed().Items() {
             const closedItem = item.Clone()
@@ -1470,17 +1457,17 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     fn AddGroupItems(self, menu sinty.ContextMenu, g TabGroup, anchor sit.WidgetRef) void {
         const owner = self.Clone()
         const g2 = g.Clone()
-        menu.AddItem(i18n.Tr("Rename Group"), "document-edit-symbolic", fn() void capture($owner, $g2, anchor) {
+        menu.AddItem(Tr("Rename Group"), "document-edit-symbolic", fn() void capture($owner, $g2, anchor) {
             owner.RenameGroup(g2, anchor)
         })
         const owner2 = self.Clone()
         const g3 = g.Clone()
-        menu.AddItem(i18n.Tr("Ungroup Tabs"), "edit-clear-all-symbolic", fn() void capture($owner2, $g3) {
+        menu.AddItem(Tr("Ungroup Tabs"), "edit-clear-all-symbolic", fn() void capture($owner2, $g3) {
             owner2.Ungroup(g3)
         })
         const owner3 = self.Clone()
         const g4 = g.Clone()
-        menu.AddItem(i18n.Tr("Close Group"), "window-close-symbolic", fn() void capture($owner3, $g4) {
+        menu.AddItem(Tr("Close Group"), "window-close-symbolic", fn() void capture($owner3, $g4) {
             owner3.CloseGroup(g4)
         })
     }
@@ -1491,7 +1478,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         self.PointAt(menu, values.Must(host), anchor)
         const owner = self.Clone()
         const g2 = g.Clone()
-        menu.AddItem(i18n.Tr("New Tab in Group"), "tab-new-symbolic", fn() void capture($owner, $g2) {
+        menu.AddItem(Tr("New Tab in Group"), "tab-new-symbolic", fn() void capture($owner, $g2) {
             owner.NewTabInGroup(g2)
         })
         menu.AddSeparator()
@@ -1510,18 +1497,9 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     }
 
     fn PointAt(self, popover sit.Popover, host sit.WidgetRef, anchor sit.WidgetRef) void {
-        if host.Same(anchor) return
-        var bounds = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
-        const found = anchor.ComputeBounds(host)
-        match found {
-            Some(place): {
-                bounds = place
-            }
-            None: {}
-        }
-        if !(!found.IsNone()) return
-        const rect = unported("window:1109", "initializer list for Sit.Rectangle")
-        popover.SetPointingTo(.Some(rect))
+        if sameWidget(host, anchor) return
+        const bounds = anchor.ComputeBounds(host) else { return }
+        popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(bounds.X) Y = values.IntOfF64(bounds.Y) Width = values.IntOfF64(bounds.Width) Height = values.IntOfF64(bounds.Height) }))
     }
 
     fn NewTabInGroup(self, g TabGroup) void {
@@ -1565,8 +1543,8 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         if self.TabSearch().IsNone() {
             self.SetTabSearch(.Some(sinty.NewOverlaySearch()))
             values.Must(self.TabSearch()).Root.AddCssClass("browser-tab-search")
-            values.Must(self.TabSearch()).SetPlaceholder(i18n.Tr("Search Tabs"))
-            values.Must(self.TabSearch()).SetEmptyText(i18n.Tr("No open or recently closed tab matches"))
+            values.Must(self.TabSearch()).SetPlaceholder(Tr("Search Tabs"))
+            values.Must(self.TabSearch()).SetEmptyText(Tr("No open or recently closed tab matches"))
             const results = self.FindScroll(values.Must(self.TabSearch()))
             if !results.IsNone() {
                 const place = values.Must(results)
@@ -1592,7 +1570,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             values.Must(self.TabSearch()).Root.AddController(focus)
             self.RootOverlay().AddOverlay(values.Must(self.TabSearch()).Root)
         }
-        var items = cells.NewList<sinty.OverlaySearchItem>(fn(value sinty.OverlaySearchItem) sinty.OverlaySearchItem { value }, fn(left sinty.OverlaySearchItem, right sinty.OverlaySearchItem) bool { false })
+        var items [sinty.OverlaySearchItem] = []
         const current = self.CurrentTab()
         const ordered = self.TilesInOrder()
         var index = 1
@@ -1601,28 +1579,35 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             if ordered.Size() > 1 {
                 const before = index
                 index += 1
-                chosen = i18n.Fill1(i18n.Tr("Tile %d"), format.I32(before))
+                chosen = i18n.Fill1(Tr("Tile %d"), format.I32(before))
             } else {
-                chosen = i18n.Tr("Open Tabs")
+                chosen = Tr("Open Tabs")
             }
             const category = strings.Copy(chosen)
             for tab in tile.Tabs().Items() {
                 const icon = "object-select-symbolic" if tab.Same(current) else ("view-pin-symbolic" if tab.Pinned() else ("tab-new-symbolic" if tab.IsNewTab() else "web-browser-symbolic"))
-                items.Add(unported("window:1165", "new Singularity.Widgets.OverlaySearchItem (Singularity.Widgets.OverlaySearchItem)"))
+                items.Append(sinty.OverlaySearchItem { Id = "tab:" + tab.TabId() IconName = strings.Copy(icon) Title = tab.DisplayTitle() Subtitle = AddressFullDisplay(.Some(tab.Uri())) Hotkey = "" Category = strings.Copy(category) })
             }
         }
         if !self.IsPrivate() {
             var shown = 0
             for item in self.Services().Closed().Items() {
-                items.Add(unported("window:1171", "new Singularity.Widgets.OverlaySearchItem (Singularity.Widgets.OverlaySearchItem)"))
+                items.Append(sinty.OverlaySearchItem {
+                    Id = "closed:" + format.I32(shown)
+                    IconName = "edit-undo-symbolic"
+                    Title = item.Title() if item.Title() != "" else AddressDisplay(.Some(item.Url()))
+                    Subtitle = i18n.Fill1(Tr("Recently closed, %s"), AddressFullDisplay(.Some(item.Url())))
+                    Hotkey = ""
+                    Category = Tr("Recently Closed")
+                })
                 shown += 1
                 if shown >= 10 break
             }
         }
-        values.Must(self.TabSearch()).SetTopOffset((0 if self.base().ForceSsd() || self.base().LegacyTitlebar() else unported("window:1177", "constant Singularity.Widgets.VIEW_EDGE_INSET_HEIGHT")) + 10)
-        values.Must(self.TabSearch()).SetItems(values.Must(items.Clone()))
+        values.Must(self.TabSearch()).SetTopOffset((0 if self.base().ForceSsd() || self.base().LegacyTitlebar() else sinty.ViewEdgeInsetHeight()) + 10)
+        values.Must(self.TabSearch()).SetItems(items)
         values.Must(self.TabSearch()).ClearText()
-        unported("window:1180", "Open wants prefill String")
+        values.Must(self.TabSearch()).Open("")
         discard sinty.Reveal(values.Must(self.TabSearch()).Root, sinty.Preset.Fade, 0)
     }
 
@@ -1665,8 +1650,8 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     fn AddToNewGroup(self, tab BrowserTab) void {
         self.SetGroupCounter(self.GroupCounter() + 1)
         const id = values.NewUuid()
-        const color = TabGroupColors().At(values.IntOfU32(unported("window:1213", "call GLib.HashTable.size on GLib.HashTable<string,Singularity.Apps.Browser.TabGroup>") % values.UintOfI32(TabGroupColors().Size())))
-        self.Groups().Set(strings.Copy(id), NewTabGroup(id, i18n.Fill1(i18n.Tr("Group %d"), format.I32(self.GroupCounter())), color))
+        const color = TabGroupColors().At(self.Groups().Size() % TabGroupColors().Size())
+        self.Groups().Set(strings.Copy(id), NewTabGroup(id, i18n.Fill1(Tr("Group %d"), format.I32(self.GroupCounter())), color))
         self.SetGroup(tab, id)
     }
 
@@ -1683,22 +1668,22 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             if tab2.Together().Same(together2) {
                 tab2.SetTogether(NoBrowseTogether())
             }
-            owner2.base().AddLiveToast(sinty.NewLiveToast(i18n.Tr("Page no longer shared")))
+            owner2.base().AddLiveToast(sinty.NewLiveToast(Tr("Page no longer shared")))
         })
     }
 
     fn AskSharedNote(self, tab BrowserTab) void {
-        const dialog = sinty.NewConfirmDialog(values.Must(self.base().Window.GetApplication()), i18n.Tr("Add a Shared Note"), "", i18n.Tr("Everyone browsing with you sees the selected text highlighted with your note."), i18n.Tr("Add"), sinty.ConfirmActionStyle.Suggested)
-        dialog.Dialog.Window.SetTransientFor(self.Clone())
+        const dialog = sinty.NewApplicationConfirmDialog(self.App().Native(), Tr("Add a Shared Note"), "", Tr("Everyone browsing with you sees the selected text highlighted with your note."), Tr("Add"), .Suggested)
+        dialog.Dialog.Window.SetTransientFor(self.base().Window)
         const entry = sit.NewEntry()
-        entry.SetPlaceholderText(i18n.Tr("Note (optional)"))
+        entry.SetPlaceholderText(Tr("Note (optional)"))
         dialog.CustomArea().Append(entry)
         discard entry.OnActivate(fn() void capture(dialog) {
-            unported("window:1234", "emission of Singularity.Widgets.ConfirmDialog.response")
+            dialog.Answer(.Primary)
         })
         const tab3 = tab.Clone()
-        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($tab3, entry, dialog) {
-            if r.Same(sinty.ConfirmResponse.Primary) && !tab3.Together().IsNull() {
+        dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($tab3, entry, dialog) {
+            if isPrimary(r) && !tab3.Together().IsNull() {
                 const tab2 = tab3.Clone()
                 fibers.Start(fn() void capture($tab2, entry) {
                     tab2.Together().AddNote(cells.Strip(entry.GetText()))
@@ -1720,13 +1705,13 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         box.SetMarginStart(12)
         box.SetMarginEnd(12)
         box.SetSizeRequest(280, -1)
-        const heading = sit.NewLabel(i18n.Tr("Rename Group"))
+        const heading = sit.NewLabel(Tr("Rename Group"))
         heading.AddCssClass("heading")
         heading.SetXalign(0)
         box.Append(heading)
         const name = sit.NewEntry()
         name.SetText(g.Name())
-        name.SetPlaceholderText(i18n.Tr("Group Name"))
+        name.SetPlaceholderText(Tr("Group Name"))
         box.Append(name)
         const colors = sit.NewBox(sit.Orientation.Horizontal, 6)
         const picked = values.NewTextVar(g.Color())
@@ -1734,14 +1719,14 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         for color in TabGroupColors().Items() {
             const swatch = sit.NewToggleButton()
             swatch.AddCssClass("browser-group-swatch")
-            swatch.SetTooltipText(i18n.Tr("Group Color"))
+            swatch.SetTooltipText(Tr("Group Color"))
             const dot = sit.NewBox(sit.Orientation.Horizontal, 0)
             dot.AddCssClass("browser-group-dot")
             dot.SetHalign(sit.Align.Center)
             dot.SetValign(sit.Align.Center)
             const css = sit.NewCssProvider()
             css.LoadFromString(".browser-group-dot { background-color: " + color + "; }")
-            dot.AddStyleProvider(css, unported("window:1274", "constant Sit.STYLE_PROVIDER_PRIORITY_USER") + 2)
+            dot.AddStyleProvider(css, sit.StyleProviderPriorityUser() + 2)
             swatch.SetChild(dot)
             swatch.SetActive(color == g.Color())
             const valueValue = strings.Copy(color)
@@ -1768,7 +1753,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         box.Append(colors)
         const buttons = sit.NewBox(sit.Orientation.Horizontal, 8)
         buttons.SetHalign(sit.Align.End)
-        const done = sit.NewButtonWithLabel(i18n.Tr("Done"))
+        const done = sit.NewButtonWithLabel(Tr("Done"))
         done.AddCssClass("suggested-action")
         discard done.OnClicked(fn() void capture(popover) {
             popover.Popdown()
@@ -1813,7 +1798,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         const g = self.Group(tab.GroupId())
         if g.IsNull() return
         const tile = self.TileOf(tab)
-        var anchor = unported("window:1327", "call Singularity.Widgets.ChipBar.get_chip_widget on Singularity.Widgets.ChipBar") if !tile.IsNull() else .None
+        var anchor = tile.ChipFor(tab) if !tile.IsNull() else .None
         if anchor.IsNone() || !values.Must(anchor).GetMapped() {
             anchor = .Some(self.Url().base().AsWidget())
         }
@@ -1899,7 +1884,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             if !(!child.IsNone()) break
             box.Remove(values.Must(child))
         }
-        const newRow = sinty.NewSidebarRow("tab-new-symbolic", i18n.Tr("New Tab"))
+        const newRow = sinty.NewSidebarRow("tab-new-symbolic", Tr("New Tab"))
         const owner = self.Clone()
         discard newRow.Button.OnClicked(fn() void capture($owner) {
             values.Must(owner.base().Window.AsApplicationWindow()).ActivateAction("new-tab", .None)
@@ -1917,7 +1902,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             if tileList.Size() > 1 {
                 const before = index
                 index += 1
-                box.Append(sinty.NewSidebarSectionLabel(i18n.Fill1(i18n.Tr("Tile %d"), format.I32(before))))
+                box.Append(sinty.NewSidebarSectionLabel(i18n.Fill1(Tr("Tile %d"), format.I32(before))))
             }
             var currentGroup = ""
             for tab in tile.Tabs().Items() {
@@ -1956,7 +1941,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
                     if !g.IsNull() {
                         const label = sinty.NewSidebarSectionLabel(g.Name())
                         label.AddCssClass("browser-group-label")
-                        label.SetTooltipText(i18n.Tr("Rename Group"))
+                        label.SetTooltipText(Tr("Rename Group"))
                         const renameClick = sit.NewGestureClick()
                         const renamed = g.Clone()
                         const owner2 = self.Clone()
@@ -1979,7 +1964,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
                         dot.SetHalign(sit.Align.Start)
                         const css = sit.NewCssProvider()
                         css.LoadFromString(".browser-group-dot { background-color: " + g.Color() + "; }")
-                        dot.AddStyleProvider(css, unported("window:1444", "constant Sit.STYLE_PROVIDER_PRIORITY_APPLICATION"))
+                        dot.AddStyleProvider(css, sit.StyleProviderPriorityApplication())
                         label.Prepend(dot)
                         box.Append(label)
                     }
@@ -2018,7 +2003,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         const close = sit.NewButtonFromIconName("window-close-symbolic")
         close.AddCssClass("flat")
         close.AddCssClass("browser-sidebar-close")
-        close.SetTooltipText(i18n.Tr("Close Tab"))
+        close.SetTooltipText(Tr("Close Tab"))
         const owner = self.Clone()
         const tab2 = tab.Clone()
         discard close.OnClicked(fn() void capture($owner, $tab2) {
@@ -2067,7 +2052,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         self.SetImmersive(on)
         self.base().SetBubblesHidden(on)
         self.base().SetTvHeadHidden(on)
-        self.PageRoot().SetMarginTop(0 if on || self.base().ForceSsd() || self.base().LegacyTitlebar() else unported("window:1506", "constant Singularity.Widgets.VIEW_EDGE_INSET_HEIGHT"))
+        self.PageRoot().SetMarginTop(0 if on || self.base().ForceSsd() || self.base().LegacyTitlebar() else sinty.ViewEdgeInsetHeight())
         if on {
             self.PageRoot().AddCssClass("immersive")
         } else {
@@ -2082,7 +2067,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         }
         self.RebuildLayout()
         if on && !self.WebFullscreen() && !self.Kiosk() {
-            const toast = sinty.NewLiveToast(i18n.Tr("Press Esc to leave reading mode"))
+            const toast = sinty.NewLiveToast(Tr("Press Esc to leave reading mode"))
             toast.SetTimeout(3)
             self.base().AddLiveToast(toast)
         }
@@ -2276,10 +2261,11 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         self.AddPlain("reading-mode", NewBubbleAction(fn() void capture($owner12) {
             owner12.ApplyImmersive(!owner12.Immersive())
         }))
-        self.AddPlain("fullscreen", unported("window:1641", "method value Singularity.Widgets.Window.toggle_fullscreen"))
+        const filling = self.Clone()
+        self.AddPlain("fullscreen", NewBubbleAction(fn() void capture($filling) { filling.base().ToggleFullscreen() }))
         const owner13 = self.Clone()
         self.AddSimple("print", NewTabCallback(fn(t BrowserTab) void capture($owner13) {
-            unported("window:1642", "cast from Sit.Application? to Singularity.Apps.Browser.BrowserApp").PrintTab(owner13, t)
+            owner13.App().PrintTab(owner13, t)
         }))
         self.AddSimple("sketch", NewTabCallback(fn(t BrowserTab) void {
             const t2 = t.Clone()
@@ -2287,15 +2273,17 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
                 t2.ToggleSketch()
             })
         }))
-        self.AddSimple("share", NewTabCallback(fn(t BrowserTab) void {
-            if !AddressIsInternal(.Some(t.Uri())) {
-                unported("window:1645", "function Singularity.Share.uris")
-            }
+        const sharing = self.Clone()
+        self.AddSimple("share", NewTabCallback(fn(t BrowserTab) void capture($sharing) {
+            if AddressIsInternal(.Some(t.Uri())) return
+            var links = texts.NewList()
+            links.Append(t.Uri())
+            discard services.ShareUris(sharing.base().Window, links, t.DisplayTitle())
         }))
         const owner14 = self.Clone()
         self.AddSimple("browse-together", NewTabCallback(fn(t BrowserTab) void capture($owner14) {
             if AddressIsInternal(.Some(t.Uri())) || t.IsPrivate() || t.IsNewTab() {
-                owner14.base().AddLiveToast(sinty.NewLiveToast(i18n.Tr("Open a web page to browse it together")))
+                owner14.base().AddLiveToast(sinty.NewLiveToast(Tr("Open a web page to browse it together")))
                 return
             }
             if t.Together().IsNull() {
@@ -2311,14 +2299,18 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         const owner15 = self.Clone()
         self.AddSimple("shared-note", NewTabCallback(fn(t BrowserTab) void capture($owner15) {
             if t.Together().IsNull() {
-                owner15.base().AddLiveToast(sinty.NewLiveToast(i18n.Tr("Browse the page together first")))
+                owner15.base().AddLiveToast(sinty.NewLiveToast(Tr("Browse the page together first")))
                 return
             }
             owner15.AskSharedNote(t)
         }))
-        self.AddSimple("send-page", NewTabCallback(fn(t BrowserTab) void {
+        const sending = self.Clone()
+        self.AddSimple("send-page", NewTabCallback(fn(t BrowserTab) void capture($sending) {
             if AddressIsInternal(.Some(t.Uri())) || t.IsNewTab() return
-            unported("window:1667", "function Singularity.Collab.send_to")
+            const telling = sending.Clone()
+            collab.SendTo(t.base().AsWidget(), "Page", t.DisplayTitle(), BrowseTogetherPayloadFor(t), t.Uri(), collab.NewSent(fn(person collab.Person) void capture($telling) {
+                telling.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(Tr("Sent to %s"), person.Name())))
+            }))
         }))
         self.AddSimple("devtools", NewTabCallback(fn(t BrowserTab) void {
             t.ShowInspector()
@@ -2361,35 +2353,35 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         self.AddPlain("detach-tile", NewBubbleAction(fn() void capture($owner24) { owner24.DetachTile() }))
         const owner25 = self.Clone()
         self.AddPlain("focus-left", NewBubbleAction(fn() void capture($owner25) {
-            owner25.FocusDirection(unported("window:1687", "enum value Singularity.TileDirection.LEFT"))
+            owner25.FocusDirection(.Left)
         }))
         const owner26 = self.Clone()
         self.AddPlain("focus-right", NewBubbleAction(fn() void capture($owner26) {
-            owner26.FocusDirection(unported("window:1688", "enum value Singularity.TileDirection.RIGHT"))
+            owner26.FocusDirection(.Right)
         }))
         const owner27 = self.Clone()
         self.AddPlain("focus-up", NewBubbleAction(fn() void capture($owner27) {
-            owner27.FocusDirection(unported("window:1689", "enum value Singularity.TileDirection.UP"))
+            owner27.FocusDirection(.Up)
         }))
         const owner28 = self.Clone()
         self.AddPlain("focus-down", NewBubbleAction(fn() void capture($owner28) {
-            owner28.FocusDirection(unported("window:1690", "enum value Singularity.TileDirection.DOWN"))
+            owner28.FocusDirection(.Down)
         }))
         const owner29 = self.Clone()
         self.AddPlain("move-left", NewBubbleAction(fn() void capture($owner29) {
-            owner29.MoveDirection(unported("window:1691", "enum value Singularity.TileDirection.LEFT"))
+            owner29.MoveDirection(.Left)
         }))
         const owner30 = self.Clone()
         self.AddPlain("move-right", NewBubbleAction(fn() void capture($owner30) {
-            owner30.MoveDirection(unported("window:1692", "enum value Singularity.TileDirection.RIGHT"))
+            owner30.MoveDirection(.Right)
         }))
         const owner31 = self.Clone()
         self.AddPlain("move-up", NewBubbleAction(fn() void capture($owner31) {
-            owner31.MoveDirection(unported("window:1693", "enum value Singularity.TileDirection.UP"))
+            owner31.MoveDirection(.Up)
         }))
         const owner32 = self.Clone()
         self.AddPlain("move-down", NewBubbleAction(fn() void capture($owner32) {
-            owner32.MoveDirection(unported("window:1694", "enum value Singularity.TileDirection.DOWN"))
+            owner32.MoveDirection(.Down)
         }))
         const owner33 = self.Clone()
         self.AddPlain("next-tab", NewBubbleAction(fn() void capture($owner33) {
@@ -2498,10 +2490,10 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         }
         builder.EndArray()
         builder.SetMemberName("layout")
-        builder.AddValue(unported("window:1770", "call Singularity.TileTree.to_json on Singularity.TileTree"))
+        builder.AddValue(appcore.TileTreeNode(self.Tree()))
         builder.SetMemberName("groups")
         builder.BeginArray()
-        for g in unported("window:1773", "call GLib.HashTable.get_values on GLib.HashTable<string,Singularity.Apps.Browser.TabGroup>").Items() {
+        for g in self.Groups().Values().Items() {
             builder.BeginObject()
             builder.SetMemberName("id")
             builder.AddStringValue(g.IdValue())
@@ -2526,7 +2518,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
                     continue
                 }
                 const id = g.GetStringMember("id")
-                self.Groups().Set(strings.Copy(id), NewTabGroup(id, g.GetStringMemberWithDefault("name", i18n.Tr("Group")), g.GetStringMemberWithDefault("color", TabGroupColors().At(0))))
+                self.Groups().Set(strings.Copy(id), NewTabGroup(id, g.GetStringMemberWithDefault("name", Tr("Group")), g.GetStringMemberWithDefault("color", TabGroupColors().At(0))))
                 self.SetGroupCounter(self.GroupCounter() + 1)
                 i = values.AddU32(i, 1)
             }
@@ -2580,12 +2572,11 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             i = values.AddU32(i, 1)
         }
         if ids.Size() == 0 return false
-        const restored = unported("window:1831", "function Singularity.TileTree.from_json") if saved.HasMember("layout") else .None
-        if !restored.IsNone() {
-            unported("window:1832", "call Singularity.TileTree.replace_root on Singularity.TileTree")
-        } else {
-            for id in ids.Items() {
-                self.Tree().Add(id)
+        const restored Option<sinty.TileTree> = appcore.TileTreeFromNode(saved.GetMember("layout"), ids) if saved.HasMember("layout") else .None
+        match restored {
+            Some(tree): self.SetTree(tree)
+            None: {
+                for id in ids.Items() { self.addToTree(id) }
             }
         }
         self.RebuildLayout()
@@ -2667,7 +2658,9 @@ fn NoBrowserWindow() BrowserWindow { BrowserWindow { native = .None cell = cells
 fn browserWindowFields() browserWindowData {
 
     browserWindowData {
-        tree = .Some(sinty.NewTileTree())
+        app = NoBrowserApp().Weak()
+        tree = sinty.NewTileTree()
+        paneds = cells.NewList<sit.Paned>(fn(value sit.Paned) sit.Paned { value }, fn(left sit.Paned, right sit.Paned) bool { sameWidget(left, right) })
         tiles = cells.TextMap<BrowserTile>(fn(value BrowserTile) BrowserTile { value.Clone() })
         groups = cells.TextMap<TabGroup>(fn(value TabGroup) TabGroup { value.Clone() })
         focusedTile = NoBrowserTile()
@@ -2704,48 +2697,47 @@ fn browserWindowFields() browserWindowData {
     }
 }
 
-fn freshBrowserWindow() BrowserWindow {
-    const base = unported("window:1", "base widget Singularity.Widgets.Window")
+fn freshBrowserWindow(app BrowserApp) BrowserWindow {
+    const base = app.Host().NewWindow("", 1180, 800)
     BrowserWindow { native = .Some(base) cell = cells.NewCell(browserWindowFields()) }
 }
 
+fn panedSpan(paned sit.Paned, horizontal bool) i32 { paned.GetWidth() if horizontal else paned.GetHeight() }
+
 fn NewBrowserWindow(app BrowserApp, servicesValue Services, isPrivate bool, webapp WebAppInfo) BrowserWindow {
-    const made = freshBrowserWindow()
-    made.base().Window.SetApplication(app.Clone())
+    const made = freshBrowserWindow(app)
+    made.SetApp(app)
     made.SetServices(servicesValue.Clone())
     made.SetIsPrivate(isPrivate)
     made.SetWebapp(webapp.Clone())
     made.SetProfile(servicesValue.MainProfile() if !webapp.IsNull() else (servicesValue.AcquirePrivate() if isPrivate else servicesValue.MainProfile()))
-    made.base().Window.SetDefaultSize(1180, 800)
     const owner = made.Clone()
     discard made.base().OnFormFactorChanged(fn(previous sinty.FormFactorKind) void capture($owner) {
         owner.RebuildLayout()
     })
-    made.base().SetTitle(webapp.Name() if !webapp.IsNull() else (i18n.Tr("Private Browsing") if isPrivate else i18n.Tr("Browser")))
+    made.base().SetTitle(webapp.Name() if !webapp.IsNull() else (Tr("Private Browsing") if isPrivate else Tr("Browser")))
     made.base().Window.AddCssClass("browser-window")
     if isPrivate {
         made.base().Window.AddCssClass("private")
     }
     if !webapp.IsNull() {
         made.base().Window.AddCssClass("webapp")
-        if !unported("window:54", "call GLib.ObjectClass.find_property on GLib.ObjectClass").IsNone() {
-            unported("window:54", "call GLib.Object.set")
-        }
+        made.base().SetTvHeadHidden(true)
     }
     const owner2 = made.Clone()
-    made.SetBackBubble(made.base().AddBubbleIcon("go-previous-symbolic", i18n.Tr("Back"), fn() void capture($owner2) {
+    made.SetBackBubble(made.base().AddBubbleIcon("go-previous-symbolic", Tr("Back"), fn() void capture($owner2) {
         owner2.CurrentTabDo(NewTabCallback(fn(t BrowserTab) void {
             t.GoBack()
         }))
     }))
     const owner3 = made.Clone()
-    made.SetForwardBubble(made.base().AddBubbleIcon("go-next-symbolic", i18n.Tr("Forward"), fn() void capture($owner3) {
+    made.SetForwardBubble(made.base().AddBubbleIcon("go-next-symbolic", Tr("Forward"), fn() void capture($owner3) {
         owner3.CurrentTabDo(NewTabCallback(fn(t BrowserTab) void {
             t.GoForward()
         }))
     }))
     const owner4 = made.Clone()
-    made.SetReloadBubble(made.base().AddBubbleIcon("view-refresh-symbolic", i18n.Tr("Reload"), fn() void capture($owner4) {
+    made.SetReloadBubble(made.base().AddBubbleIcon("view-refresh-symbolic", Tr("Reload"), fn() void capture($owner4) {
         const tab = owner4.CurrentTab()
         if tab.IsNull() return
         if tab.Loading() {
@@ -2807,19 +2799,19 @@ fn NewBrowserWindow(app BrowserApp, servicesValue Services, isPrivate bool, weba
         owner14.FillPassword()
     })
     made.base().AddBubbleWidget(made.Url().base())
-    made.base().SetBubblePriority(made.Url().base(), unported("window:84", "constant Singularity.Widgets.Window.BUBBLE_PRIORITY_PINNED"))
+    made.base().SetBubblePriority(made.Url().base(), sinty.BubblePriorityPinned())
     if !webapp.IsNull() {
         const owner15 = made.Clone()
-        made.SetOpenInBrowser(.Some(made.base().AddBubbleIcon("web-browser-symbolic", i18n.Tr("Open in Browser"), fn() void capture($owner15) {
+        made.SetOpenInBrowser(.Some(made.base().AddBubbleIcon("web-browser-symbolic", Tr("Open in Browser"), fn() void capture($owner15) {
             const tab = owner15.CurrentTab()
             if !tab.IsNull() && !AddressIsInternal(.Some(tab.Uri())) {
-                unported("window:89", "cast from Sit.Application? to Singularity.Apps.Browser.BrowserApp").OpenInMainBrowser(tab.Uri())
+                owner15.App().OpenInMainBrowser(tab.Uri())
             }
         })))
     }
     if !isPrivate && webapp.IsNull() {
         const owner15 = made.Clone()
-        made.SetExtensionsBubble(.Some(made.base().AddBubbleIcon("application-x-addon-symbolic", i18n.Tr("Extensions"), fn() void capture($owner15) { discard owner15.ShowExtensionsPopover() })))
+        made.SetExtensionsBubble(.Some(made.base().AddBubbleIcon("application-x-addon-symbolic", Tr("Extensions"), fn() void capture($owner15) { discard owner15.ShowExtensionsPopover() })))
         const owner16 = made.Clone()
         discard servicesValue.ExtensionManager().OnChanged(fn() void capture($owner16) { discard owner16.SyncExtensions() })
         const owner17 = made.Clone()
@@ -2831,7 +2823,7 @@ fn NewBrowserWindow(app BrowserApp, servicesValue Services, isPrivate bool, weba
         made.SyncExtensions()
     }
     const owner15 = made.Clone()
-    made.SetDownloadsBubble(made.base().AddBubbleIcon("folder-download-symbolic", i18n.Tr("Downloads"), fn() void capture($owner15) { discard owner15.ShowDownloadsPopover() }))
+    made.SetDownloadsBubble(made.base().AddBubbleIcon("folder-download-symbolic", Tr("Downloads"), fn() void capture($owner15) { discard owner15.ShowDownloadsPopover() }))
     made.DownloadsBubble().SetVisible(false)
     made.DownloadsBubble().AddCssClass("browser-downloads-bubble")
     const owner16 = made.Clone()
@@ -2897,7 +2889,7 @@ fn NewBrowserWindow(app BrowserApp, servicesValue Services, isPrivate bool, weba
     const servicesValue4 = servicesValue.Clone()
     discard made.base().Window.OnCloseRequest(fn() bool capture(isPrivate, $webapp2, $owner24, $servicesValue4) {
         if !isPrivate && webapp2.IsNull() {
-            unported("window:147", "cast from Sit.Application? to Singularity.Apps.Browser.BrowserApp").SaveSession()
+            owner24.App().SaveSession()
         }
         if isPrivate {
             servicesValue4.ReleasePrivate()

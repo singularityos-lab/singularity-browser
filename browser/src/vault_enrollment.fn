@@ -2,7 +2,6 @@ package browser
 
 import sinty
 import sinty.cells
-import sinty.i18n
 import sinty.jsondoc
 import sinty.platform
 import sinty.services
@@ -55,14 +54,14 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
     fn Check(self) Result<bool, values.Fault> {
         const got = VaultKeysAccountScope(self.Account(), self.Profile()) else fault { return .Err(fault) }
         if got != self.Scope() {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The device setup account changed")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The device setup account changed")))
         }
         .Ok(true)
     }
 
     fn Execute(self, sql String) Result<bool, values.Fault> {
         if self.Db().Exec(sql) != sqlite.Ok() {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't save the device setup state")))
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't save the device setup state")))
         }
         .Ok(true)
     }
@@ -73,7 +72,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const code = self.Db().PrepareV2(sql, &made)
         result = made.Clone()
         if code != sqlite.Ok() {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't read the device setup state")))
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't read the device setup state")))
         }
         return .Ok(result)
     }
@@ -109,17 +108,17 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             holds4 = !VaultRosterValidId(got10)
         }
         if holds4 {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The device request belongs to another account or profile")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The device request belongs to another account or profile")))
         }
         const now = platform.DateTimeNowUtc().ToUnix()
         const got11 = VaultEnrollmentNumber(object, "expires") else fault { return .Err(fault) }
         const expires = got11
         if !allowExpired && expires <= now || expires > now + 3600 {
-            return .Err(values.NewFault("GLib.IOError.TIMED_OUT", i18n.Tr("The device request has expired")))
+            return .Err(values.NewFault("GLib.IOError.TIMED_OUT", Tr("The device request has expired")))
         }
         const got12 = VaultEnrollmentBinary(object, "signing") else fault { return .Err(fault) }
         if !VaultRosterValidPublicKey(got12) {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid requested signing key")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid requested signing key")))
         }
         const probe = VaultExchangeKey()
         var holds5 = probe.IsNull()
@@ -128,7 +127,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             holds5 = VaultExchange(probe, got13).IsNull()
         }
         if holds5 {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid requested exchange key")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid requested exchange key")))
         }
         return .Ok(object)
     }
@@ -155,15 +154,15 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const rc = existing.Step()
         if rc == sqlite.Row() {
             if !cells.IsText(existing.ColumnText(0), request) {
-                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The invitation nonce was reused with another request")))
+                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The invitation nonce was reused with another request")))
             }
             if existing.ColumnInt(2) == 2 {
-                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("This device invitation has already been used")))
+                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("This device invitation has already been used")))
             }
             return .Ok(true)
         }
         if rc != sqlite.Done() {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't read the device invitation")))
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't read the device invitation")))
         }
         const got3 = self.Statement("INSERT INTO invitations(nonce,request,expires) VALUES(?1,?2,?3)") else fault { return .Err(fault) }
         const added = got3.Clone()
@@ -172,7 +171,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const got4 = VaultEnrollmentNumber(info, "expires") else fault { return .Err(fault) }
         discard added.BindInt64(3, got4)
         if added.Step() != sqlite.Done() {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("The device invitation was not retained")))
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The device invitation was not retained")))
         }
         .Ok(true)
     }
@@ -189,7 +188,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
                 failure = .Some(fault)
                 break
             }
-            failure = .Some(values.NewFault("GLib.IOError.EXISTS", i18n.Tr("This profile is already enrolled. Use its device settings")))
+            failure = .Some(values.NewFault("GLib.IOError.EXISTS", Tr("This profile is already enrolled. Use its device settings")))
             break
         }
         match failure {
@@ -236,7 +235,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             const got = cancel.Check() else fault { return .Err(fault) }
         }
         if keys.Epochs().Size() != 0 {
-            return .Err(values.NewFault("GLib.IOError.BUSY", i18n.Tr("A recovery or approval is already pending for this profile")))
+            return .Err(values.NewFault("GLib.IOError.BUSY", Tr("A recovery or approval is already pending for this profile")))
         }
         const got = self.Invitation(keys.Dataset()) else fault { return .Err(fault) }
         const row = got.Clone()
@@ -261,15 +260,15 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
                 holds3 = got6.Compare(VaultExchangePublic(keys.Exchange())) != 0
             }
             if holds3 {
-                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The saved request differs from this device's pending identity")))
+                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The saved request differs from this device's pending identity")))
             }
             if row.ColumnInt(2) != 0 {
-                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("This device request was already accepted")))
+                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("This device request was already accepted")))
             }
             if !renew return .Ok(cells.OrEmpty(saved))
             const got7 = VaultEnrollmentNumber(info, "expires") else fault { return .Err(fault) }
             if got7 > platform.DateTimeNowUtc().ToUnix() {
-                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("Only an expired device request can be renewed")))
+                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Only an expired device request can be renewed")))
             }
             if !cancel.IsNull() {
                 const got8 = cancel.Check() else fault { return .Err(fault) }
@@ -287,7 +286,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             discard done6
         } else {
             if renew {
-                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("There is no saved expired device request to renew")))
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("There is no saved expired device request to renew")))
             }
         }
         const done4 = self.Check() else fault { return .Err(fault) }
@@ -315,7 +314,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
 
     fn Payload(self, keys VaultKeys, recovery bool) Result<jsondoc.Object, values.Fault> {
         if keys.Enrollment().IsNull() {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The device has no signed enrollment")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device has no signed enrollment")))
         }
         const result = jsondoc.NewObject()
         const got = keys.Root(keys.Enrollment().Epoch()) else fault { return .Err(fault) }
@@ -353,7 +352,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
     fn Encrypt(self, keys VaultKeys, info jsondoc.Object, secret values.Octets, plain jsondoc.Object) Result<jsondoc.Object, values.Fault> {
         const nonce = VaultRandom(12)
         if nonce.IsNull() {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't create the device code nonce")))
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create the device code nonce")))
         }
         info.SetStringMember("nonce", values.EncodeBase64(nonce))
         const aad = VaultEnrollmentEncode(info)
@@ -361,7 +360,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const key = VaultDerive(secret, values.OctetsOfText(self.Scope()), values.OctetsOfText("browser-enrollment-v1\n" + got + "\n" + keys.Dataset()))
         const encrypted = VaultSeal(key, nonce, aad, VaultEnrollmentEncode(plain))
         if encrypted.IsNull() {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't encrypt the device keys")))
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't encrypt the device keys")))
         }
         const document = jsondoc.NewObject()
         document.SetStringMember("header", values.EncodeBase64(aad))
@@ -414,7 +413,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             holds7 = got11 <= 0
         }
         if holds7 {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The encrypted device code belongs to another profile or account")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The encrypted device code belongs to another profile or account")))
         }
         const got12 = VaultEnrollmentText(info, "dataset") else fault { return .Err(fault) }
         const key = VaultDerive(secret, values.OctetsOfText(self.Scope()), values.OctetsOfText("browser-enrollment-v1\n" + kind + "\n" + got12))
@@ -422,7 +421,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const got14 = VaultEnrollmentBinary(document, "encrypted") else fault { return .Err(fault) }
         const plain = VaultOpen(key, got13, aad, got14)
         if plain.IsNull() {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Couldn't decrypt the device code")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Couldn't decrypt the device code")))
         }
         const got15 = VaultEnrollmentParse(plain) else fault { return .Err(fault) }
         return .Ok(got15.Clone())
@@ -456,7 +455,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             holds4 = roster.RootCommitment() != got9
         }
         if holds4 {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The root key does not match the signed device approval")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The root key does not match the signed device approval")))
         }
         return .Ok(roster)
     }
@@ -581,7 +580,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const ephemeral = VaultExchangeKey()
         const shared = VaultExchange(ephemeral, exchange)
         if shared.IsNull() {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The requested device key is invalid")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The requested device key is invalid")))
         }
         var chosen String = ""
         if request.IsNull() {
@@ -609,7 +608,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
 
     fn RecoveryPacket(self, keys VaultKeys) Result<jsondoc.Object, values.Fault> {
         if keys.Recovery().IsNull() || keys.Authority().IsNull() {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("Only the administrator can prepare recovery")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Only the administrator can prepare recovery")))
         }
         const got = self.Header(keys, "recovery", "", "", 0) else fault { return .Err(fault) }
         const got2 = self.Payload(keys, true) else fault { return .Err(fault) }
@@ -645,14 +644,14 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const done = self.Check() else fault { return .Err(fault) }
         discard done
         if sync.Keys().Authority().IsNull() {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("Use the administrator device to create a recovery key")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Use the administrator device to create a recovery key")))
         }
         const got = sync.Keys().Copy() else fault { return .Err(fault) }
         const keys = got.Clone()
         const found = keys.Recovery()
         keys.SetRecovery(found.Clone() if !found.IsNull() else VaultRandom(32))
         if keys.Recovery().IsNull() {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't create the recovery key")))
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create the recovery key")))
         }
         const got2 = sync.Ledger().Roster() else fault { return .Err(fault) }
         const got3 = keys.Root(sync.Ledger().Epoch()) else fault { return .Err(fault) }
@@ -666,7 +665,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const got4 = sync.Ledger().Saved(false) else fault { return .Err(fault) }
         const records = got4.Clone()
         if records.Size() == 0 {
-            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("Sync this profile before creating its recovery key")))
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("Sync this profile before creating its recovery key")))
         }
         var checkpoint = NoVaultRecord()
         var sequence u64 = 0
@@ -679,7 +678,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             }
         }
         if checkpoint.IsNull() {
-            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("Sync the current encryption epoch before creating recovery")))
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("Sync the current encryption epoch before creating recovery")))
         }
         const done5 = self.Distribute(keys, checkpoint, cancel) else fault { return .Err(fault) }
         discard done5
@@ -701,7 +700,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const done2 = sync.CheckScope() else fault { return .Err(fault) }
         discard done2
         if sync.Keys().Authority().IsNull() {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("Only the administrator can approve a device")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Only the administrator can approve a device")))
         }
         const done3 = sync.ReloadKeys() else fault { return .Err(fault) }
         discard done3
@@ -709,7 +708,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const info = got.Clone()
         const got2 = self.RequestFingerprint(request) else fault { return .Err(fault) }
         if got2 != values.Down(cells.Strip(trustedRequest)) {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("Verify the request fingerprint on the new device before approving")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Verify the request fingerprint on the new device before approving")))
         }
         const got3 = VaultEnrollmentText(info, "nonce") else fault { return .Err(fault) }
         const nonce = strings.Copy(got3)
@@ -735,12 +734,12 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
                 holds2 = values.ValueOr<values.Octets>(keys.Peers().Get(writer), values.NoOctets()).Compare(got8) != 0
             }
             if holds2 {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The pending approval belongs to another device")))
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The pending approval belongs to another device")))
             }
         } else {
             const got6 = sync.Ledger().Roster() else fault { return .Err(fault) }
             if !values.ValueOr<values.Octets>(got6.Devices().Get(writer), values.NoOctets()).IsNull() {
-                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The requested device is already enrolled")))
+                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The requested device is already enrolled")))
             }
             const got7 = sync.Keys().Copy() else fault { return .Err(fault) }
             keys = got7.Clone()
@@ -750,7 +749,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             const got8 = sync.Ledger().Roster() else fault { return .Err(fault) }
             for enrolled in got8.Devices().Keys().Items() {
                 if values.ValueOr<values.Octets>(keys.Peers().Get(enrolled), values.NoOctets()).IsNull() {
-                    return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.Tr("An existing device has no exchange key. Recover or re-enroll it before adding another device")))
+                    return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", Tr("An existing device has no exchange key. Recover or re-enroll it before adding another device")))
                 }
             }
             const got9 = VaultEnrollmentBinary(info, "exchange") else fault { return .Err(fault) }
@@ -766,7 +765,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             discard retired.Add(sync.Ledger().Epoch())
             const root = VaultRandom(32)
             if root.IsNull() {
-                return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't create the new encryption root")))
+                return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create the new encryption root")))
             }
             const got13 = sync.Ledger().Roster() else fault { return .Err(fault) }
             const got14 = VaultRosterIssue(keys.Authority(), keys.Dataset(), values.NewUuid(), self.Scope(), got13.Revision() + 1, devices, root, retired) else fault { return .Err(fault) }
@@ -782,7 +781,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             const got17 = sync.Snapshot() else fault { return .Err(fault) }
             discard prepared.BindText(2, platform.ComputeForOctets(platform.ChecksumType.Sha256, VaultAuthenticate(sync.Keys().Signing(), got17)))
             if prepared.Step() != sqlite.Done() {
-                return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("The pending approval was not retained")))
+                return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The pending approval was not retained")))
             }
         }
         const got6 = self.Invitation(nonce) else fault { return .Err(fault) }
@@ -791,7 +790,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const got7 = sync.Snapshot() else fault { return .Err(fault) }
         const snapshot = got7.Clone()
         if !cells.IsText(row.ColumnText(4), platform.ComputeForOctets(platform.ChecksumType.Sha256, VaultAuthenticate(sync.Keys().Signing(), snapshot))) {
-            return .Err(values.NewFault("GLib.IOError.BUSY", i18n.Tr("Browser data changed during approval. Keep the pending request and retry after syncing")))
+            return .Err(values.NewFault("GLib.IOError.BUSY", Tr("Browser data changed during approval. Keep the pending request and retry after syncing")))
         }
         const pendingPath = values.JoinPath([self.Directory(), strings.Copy(nonce), "journal.sqlite"])
         const got8 = NewVaultLedger(pendingPath, keys.Dataset(), keys.Writer(), self.Scope(), keys.Administrator()) else fault { return .Err(fault) }
@@ -813,10 +812,10 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
                 const got10 = keys.Root(staged.Epoch()) else fault { return .Err(fault) }
                 const got11 = staged.ReopenSaved(record, got10, false) else fault { return .Err(fault) }
                 if got11.Compare(snapshot) != 0 {
-                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The prepared approval snapshot changed")))
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The prepared approval snapshot changed")))
                 }
             } else {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The prepared approval contains repeated snapshots")))
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The prepared approval contains repeated snapshots")))
             }
         }
         const got10 = VaultTransportOpen(self.Account(), staged, self.Profile().IdValue(), values.JoinPath([self.Directory(), strings.Copy(nonce), "spool"]), cancel) else fault { return .Err(fault) }
@@ -835,7 +834,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             discard retained.BindText(1, nonce)
             discard retained.BindOptionalText(2, response)
             if retained.Step() != sqlite.Done() {
-                return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("The encrypted approval could not be retained")))
+                return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The encrypted approval could not be retained")))
             }
         }
         const done7 = self.Check() else fault { return .Err(fault) }
@@ -847,14 +846,14 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         } else {
             const got12 = sync.Ledger().Roster() else fault { return .Err(fault) }
             if got12.Document().Compare(keys.Enrollment().Document()) != 0 {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The retained approval differs from the active roster")))
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The retained approval differs from the active roster")))
             }
         }
         const got12 = self.Statement("UPDATE invitations SET state=2 WHERE nonce=?1") else fault { return .Err(fault) }
         const consumed = got12.Clone()
         discard consumed.BindText(1, nonce)
         if consumed.Step() != sqlite.Done() {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("The invitation completion was not retained")))
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The invitation completion was not retained")))
         }
         return .Ok(cells.OrEmpty(response))
     }
@@ -901,7 +900,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
                 holds6 = entry.Name != "commit." + format.I64(got10) + ".sbc"
             }
             if holds6 {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid committed device setup state")))
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid committed device setup state")))
             }
             const got11 = VaultEnrollmentBinary(info, "roster") else fault { return .Err(fault) }
             const got12 = VaultEnrollmentBinary(info, "roster-signature") else fault { return .Err(fault) }
@@ -923,7 +922,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
                 holds9 = platform.ComputeForOctets(platform.ChecksumType.Sha256, roster.Document()) != got16
             }
             if holds9 || !revisions.Add(format.I64(roster.Revision())) {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The committed device roster is inconsistent or repeated")))
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The committed device roster is inconsistent or repeated")))
             }
             var holds10 = latest.IsNull()
             if !holds10 {
@@ -949,19 +948,19 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             const got = cancel.Check() else fault { return .Err(fault) }
         }
         if sync.Keys().Authority().IsNull() {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("Only the administrator can retrieve a device approval")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Only the administrator can retrieve a device approval")))
         }
         const got = self.RequestInfo(request, false) else fault { return .Err(fault) }
         const info = got.Clone()
         const got2 = self.RequestFingerprint(request) else fault { return .Err(fault) }
         if got2 != values.Down(cells.Strip(trustedRequest)) {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("Verify the request fingerprint on the new device before retrieving approval")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Verify the request fingerprint on the new device before retrieving approval")))
         }
         const got3 = VaultEnrollmentText(info, "nonce") else fault { return .Err(fault) }
         const got4 = self.Invitation(got3) else fault { return .Err(fault) }
         const row = got4.Clone()
         if row.Step() != sqlite.Row() || row.ColumnInt(2) != 2 || !cells.IsText(row.ColumnText(0), request) || cells.IsText(row.ColumnText(3), "") {
-            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("This device has no completed approval to retrieve")))
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("This device has no completed approval to retrieve")))
         }
         const response = row.ColumnText(3)
         const done3 = sync.ReloadKeys() else fault { return .Err(fault) }
@@ -973,7 +972,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const got7 = self.Latest(drive, folder, sync.Keys().Administrator(), sync.Keys().Dataset(), cancel) else fault { return .Err(fault) }
         const current = got7.Clone()
         if current.IsNull() {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The retained approval has no authenticated account acknowledgement")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The retained approval has no authenticated account acknowledgement")))
         }
         const got8 = VaultEnrollmentBinary(current, "roster") else fault { return .Err(fault) }
         const got9 = VaultEnrollmentBinary(current, "roster-signature") else fault { return .Err(fault) }
@@ -981,7 +980,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const roster = got10.Clone()
         const got11 = sync.Ledger().Roster() else fault { return .Err(fault) }
         if roster.Revision() < got11.Revision() {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The account returned an older device roster")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The account returned an older device roster")))
         }
         const done4 = self.Check() else fault { return .Err(fault) }
         discard done4
@@ -989,7 +988,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             const got12 = cancel.Check() else fault { return .Err(fault) }
         }
         if sync.Keys().Authority().IsNull() {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The administrator authorization changed")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The administrator authorization changed")))
         }
         const got12 = self.RequestInfo(request, false) else fault { return .Err(fault) }
         const got13 = VaultEnrollmentCode(cells.OrEmpty(response), "SBRA1:") else fault { return .Err(fault) }
@@ -1056,7 +1055,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             holds10 = got31.Compare(got32) != 0
         }
         if holds10 {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The retained approval differs from the original device request")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The retained approval differs from the original device request")))
         }
         const got33 = VaultEnrollmentText(header, "epoch") else fault { return .Err(fault) }
         var holds11 = got33 != roster.Epoch()
@@ -1080,7 +1079,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             holds14 = values.ValueOr<values.Octets>(sync.Keys().Peers().Get(writer), values.NoOctets()).Compare(got37) != 0
         }
         if holds14 {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("This approval is no longer current. Obtain a new request from the device")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("This approval is no longer current. Obtain a new request from the device")))
         }
         return .Ok(cells.OrEmpty(response))
     }
@@ -1104,17 +1103,17 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
 
     fn Peers(self, keys VaultKeys, plain jsondoc.Object, roster VaultRoster) Result<bool, values.Fault> {
         if !plain.HasMember("peers") || plain.GetMember("peers").GetNodeType() != jsondoc.NodeType.Object {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The device exchange roster is missing")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device exchange roster is missing")))
         }
         const peers = plain.GetObjectMember("peers")
         if peers.GetSize() != values.UintOfI32(roster.Devices().Size()) {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The device exchange roster is incomplete")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device exchange roster is incomplete")))
         }
         for writer in peers.GetMembers().Items() {
             const got = VaultEnrollmentBinary(peers, writer) else fault { return .Err(fault) }
             const key = got.Clone()
             if values.ValueOr<values.Octets>(roster.Devices().Get(writer), values.NoOctets()).IsNull() || VaultExchange(keys.Exchange(), key).IsNull() {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid enrolled device exchange key")))
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid enrolled device exchange key")))
             }
             keys.Peers().Set(strings.Copy(writer), key.Clone())
         }
@@ -1138,17 +1137,17 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const got7 = sync.Ledger().Roster() else fault { return .Err(fault) }
         const previous = got7.Clone()
         if roster.Revision() < previous.Revision() {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The account returned an older device roster")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The account returned an older device roster")))
         }
         if roster.Revision() == previous.Revision() {
             if roster.Document().Compare(previous.Document()) != 0 {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The account returned another roster at the same revision")))
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The account returned another roster at the same revision")))
             }
             return .Ok(true)
         }
         const member = values.ValueOr<values.Octets>(roster.Devices().Get(sync.Keys().Writer()), values.NoOctets())
         if member.IsNull() || member.Compare(VaultPublicKey(sync.Keys().Signing())) != 0 {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("This device was removed. Its old encryption keys cannot open future changes")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("This device was removed. Its old encryption keys cannot open future changes")))
         }
         const got8 = self.Blob(drive, folder, "device." + format.I64(roster.Revision()) + "." + sync.Keys().Writer() + ".sbe", cancel) else fault { return .Err(fault) }
         const packet = got8.Clone()
@@ -1179,12 +1178,12 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             holds4 = got16.Compare(VaultExchangePublic(sync.Keys().Exchange())) != 0
         }
         if holds4 {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The new encryption root is not addressed to this device")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The new encryption root is not addressed to this device")))
         }
         const got17 = VaultEnrollmentBinary(header, "exchange") else fault { return .Err(fault) }
         const shared = VaultExchange(sync.Keys().Exchange(), got17)
         if shared.IsNull() {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid device update exchange key")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device update exchange key")))
         }
         var info = jsondoc.NoObject()
         const got18 = self.Decrypt(packet, sync.Keys().Administrator(), shared, "update", &info) else fault { return .Err(fault) }
@@ -1197,7 +1196,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             holds5 = got20 != ""
         }
         if holds5 {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The device root update differs from the committed roster")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device root update differs from the committed roster")))
         }
         const got21 = sync.Keys().Copy() else fault { return .Err(fault) }
         const keys = got21.Clone()
@@ -1232,14 +1231,14 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         } else {
             const got2 = active.Roster() else fault { return .Err(fault) }
             if got2.Document().Compare(keys.Enrollment().Document()) != 0 {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The active recovery journal differs from its prepared roster")))
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The active recovery journal differs from its prepared roster")))
             }
             var retained = false
             const got3 = active.Saved(false) else fault { return .Err(fault) }
             for record in got3.Items() {
                 if record.IdValue() == snapshot.IdValue() {
                     if record.Bytes().Compare(snapshot.Bytes()) != 0 {
-                        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The retained recovery snapshot changed")))
+                        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The retained recovery snapshot changed")))
                     }
                     retained = true
                 }
@@ -1290,7 +1289,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
                 Some(raised): {
                     if raised.Matches("GLib.IOError.NOT_FOUND") {
                         const e = raised.Clone()
-                        return .Err(values.NewFault("GLib.IOError.EXISTS", i18n.Tr("This profile already has authorized keys. Recovery requires a new profile")))
+                        return .Err(values.NewFault("GLib.IOError.EXISTS", Tr("This profile already has authorized keys. Recovery requires a new profile")))
                     } else {
                         return .Err(raised.Clone())
                     }
@@ -1298,7 +1297,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
                 None: {}
             }
             if pending.Enrollment().IsNull() || activeKeys.Enrollment().IsNull() || pending.Recovery().IsNull() || pending.Writer() != activeKeys.Writer() || pending.Enrollment().Document().Compare(activeKeys.Enrollment().Document()) != 0 {
-                return .Err(values.NewFault("GLib.IOError.EXISTS", i18n.Tr("This profile already has authorized keys. Recovery requires a new profile")))
+                return .Err(values.NewFault("GLib.IOError.EXISTS", Tr("This profile already has authorized keys. Recovery requires a new profile")))
             }
         }
         const got = VaultEnrollmentCode(recovery, "SBR1:") else fault { return .Err(fault) }
@@ -1330,7 +1329,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             holds5 = !VaultRosterValidPublicKey(got7)
         }
         if holds5 {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The recovery capability belongs to another account or profile")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The recovery capability belongs to another account or profile")))
         }
         const got8 = VaultEnrollmentText(code, "dataset") else fault { return .Err(fault) }
         const dataset = strings.Copy(got8)
@@ -1343,7 +1342,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const got12 = self.Latest(drive, folder, administrator, dataset, cancel) else fault { return .Err(fault) }
         const committed = got12.Clone()
         if committed.IsNull() {
-            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("This dataset has no committed recovery state")))
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("This dataset has no committed recovery state")))
         }
         const got13 = VaultEnrollmentNumber(committed, "revision") else fault { return .Err(fault) }
         const got14 = self.Blob(drive, folder, "recovery." + format.I64(got13) + ".sbr", cancel) else fault { return .Err(fault) }
@@ -1366,7 +1365,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             holds7 = VaultPublicKey(got20).Compare(administrator) != 0
         }
         if holds7 {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The recovery authority differs from the committed roster")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The recovery authority differs from the committed roster")))
         }
         var keys = NoVaultKeys()
         var failure2 Option<values.Fault> = .None
@@ -1403,7 +1402,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
                 holds9 = got22.Compare(got23) != 0
             }
             if holds9 {
-                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The committed recovery does not match this profile's pending identity")))
+                return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The committed recovery does not match this profile's pending identity")))
             }
             const got24 = NewVaultLedger(values.JoinPath([self.Directory(), keys.Writer(), "recovery-ready.sqlite"]), dataset, keys.Writer(), self.Scope(), administrator) else fault { return .Err(fault) }
             const prepared = got24.Clone()
@@ -1420,7 +1419,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
                 holds11 = platform.ComputeForOctets(platform.ChecksumType.Sha256, saved.At(0).Bytes()) != got27
             }
             if holds11 {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The committed recovery has no matching durable snapshot")))
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The committed recovery has no matching durable snapshot")))
             }
             const got28 = VaultTransportOpen(self.Account(), prepared, self.Profile().IdValue(), values.JoinPath([self.Directory(), keys.Writer(), "send"]), cancel) else fault { return .Err(fault) }
             const outgoing = got28.Clone()
@@ -1432,7 +1431,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             return .Ok(got29.Clone())
         }
         if !activeKeys.IsNull() {
-            return .Err(values.NewFault("GLib.IOError.EXISTS", i18n.Tr("This profile already has authorized keys. Recovery requires a new profile")))
+            return .Err(values.NewFault("GLib.IOError.EXISTS", Tr("This profile already has authorized keys. Recovery requires a new profile")))
         }
         if keys.Epochs().Size() == 0 {
             const got21 = VaultEnrollmentBinary(plain, "authority") else fault { return .Err(fault) }
@@ -1451,7 +1450,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             discard retired.Add(roster.Epoch())
             const root = VaultRandom(32)
             if root.IsNull() || roster.Revision() == values.HighestLong() {
-                return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't create a fresh recovery epoch")))
+                return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create a fresh recovery epoch")))
             }
             const got24 = VaultRosterIssue(keys.Authority(), dataset, values.NewUuid(), self.Scope(), roster.Revision() + 1, devices, root, retired) else fault { return .Err(fault) }
             const done4 = keys.Authorize(got24, administrator, root, keys.Authority()) else fault { return .Err(fault) }
@@ -1465,7 +1464,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
                 holds8 = keys.Recovery().Compare(got21) != 0
             }
             if holds8 || keys.Enrollment().IsNull() || keys.Enrollment().Revision() != roster.Revision() + 1 {
-                return .Err(values.NewFault("GLib.IOError.BUSY", i18n.Tr("Recovery state changed. Keep this profile's pending keys and obtain the current recovery capability")))
+                return .Err(values.NewFault("GLib.IOError.BUSY", Tr("Recovery state changed. Keep this profile's pending keys and obtain the current recovery capability")))
             }
         }
         const got21 = NewVaultLedger(values.JoinPath([self.Directory(), keys.Writer(), "recovery-source.sqlite"]), dataset, keys.Writer(), self.Scope(), administrator) else fault { return .Err(fault) }
@@ -1498,7 +1497,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             }
         }
         if !checkpoint {
-            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Tr("The committed recovery snapshot is missing")))
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("The committed recovery snapshot is missing")))
         }
         const got27 = NewVaultLedger(values.JoinPath([self.Directory(), keys.Writer(), "recovery-ready.sqlite"]), dataset, keys.Writer(), self.Scope(), administrator) else fault { return .Err(fault) }
         const prepared = got27.Clone()
@@ -1518,7 +1517,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             if saved.Size() == 1 {
                 snapshot = saved.At(0)
             } else {
-                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Recovery contains repeated prepared snapshots")))
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Recovery contains repeated prepared snapshots")))
             }
         }
         const got29 = VaultTransportOpen(self.Account(), prepared, self.Profile().IdValue(), values.JoinPath([self.Directory(), keys.Writer(), "send"]), cancel) else fault { return .Err(fault) }
@@ -1548,7 +1547,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const got6 = VaultEnrollmentBinary(header, "administrator") else fault { return .Err(fault) }
         const administrator = got6.Clone()
         if !VaultRosterValidPublicKey(administrator) || VaultEnrollmentFingerprint(administrator) != values.Down(cells.Strip(trustedFingerprint)) {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("Verify the administrator fingerprint on the trusted device before accepting")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Verify the administrator fingerprint on the trusted device before accepting")))
         }
         const got7 = VaultEnrollmentVerified(wrapper, administrator) else fault { return .Err(fault) }
         document = got7.Clone()
@@ -1562,7 +1561,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const got12 = self.Invitation(nonce) else fault { return .Err(fault) }
         const row = got12.Clone()
         if row.Step() != sqlite.Row() || row.ColumnInt(2) == 2 {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("This device invitation is absent or already used")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("This device invitation is absent or already used")))
         }
         const got13 = self.RequestInfo(cells.OrEmpty(row.ColumnText(0)), false) else fault { return .Err(fault) }
         const request = got13.Clone()
@@ -1588,12 +1587,12 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             holds4 = got17 != got18
         }
         if holds4 {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The approval does not match this pending device request")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The approval does not match this pending device request")))
         }
         const got19 = VaultEnrollmentBinary(header, "exchange") else fault { return .Err(fault) }
         const shared = VaultExchange(keys.Exchange(), got19)
         if shared.IsNull() {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid approval exchange key")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid approval exchange key")))
         }
         var info = jsondoc.NoObject()
         const got20 = self.Decrypt(wrapper, administrator, shared, "approval", &info) else fault { return .Err(fault) }
@@ -1602,7 +1601,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const roster = got21.Clone()
         const got22 = VaultEnrollmentText(plain, "authority") else fault { return .Err(fault) }
         if got22 != "" {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("A paired device must not inherit the administrator private key")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("A paired device must not inherit the administrator private key")))
         }
         const got23 = self.Drive(cancel) else fault { return .Err(fault) }
         const drive = got23
@@ -1611,14 +1610,14 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const got25 = self.Latest(drive, folder, administrator, roster.Dataset(), cancel) else fault { return .Err(fault) }
         const current = got25.Clone()
         if current.IsNull() {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The device approval has no authenticated account acknowledgement")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The device approval has no authenticated account acknowledgement")))
         }
         const got26 = VaultEnrollmentBinary(current, "roster") else fault { return .Err(fault) }
         const got27 = VaultEnrollmentBinary(current, "roster-signature") else fault { return .Err(fault) }
         const got28 = VaultRosterParse(got26, got27, administrator) else fault { return .Err(fault) }
         const committed = got28.Clone()
         if committed.Document().Compare(roster.Document()) != 0 {
-            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", i18n.Tr("The device roster changed after this approval. Obtain a current approval from the trusted device")))
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The device roster changed after this approval. Obtain a current approval from the trusted device")))
         }
         const done2 = self.Check() else fault { return .Err(fault) }
         discard done2
@@ -1632,7 +1631,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const done4 = self.Peers(keys, plain, roster) else fault { return .Err(fault) }
         discard done4
         if values.ValueOr<values.Octets>(keys.Peers().Get(keys.Writer()), values.NoOctets()).Compare(VaultExchangePublic(keys.Exchange())) != 0 {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The enrolled exchange key differs from the pending request")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The enrolled exchange key differs from the pending request")))
         }
         const done5 = keys.Save(self.Account(), self.Profile()) else fault { return .Err(fault) }
         discard done5
@@ -1645,7 +1644,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         discard consumed.BindText(1, nonce)
         discard consumed.BindText(2, response)
         if consumed.Step() != sqlite.Done() {
-            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("The accepted invitation was not retained")))
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The accepted invitation was not retained")))
         }
         return .Ok(sync)
     }
@@ -1677,14 +1676,14 @@ fn NewVaultEnrollment(account sinty.Account, profile Profile) Result<VaultEnroll
     made.SetScope(strings.Copy(got))
     made.SetDirectory(values.JoinPath([profile.DataDir(), "sync", made.Scope(), "enrollment"]))
     if values.MakeDirectories(made.Directory()) != 0 {
-        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't create the device setup directory")))
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create the device setup directory")))
     }
     const path = values.JoinPath([made.Directory(), "invitations.sqlite"])
     var made2 = sqlite.NilDatabase()
     const code = sqlite.OpenV2(path, &made2, (sqlite.OpenReadWrite() | sqlite.OpenCreate()) | sqlite.OpenFullMutex(), "")
     made.SetDb(made2.Clone())
     if code != sqlite.Ok() || gio.Chmod(path, 384) != 0 {
-        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("The device setup state could not be protected")))
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The device setup state could not be protected")))
     }
     discard made.Db().BusyTimeout(2000)
     const done = made.Execute("PRAGMA synchronous=FULL") else fault { return .Err(fault) }
@@ -1716,11 +1715,11 @@ fn VaultEnrollmentEncode(object jsondoc.Object) values.Octets {
 
 fn VaultEnrollmentParse(bytes values.Octets) Result<jsondoc.Object, values.Fault> {
     if bytes.Size() == 0 || bytes.Size() > 262144 {
-        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The device code is too large or empty")))
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device code is too large or empty")))
     }
     for c in bytes.Items() {
         if i32.From(c) == 0 {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid device code encoding")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device code encoding")))
         }
     }
     const parser = jsondoc.NewParser()
@@ -1734,27 +1733,27 @@ fn VaultEnrollmentParse(bytes values.Octets) Result<jsondoc.Object, values.Fault
     }
     match failure {
         Some(e): {
-            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Couldn't read the device code")))
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Couldn't read the device code")))
         }
         None: {}
     }
     const node = parser.GetRoot()
     if node.IsNull() || node.GetNodeType() != jsondoc.NodeType.Object {
-        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid device code")))
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device code")))
     }
     return .Ok(node.GetObject())
 }
 
 fn VaultEnrollmentText(object jsondoc.Object, key String) Result<String, values.Fault> {
     if !object.HasMember(key) || object.GetMember(key).GetNodeType() != jsondoc.NodeType.Value || object.GetMember(key).GetValueKind() != jsondoc.ValueKind.Text {
-        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The device code is incomplete")))
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device code is incomplete")))
     }
     return .Ok(object.GetStringMember(key))
 }
 
 fn VaultEnrollmentNumber(object jsondoc.Object, key String) Result<i64, values.Fault> {
     if !object.HasMember(key) || object.GetMember(key).GetNodeType() != jsondoc.NodeType.Value || object.GetMember(key).GetValueKind() != jsondoc.ValueKind.Int {
-        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid device code version")))
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device code version")))
     }
     return .Ok(object.GetIntMember(key))
 }
@@ -1763,11 +1762,11 @@ fn VaultEnrollmentBinary(object jsondoc.Object, key String) Result<values.Octets
     const got = VaultEnrollmentText(object, key) else fault { return .Err(fault) }
     const valueValue = strings.Copy(got)
     if cells.Length(valueValue) > 350000 {
-        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The device code is too large")))
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device code is too large")))
     }
     const result = values.DecodeBase64(valueValue)
     if values.EncodeBase64(result) != valueValue {
-        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid device code encoding")))
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device code encoding")))
     }
     return .Ok(result)
 }
@@ -1775,12 +1774,12 @@ fn VaultEnrollmentBinary(object jsondoc.Object, key String) Result<values.Octets
 fn VaultEnrollmentCode(input String, prefix String) Result<jsondoc.Object, values.Fault> {
     const valueValue = cells.Strip(input)
     if !strings.StartsWith(valueValue, prefix) || cells.Length(valueValue) > 500000 {
-        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("This is not the expected device code")))
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("This is not the expected device code")))
     }
     const body = cells.Substring(valueValue, cells.Length(prefix), -1)
     const bytes = values.DecodeBase64(body)
     if values.EncodeBase64(bytes) != body {
-        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("Invalid device code encoding")))
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device code encoding")))
     }
     const got = VaultEnrollmentParse(bytes) else fault { return .Err(fault) }
     return .Ok(got.Clone())
@@ -1798,7 +1797,7 @@ fn VaultEnrollmentSigned(object jsondoc.Object, key values.Octets) Result<jsondo
     const document = VaultEnrollmentEncode(object)
     const signature = VaultSign(key, document)
     if signature.IsNull() {
-        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't sign the device code")))
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't sign the device code")))
     }
     const result = jsondoc.NewObject()
     result.SetStringMember("document", values.EncodeBase64(document))
@@ -1811,7 +1810,7 @@ fn VaultEnrollmentVerified(wrapper jsondoc.Object, key values.Octets) Result<jso
     const document = got.Clone()
     const got2 = VaultEnrollmentBinary(wrapper, "signature") else fault { return .Err(fault) }
     if !VaultVerify(key, document, got2) {
-        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", i18n.Tr("The device code signature is invalid")))
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device code signature is invalid")))
     }
     const got3 = VaultEnrollmentParse(document) else fault { return .Err(fault) }
     return .Ok(got3.Clone())

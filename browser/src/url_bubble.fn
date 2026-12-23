@@ -363,25 +363,25 @@ struct UrlBubble implements cells.Handle<UrlBubble> {
         match subject {
             Secure: {
                 icon = .Some("channel-secure-symbolic")
-                tip = .Some(i18n.Tr("Connection Is Secure"))
+                tip = .Some(Tr("Connection Is Secure"))
             }
             Insecure: {
                 icon = .Some("channel-insecure-symbolic")
-                tip = .Some(i18n.Tr("Connection Is Not Secure"))
+                tip = .Some(Tr("Connection Is Not Secure"))
                 self.base().AddCssClass("insecure")
             }
             Broken: {
                 icon = .Some("security-low-symbolic")
-                tip = .Some(i18n.Tr("Certificate Not Trusted"))
+                tip = .Some(Tr("Certificate Not Trusted"))
                 self.base().AddCssClass("insecure")
             }
             Local: {
                 icon = .Some("computer-symbolic")
-                tip = .Some(i18n.Tr("Local Page"))
+                tip = .Some(Tr("Local Page"))
             }
             _: {
                 icon = .Some("browser-private-symbolic") if tab.IsPrivate() else .Some("system-search-symbolic")
-                tip = .Some(i18n.Tr("Private Browsing")) if tab.IsPrivate() else .Some(i18n.Tr("Search or enter address"))
+                tip = .Some(Tr("Private Browsing")) if tab.IsPrivate() else .Some(Tr("Search or enter address"))
             }
         }
         self.SecurityIcon().SetFromIconName(cells.OrEmpty(icon))
@@ -404,7 +404,7 @@ struct UrlBubble implements cells.Handle<UrlBubble> {
         self.BookmarkButton().SetVisible(bookmarkable)
         const starred = bookmarkable && !self.Services().Store().BookmarkForUrl(tab.Uri()).IsNull()
         values.Must(values.Must(self.BookmarkButton().GetChild()).AsImage()).SetFromIconName("starred-symbolic" if starred else "non-starred-symbolic")
-        self.BookmarkButton().SetTooltipText(i18n.Tr("Edit Bookmark") if starred else i18n.Tr("Bookmark This Page"))
+        self.BookmarkButton().SetTooltipText(Tr("Edit Bookmark") if starred else Tr("Bookmark This Page"))
         if starred {
             self.BookmarkButton().AddCssClass("active")
         } else {
@@ -603,11 +603,11 @@ struct UrlBubble implements cells.Handle<UrlBubble> {
         const kind = AddressClassify(query)
         const typed = AddressNormalize(query, engine)
         if kind == AddressKind.Url || kind == AddressKind.Internal {
-            self.Items().Add(NewSuggestion(SuggestionKind.Go, AddressFullDisplay(typed), i18n.Tr("Open Address"), cells.OrEmpty(typed), "go-next-symbolic"))
+            self.Items().Add(NewSuggestion(SuggestionKind.Go, AddressFullDisplay(typed), Tr("Open Address"), cells.OrEmpty(typed), "go-next-symbolic"))
             discard seen.Add(cells.OrEmpty(typed))
-            self.Items().Add(NewSuggestion(SuggestionKind.Search, query, i18n.Fill1(i18n.Tr("Search with %s"), engine.Name()), engine.UrlFor(query), "system-search-symbolic"))
+            self.Items().Add(NewSuggestion(SuggestionKind.Search, query, i18n.Fill1(Tr("Search with %s"), engine.Name()), engine.UrlFor(query), "system-search-symbolic"))
         } else {
-            self.Items().Add(NewSuggestion(SuggestionKind.Search, query, i18n.Fill1(i18n.Tr("Search with %s"), engine.Name()), cells.OrEmpty(typed), "system-search-symbolic"))
+            self.Items().Add(NewSuggestion(SuggestionKind.Search, query, i18n.Fill1(Tr("Search with %s"), engine.Name()), cells.OrEmpty(typed), "system-search-symbolic"))
         }
         if !self.TabMatcher().IsNull() {
             var n = 0
@@ -677,7 +677,7 @@ struct UrlBubble implements cells.Handle<UrlBubble> {
         }
         box.Append(labels)
         if item.Kind() == SuggestionKind.Tab {
-            const hint = sit.NewLabel(i18n.Tr("Switch to Tab"))
+            const hint = sit.NewLabel(Tr("Switch to Tab"))
             hint.AddCssClass("dim-label")
             hint.AddCssClass("caption")
             box.Append(hint)
@@ -750,12 +750,12 @@ fn NewUrlBubble(servicesValue Services) UrlBubble {
     made.SecurityButton().AddCssClass("browser-url-icon")
     made.SetSecurityIcon(sit.NewImageFromIconName("system-search-symbolic"))
     made.SecurityButton().SetChild(made.SecurityIcon())
-    made.SecurityButton().SetTooltipText(i18n.Tr("Site Settings"))
+    made.SecurityButton().SetTooltipText(Tr("Site Settings"))
     made.SecurityButton().SetValign(sit.Align.Center)
     row.Append(made.SecurityButton())
     made.SetEntry(sit.NewText())
     made.Entry().SetHexpand(true)
-    made.Entry().SetPlaceholderText(i18n.Tr("Search or enter address"))
+    made.Entry().SetPlaceholderText(Tr("Search or enter address"))
     made.Entry().AddCssClass("browser-url-entry")
     made.Entry().SetInputPurpose(sit.InputPurpose.Url)
     made.Entry().SetInputHints(sit.InputHintsNoSpellcheck() | sit.InputHintsNoEmoji())
@@ -764,20 +764,20 @@ fn NewUrlBubble(servicesValue Services) UrlBubble {
     made.Entry().SetWidthChars(10)
     made.Entry().SetMaxWidthChars(64)
     row.Append(made.Entry())
-    made.SetPasswordButton(made.SmallButton("dialog-password-symbolic", i18n.Tr("Fill Saved Password")))
+    made.SetPasswordButton(made.SmallButton("dialog-password-symbolic", Tr("Fill Saved Password")))
     row.Append(made.PasswordButton())
     made.SetZoomButton(sit.NewButtonWithLabel("100%"))
     made.ZoomButton().AddCssClass("flat")
     made.ZoomButton().AddCssClass("browser-url-zoom")
-    made.ZoomButton().SetTooltipText(i18n.Tr("Reset Zoom"))
+    made.ZoomButton().SetTooltipText(Tr("Reset Zoom"))
     made.ZoomButton().SetVisible(false)
     made.ZoomButton().SetValign(sit.Align.Center)
     row.Append(made.ZoomButton())
-    made.SetReaderButton(made.SmallButton("browser-reader-symbolic", i18n.Tr("Reader View")))
+    made.SetReaderButton(made.SmallButton("browser-reader-symbolic", Tr("Reader View")))
     row.Append(made.ReaderButton())
-    made.SetSketchButton(made.SmallButton("document-edit-symbolic", i18n.Tr("Sketch on This Page")))
+    made.SetSketchButton(made.SmallButton("document-edit-symbolic", Tr("Sketch on This Page")))
     row.Append(made.SketchButton())
-    made.SetBookmarkButton(made.SmallButton("non-starred-symbolic", i18n.Tr("Bookmark This Page")))
+    made.SetBookmarkButton(made.SmallButton("non-starred-symbolic", Tr("Bookmark This Page")))
     made.BookmarkButton().SetVisible(true)
     row.Append(made.BookmarkButton())
     made.SetList(sit.NewListBox())
@@ -883,7 +883,7 @@ struct SitePopover implements cells.Handle<SitePopover> {
         row.SetIconName(icon)
         const row2 = row
         const ids = cells.TextsOf(["allow", "block"]) if binary else cells.TextsOf(["ask", "allow", "block"])
-        const labels = cells.TextsOf([i18n.Tr("Allow"), i18n.Tr("Block")]) if binary else cells.TextsOf([i18n.Tr("Ask"), i18n.Tr("Allow"), i18n.Tr("Block")])
+        const labels = cells.TextsOf([Tr("Allow"), Tr("Block")]) if binary else cells.TextsOf([Tr("Ask"), Tr("Allow"), Tr("Block")])
         const dropdown = sinty.NewChoiceButtonFromStrings(values.PlainTexts(labels))
         dropdown.Button.SetValign(sit.Align.Center)
         var current = self.Profile().SiteValue(site, key)
@@ -908,11 +908,11 @@ struct SitePopover implements cells.Handle<SitePopover> {
     }
 
     fn AutoplayRow(self, site String) sit.WidgetRef {
-        const row = sinty.NewActionRow(i18n.Tr("Autoplay"), "")
+        const row = sinty.NewActionRow(Tr("Autoplay"), "")
         row.SetIconName("media-playback-start-symbolic")
         const row2 = row
         const ids = cells.TextsOf(["allow", "allow-without-sound", "block"])
-        const dropdown = sinty.NewChoiceButtonFromStrings(values.PlainTexts(cells.TextsOf([i18n.Tr("Allow"), i18n.Tr("Without Sound"), i18n.Tr("Block")])))
+        const dropdown = sinty.NewChoiceButtonFromStrings(values.PlainTexts(cells.TextsOf([Tr("Allow"), Tr("Without Sound"), Tr("Block")])))
         dropdown.Button.SetValign(sit.Align.Center)
         const current = cells.Or(self.Profile().SiteValue(site, "autoplay"), self.Tab().Services().Settings().GetString("autoplay"))
         for i in range(0, ids.Size(), 1) {
@@ -991,16 +991,16 @@ fn NewSitePopover(tab BrowserTab, hasPassword bool) SitePopover {
     const subject = tab.Security()
     match subject {
         Secure: {
-            status = .Some(i18n.Tr("Connection is secure. What you send stays private."))
+            status = .Some(Tr("Connection is secure. What you send stays private."))
         }
         Broken: {
-            status = .Some(i18n.Tr("This site's certificate is not trusted."))
+            status = .Some(Tr("This site's certificate is not trusted."))
         }
         Local: {
-            status = .Some(i18n.Tr("This page is on your computer or local network."))
+            status = .Some(Tr("This page is on your computer or local network."))
         }
         _: {
-            status = .Some(i18n.Tr("Connection is not secure. Don't enter passwords or card details."))
+            status = .Some(Tr("Connection is not secure. Don't enter passwords or card details."))
         }
     }
     const statusLabel = sit.NewLabel(cells.OrEmpty(status))
@@ -1012,16 +1012,16 @@ fn NewSitePopover(tab BrowserTab, hasPassword bool) SitePopover {
     headText.Append(statusLabel)
     head.Append(headText)
     box.Append(head)
-    const permissions = sinty.NewPreferencesGroup(i18n.Tr("Permissions"))
-    permissions.AddRow(made.PermissionRow(site, "camera", i18n.Tr("Camera"), "camera-web-symbolic", false))
-    permissions.AddRow(made.PermissionRow(site, "microphone", i18n.Tr("Microphone"), "audio-input-microphone-symbolic", false))
-    permissions.AddRow(made.PermissionRow(site, "location", i18n.Tr("Location"), "find-location-symbolic", false))
-    permissions.AddRow(made.PermissionRow(site, "notifications", i18n.Tr("Notifications"), "preferences-system-notifications-symbolic", false))
+    const permissions = sinty.NewPreferencesGroup(Tr("Permissions"))
+    permissions.AddRow(made.PermissionRow(site, "camera", Tr("Camera"), "camera-web-symbolic", false))
+    permissions.AddRow(made.PermissionRow(site, "microphone", Tr("Microphone"), "audio-input-microphone-symbolic", false))
+    permissions.AddRow(made.PermissionRow(site, "location", Tr("Location"), "find-location-symbolic", false))
+    permissions.AddRow(made.PermissionRow(site, "notifications", Tr("Notifications"), "preferences-system-notifications-symbolic", false))
     permissions.AddRow(made.AutoplayRow(site))
-    permissions.AddRow(made.PermissionRow(site, "popups", i18n.Tr("Pop-up Windows"), "window-new-symbolic", true))
+    permissions.AddRow(made.PermissionRow(site, "popups", Tr("Pop-up Windows"), "window-new-symbolic", true))
     box.Append(permissions.AsWidget())
-    const website = sinty.NewPreferencesGroup(i18n.Tr("This Website"))
-    const blocker = sinty.NewSwitchRow(i18n.Tr("Content Blocker"), i18n.Tr("Block ads and trackers"), false)
+    const website = sinty.NewPreferencesGroup(Tr("This Website"))
+    const blocker = sinty.NewSwitchRow(Tr("Content Blocker"), Tr("Block ads and trackers"), false)
     blocker.SetActive(!cells.IsText(made.Profile().SiteValue(site, "blocker"), "off"))
     const owner = made.Clone()
     const site2 = strings.Copy(site)
@@ -1031,16 +1031,16 @@ fn NewSitePopover(tab BrowserTab, hasPassword bool) SitePopover {
         tab2.Reload(false)
     })
     website.AddRow(blocker.AsWidget())
-    const zoom = sinty.NewActionRow(i18n.Tr("Zoom"), "")
+    const zoom = sinty.NewActionRow(Tr("Zoom"), "")
     const minus = sit.NewButtonFromIconName("zoom-out-symbolic")
     minus.AddCssClass("flat")
-    minus.SetTooltipText(i18n.Tr("Zoom Out"))
+    minus.SetTooltipText(Tr("Zoom Out"))
     const level = sit.NewLabel(format.I32(values.IntOfF64(numeric.Round(tab.Zoom() * 100.0))) + "%")
     level.AddCssClass("numeric")
     level.SetWidthChars(5)
     const plus = sit.NewButtonFromIconName("zoom-in-symbolic")
     plus.AddCssClass("flat")
-    plus.SetTooltipText(i18n.Tr("Zoom In"))
+    plus.SetTooltipText(Tr("Zoom In"))
     const tab3 = tab.Clone()
     discard minus.OnClicked(fn() void capture($tab3, level) {
         tab3.ZoomStep(-1)
@@ -1056,7 +1056,7 @@ fn NewSitePopover(tab BrowserTab, hasPassword bool) SitePopover {
     zoom.AddSuffix(plus)
     website.AddRow(zoom.AsWidget())
     if hasPassword {
-        const row = sinty.NewActionRow(i18n.Tr("Fill Saved Password"), "")
+        const row = sinty.NewActionRow(Tr("Fill Saved Password"), "")
         row.SetIconName("dialog-password-symbolic")
         const fill = row
         const owner2 = made.Clone()

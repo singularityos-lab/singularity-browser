@@ -3,7 +3,6 @@ package browser
 import sinty.appcore
 import sinty.cells
 import sinty.fibers
-import sinty.i18n
 import sinty.platform
 import sinty.values
 import sinty.webview
@@ -163,7 +162,7 @@ struct ContentBlocker implements cells.Handle<ContentBlocker> {
     /// The list as the server has it, or the copy on disk when nothing of it is loaded yet.
     fn listText(self, url String, id String) Option<String> {
         match self.Download(url) {
-            Some(found): return .Some(found)
+            Some(found): { return .Some(found) }
             None: {}
         }
         if self.Filters().Has(id) return .None

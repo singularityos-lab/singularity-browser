@@ -389,7 +389,7 @@ struct NewTabPage implements cells.Handle<NewTabPage> {
     }
 
     fn Title(self) String {
-        return i18n.Tr("Private Browsing") if self.IsPrivate() else i18n.Tr("New Tab")
+        return Tr("Private Browsing") if self.IsPrivate() else Tr("New Tab")
     }
 
     fn FocusPrimary(self) void {
@@ -399,10 +399,10 @@ struct NewTabPage implements cells.Handle<NewTabPage> {
     fn Refresh(self) void {
         NativePageClear(self.BannerSlot())
         if !self.IsPrivate() && !BrowserAppIsDefaultBrowser() && !self.base.Services().Settings().GetBoolean("default-browser-dismissed") {
-            const banner = sinty.NewBanner(i18n.Tr("Make Browser your default web browser to open links from other apps here."), .Info)
+            const banner = sinty.NewBanner(Tr("Make Browser your default web browser to open links from other apps here."), .Info)
             banner.SetIconName("web-browser-symbolic")
-            banner.SetButtonLabel(i18n.Tr("Set as Default"))
-            banner.SetSecondaryLabel(i18n.Tr("Not Now"))
+            banner.SetButtonLabel(Tr("Set as Default"))
+            banner.SetSecondaryLabel(Tr("Not Now"))
             const owner = self.Clone()
             discard banner.OnButtonClicked(fn() void capture($owner) {
                 BrowserAppMakeDefaultBrowser()
@@ -525,13 +525,13 @@ fn NewNewTabPage(servicesValue Services, isPrivate bool) NewTabPage {
     icon.SetPixelSize(72)
     icon.AddCssClass("welcome-page-icon")
     header.Append(icon)
-    const heading = sit.NewLabel(i18n.Tr("Private Browsing") if isPrivate else i18n.Tr("Where to Next?"))
+    const heading = sit.NewLabel(Tr("Private Browsing") if isPrivate else Tr("Where to Next?"))
     heading.AddCssClass("title-1")
     heading.SetWrap(true)
     heading.SetJustify(sit.Justification.Center)
     header.Append(heading)
     if isPrivate {
-        const note = sit.NewLabel(i18n.Tr("Pages you open in this window leave no history, cookies or site data once you close it."))
+        const note = sit.NewLabel(Tr("Pages you open in this window leave no history, cookies or site data once you close it."))
         note.AddCssClass("dim-label")
         note.SetWrap(true)
         note.SetJustify(sit.Justification.Center)
@@ -540,7 +540,7 @@ fn NewNewTabPage(servicesValue Services, isPrivate bool) NewTabPage {
     }
     body.Append(header)
     made.SetSearch(sit.NewEntry())
-    made.Search().SetPlaceholderText(i18n.Tr("Search or enter address"))
+    made.Search().SetPlaceholderText(Tr("Search or enter address"))
     made.Search().SetIconFromIconName(.Primary, "system-search-symbolic")
     made.Search().AddCssClass("browser-start-search")
     made.Search().AddCssClass("pill")
@@ -558,7 +558,7 @@ fn NewNewTabPage(servicesValue Services, isPrivate bool) NewTabPage {
     made.SetBannerSlot(sit.NewBox(sit.Orientation.Vertical, 0))
     body.Append(made.BannerSlot())
     made.SetSitesGroup(sit.NewBox(sit.Orientation.Vertical, 10))
-    const sitesTitle = sit.NewLabel(i18n.Tr("Top Sites"))
+    const sitesTitle = sit.NewLabel(Tr("Top Sites"))
     sitesTitle.AddCssClass("heading")
     sitesTitle.SetHalign(sit.Align.Start)
     sitesTitle.SetMarginStart(4)
@@ -762,7 +762,7 @@ struct HistoryPage implements cells.Handle<HistoryPage> {
     }
 
     fn Title(self) String {
-        return i18n.Tr("History")
+        return Tr("History")
     }
 
     fn Dispose(self) void {
@@ -783,11 +783,11 @@ struct HistoryPage implements cells.Handle<HistoryPage> {
 
     fn ConfirmClear(self) void {
         const win = values.Must(self.base.base().GetRoot()).AsWindow()
-        const dialog = sinty.NewConfirmDialog(values.Must(values.Must(win).GetApplication()), i18n.Tr("Clear History?"), "dev.sinty.browser", i18n.Tr("Every page you visited is removed from History, suggestions and Top Sites. Bookmarks stay."), i18n.Tr("Clear History"), sinty.ConfirmActionStyle.Destructive)
+        const dialog = sinty.NewApplicationConfirmDialog(values.Must(values.Must(win).GetApplication()), Tr("Clear History?"), "dev.sinty.browser", Tr("Every page you visited is removed from History, suggestions and Top Sites. Bookmarks stay."), Tr("Clear History"), .Destructive)
         dialog.Dialog.Window.SetTransientFor(values.Must(win))
         const owner = self.Clone()
-        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner) {
-            if r.Same(sinty.ConfirmResponse.Primary) {
+        dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner) {
+            if isPrimary(r) {
                 owner.base.Services().Store().ClearHistory(0)
             }
         })
@@ -801,8 +801,8 @@ struct HistoryPage implements cells.Handle<HistoryPage> {
         if entries.Size() == 0 {
             const status = sinty.NewStatusPage("", "", "")
             status.SetIconName("document-open-recent-symbolic")
-            status.SetTitle(i18n.Tr("No History") if q == "" else i18n.Tr("No Results"))
-            status.SetDescription("" if q == "" else i18n.Tr("No visited page matches your search."))
+            status.SetTitle(Tr("No History") if q == "" else Tr("No Results"))
+            status.SetDescription("" if q == "" else Tr("No visited page matches your search."))
             self.List().Append(status.Root)
             return
         }
@@ -816,10 +816,10 @@ struct HistoryPage implements cells.Handle<HistoryPage> {
                 currentDay = strings.Copy(day)
                 var label Option<String> = .None
                 if day == now.Format("%Y-%m-%d") {
-                    label = .Some(i18n.Tr("Today"))
+                    label = .Some(Tr("Today"))
                 } else {
                     if day == now.AddDays(-1).Format("%Y-%m-%d") {
-                        label = .Some(i18n.Tr("Yesterday"))
+                        label = .Some(Tr("Yesterday"))
                     } else {
                         label = .Some(cells.Strip(whenValue.Format("%A %e %B %Y")))
                     }
@@ -835,7 +835,7 @@ struct HistoryPage implements cells.Handle<HistoryPage> {
             row.AddSuffix(time)
             const removeBtn = sit.NewButtonFromIconName("user-trash-symbolic")
             removeBtn.AddCssClass("flat")
-            removeBtn.SetTooltipText(i18n.Tr("Remove from History"))
+            removeBtn.SetTooltipText(Tr("Remove from History"))
             const url = entry.Url()
             const owner = self.Clone()
             const url2 = strings.Copy(url)
@@ -883,14 +883,14 @@ fn NewHistoryPage(servicesValue Services) HistoryPage {
     made.base.base().AddCssClass("browser-native-page")
     const box = made.base.Column(760)
     const top = sit.NewBox(sit.Orientation.Horizontal, 10)
-    const heading = sit.NewLabel(i18n.Tr("History"))
+    const heading = sit.NewLabel(Tr("History"))
     heading.AddCssClass("title-1")
     heading.SetHalign(sit.Align.Start)
     heading.SetHexpand(true)
     heading.SetEllipsize(sit.EllipsizeMode.End)
     heading.SetXalign(0)
     top.Append(heading)
-    const clearBtn = sit.NewButtonWithLabel(i18n.Tr("Clear History…"))
+    const clearBtn = sit.NewButtonWithLabel(Tr("Clear History…"))
     clearBtn.AddCssClass("destructive-action")
     clearBtn.SetValign(sit.Align.Center)
     const owner = made.Clone()
@@ -898,7 +898,7 @@ fn NewHistoryPage(servicesValue Services) HistoryPage {
     top.Append(clearBtn)
     box.Append(top)
     made.SetSearch(sinty.NewSearchEntry(""))
-    made.Search().Entry.SetPlaceholderText(i18n.Tr("Search History"))
+    made.Search().Entry.SetPlaceholderText(Tr("Search History"))
     const searching = made.Clone()
     discard made.Search().Entry.OnSearchChanged(fn() void capture($searching) {
         if searching.SearchSource() != 0 { discard sit.RemoveSource(searching.SearchSource()) }
@@ -980,7 +980,7 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
     }
 
     fn Title(self) String {
-        return i18n.Tr("Bookmarks")
+        return Tr("Bookmarks")
     }
 
     fn Dispose(self) void {
@@ -999,7 +999,7 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
         const sources = BookmarkImportDetect(.None)
         const menu = sinty.NewContextMenu(self.ImportBtn())
         if sources.Size() == 0 {
-            menu.AddItem(i18n.Tr("No Other Browsers Found"), "dialog-information-symbolic", fn() void {
+            menu.AddItem(Tr("No Other Browsers Found"), "dialog-information-symbolic", fn() void {
 
             })
         }
@@ -1007,13 +1007,13 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
             const s = source.Clone()
             const owner = self.Clone()
             const s2 = s.Clone()
-            menu.AddItem(i18n.Fill1(i18n.Tr("From %s"), s.Name()), "document-import-symbolic", fn() void capture($owner, $s2) {
+            menu.AddItem(i18n.Fill1(Tr("From %s"), s.Name()), "document-import-symbolic", fn() void capture($owner, $s2) {
                 owner.EmitImportRequested(s2)
             })
         }
         menu.AddSeparator()
         const owner = self.Clone()
-        menu.AddItem(i18n.Tr("From a File…"), "document-open-symbolic", fn() void capture($owner) {
+        menu.AddItem(Tr("From a File…"), "document-open-symbolic", fn() void capture($owner) {
             owner.PickFile()
         })
         menu.Popup()
@@ -1021,9 +1021,9 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
 
     fn PickFile(self) void {
         const dialog = sit.NewFileDialog()
-        dialog.SetTitle(i18n.Tr("Import Bookmarks"))
+        dialog.SetTitle(Tr("Import Bookmarks"))
         const filter = sit.NewFileFilter()
-        filter.SetName(i18n.Tr("Bookmarks"))
+        filter.SetName(Tr("Bookmarks"))
         filter.AddPattern("Bookmarks")
         filter.AddPattern("*.json")
         filter.AddPattern("places.sqlite")
@@ -1052,12 +1052,12 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
             if found.Size() == 0 {
                 const status = sinty.NewStatusPage("", "", "")
                 status.SetIconName("user-bookmarks-symbolic")
-                status.SetTitle(i18n.Tr("No Results"))
-                status.SetDescription(i18n.Tr("No bookmark matches your search."))
+                status.SetTitle(Tr("No Results"))
+                status.SetDescription(Tr("No bookmark matches your search."))
                 self.List().Append(status.Root)
                 return
             }
-            const group = sinty.NewPreferencesGroup(i18n.Tr("Results"))
+            const group = sinty.NewPreferencesGroup(Tr("Results"))
             for b in found.Items() {
                 group.AddRow(self.BookmarkRow(b))
             }
@@ -1067,12 +1067,12 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
         if self.base.Services().Store().CountBookmarks() == 0 && self.base.Services().Store().Children(StoreRoot()).Size() == 0 {
             const status = sinty.NewStatusPage("", "", "")
             status.SetIconName("user-bookmarks-symbolic")
-            status.SetTitle(i18n.Tr("No Bookmarks"))
-            status.SetDescription(i18n.Tr("Press Ctrl+D on any page to keep it here, or import the bookmarks of another browser."))
+            status.SetTitle(Tr("No Bookmarks"))
+            status.SetDescription(Tr("Press Ctrl+D on any page to keep it here, or import the bookmarks of another browser."))
             self.List().Append(status.Root)
             return
         }
-        const loose = sinty.NewPreferencesGroup(i18n.Tr("Unfiled"))
+        const loose = sinty.NewPreferencesGroup(Tr("Unfiled"))
         var anyLoose = false
         for b in self.base.Services().Store().Children(StoreRoot()).Items() {
             if b.IsFolder() continue
@@ -1093,7 +1093,7 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
         const group = sinty.NewPreferencesGroup(path)
         const removeBtn = sit.NewButtonFromIconName("user-trash-symbolic")
         removeBtn.AddCssClass("flat")
-        removeBtn.SetTooltipText(i18n.Tr("Remove Folder"))
+        removeBtn.SetTooltipText(Tr("Remove Folder"))
         const id = folder.IdValue()
         const owner = self.Clone()
         discard removeBtn.OnClicked(fn() void capture($owner, id) {
@@ -1111,7 +1111,7 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
             any = true
         }
         if !any && subfolders.Size() == 0 {
-            const empty = sinty.NewActionRow(i18n.Tr("Empty Folder"), "")
+            const empty = sinty.NewActionRow(Tr("Empty Folder"), "")
             empty.Row.SetActivatable(false)
             group.AddRow(empty.AsWidget())
         }
@@ -1128,7 +1128,7 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
         row.AddPrefix(NativePageSiteIcon(self.base.Services(), b.Url(), b.Title(), 16))
         const removeBtn = sit.NewButtonFromIconName("user-trash-symbolic")
         removeBtn.AddCssClass("flat")
-        removeBtn.SetTooltipText(i18n.Tr("Remove Bookmark"))
+        removeBtn.SetTooltipText(Tr("Remove Bookmark"))
         const id = b.IdValue()
         const url = b.Url()
         const owner = self.Clone()
@@ -1176,28 +1176,28 @@ fn NewBookmarksPage(servicesValue Services) BookmarksPage {
     made.base.base().AddCssClass("browser-native-page")
     const box = made.base.Column(760)
     const top = sit.NewBox(sit.Orientation.Horizontal, 10)
-    const heading = sit.NewLabel(i18n.Tr("Bookmarks"))
+    const heading = sit.NewLabel(Tr("Bookmarks"))
     heading.AddCssClass("title-1")
     heading.SetHalign(sit.Align.Start)
     heading.SetHexpand(true)
     heading.SetEllipsize(sit.EllipsizeMode.End)
     heading.SetXalign(0)
     top.Append(heading)
-    made.SetImportBtn(sit.NewButtonWithLabel(i18n.Tr("Import…")))
+    made.SetImportBtn(sit.NewButtonWithLabel(Tr("Import…")))
     made.ImportBtn().SetValign(sit.Align.Center)
     const owner = made.Clone()
     discard made.ImportBtn().OnClicked(fn() void capture($owner) { discard owner.ShowImportMenu() })
     top.Append(made.ImportBtn())
-    const folderBtn = sit.NewButtonWithLabel(i18n.Tr("New Folder"))
+    const folderBtn = sit.NewButtonWithLabel(Tr("New Folder"))
     folderBtn.SetValign(sit.Align.Center)
     const servicesValue3 = servicesValue.Clone()
     discard folderBtn.OnClicked(fn() void capture($servicesValue3) {
-        discard servicesValue3.Store().AddFolder(StoreRoot(), i18n.Tr("New Folder"))
+        discard servicesValue3.Store().AddFolder(StoreRoot(), Tr("New Folder"))
     })
     top.Append(folderBtn)
     box.Append(top)
     made.SetSearch(sinty.NewSearchEntry(""))
-    made.Search().Entry.SetPlaceholderText(i18n.Tr("Search Bookmarks"))
+    made.Search().Entry.SetPlaceholderText(Tr("Search Bookmarks"))
     const searching = made.Clone()
     discard made.Search().Entry.OnSearchChanged(fn() void capture($searching) { searching.Refresh() })
     box.Append(made.Search().AsWidget())
@@ -1258,7 +1258,7 @@ struct DownloadsPage implements cells.Handle<DownloadsPage> {
     }
 
     fn Title(self) String {
-        return i18n.Tr("Downloads")
+        return Tr("Downloads")
     }
 
     fn Dispose(self) void {
@@ -1282,21 +1282,19 @@ struct DownloadsPage implements cells.Handle<DownloadsPage> {
     fn Rebuild(self) void {
         NativePageClear(self.List())
         const items = self.base.Services().Downloads().Items()
-        if items.GetNItems() == 0 {
+        if items.IsEmpty() {
             const status = sinty.NewStatusPage("", "", "")
             status.SetIconName("folder-download-symbolic")
-            status.SetTitle(i18n.Tr("No Downloads"))
+            status.SetTitle(Tr("No Downloads"))
             status.SetDescription("")
             self.List().Append(status.Root)
             return
         }
-        const session = sinty.NewPreferencesGroup(i18n.Tr("This Session"))
-        const earlier = sinty.NewPreferencesGroup(i18n.Tr("Earlier"))
+        const session = sinty.NewPreferencesGroup(Tr("This Session"))
+        const earlier = sinty.NewPreferencesGroup(Tr("Earlier"))
         var anySession = false
         var anyEarlier = false
-        var i u32 = 0
-        while i < items.GetNItems() {
-            const item = DownloadItemFrom(items.GetItem(i))
+        for item in items.Items() {
             const row = DownloadRowBuild(item, self.base.Services().Downloads())
             if item.Earlier() {
                 earlier.AddRow(row.AsWidget())
@@ -1305,7 +1303,6 @@ struct DownloadsPage implements cells.Handle<DownloadsPage> {
                 session.AddRow(row.AsWidget())
                 anySession = true
             }
-            i = values.AddU32(i, 1)
         }
         if anySession {
             self.List().Append(session.AsWidget())
@@ -1345,14 +1342,14 @@ fn NewDownloadsPage(servicesValue Services) DownloadsPage {
     made.base.base().AddCssClass("browser-native-page")
     const box = made.base.Column(760)
     const top = sit.NewBox(sit.Orientation.Horizontal, 10)
-    const heading = sit.NewLabel(i18n.Tr("Downloads"))
+    const heading = sit.NewLabel(Tr("Downloads"))
     heading.AddCssClass("title-1")
     heading.SetHalign(sit.Align.Start)
     heading.SetHexpand(true)
     heading.SetEllipsize(sit.EllipsizeMode.End)
     heading.SetXalign(0)
     top.Append(heading)
-    const clearBtn = sit.NewButtonWithLabel(i18n.Tr("Clear Finished"))
+    const clearBtn = sit.NewButtonWithLabel(Tr("Clear Finished"))
     clearBtn.SetValign(sit.Align.Center)
     const servicesValue3 = servicesValue.Clone()
     discard clearBtn.OnClicked(fn() void capture($servicesValue3) {
@@ -1406,19 +1403,19 @@ fn NewDownloadRow() DownloadRow {
 fn DownloadRowBuild(item DownloadItem, downloads Downloads) sinty.ActionRow {
     var subtitle Option<String> = .None
     if item.Failed() {
-        subtitle = .Some(i18n.Tr("Cancelled")) if item.Cancelled() else .Some(i18n.Fill1(i18n.Tr("Failed: %s"), item.Error()))
+        subtitle = .Some(Tr("Cancelled")) if item.Cancelled() else .Some(i18n.Fill1(Tr("Failed: %s"), item.Error()))
     } else {
         if item.Earlier() && item.Missing() {
-            subtitle = .Some(i18n.Tr("Moved or deleted"))
+            subtitle = .Some(Tr("Moved or deleted"))
         } else {
             if item.Finished() {
-                subtitle = .Some(i18n.Fill1(i18n.Tr("%s, done"), FormatSize(item.Received())))
+                subtitle = .Some(i18n.Fill1(Tr("%s, done"), FormatSize(item.Received())))
             } else {
-                subtitle = .Some(i18n.Fill1(i18n.Tr("%s received"), FormatSize(item.Received())))
+                subtitle = .Some(i18n.Fill1(Tr("%s received"), FormatSize(item.Received())))
             }
         }
     }
-    const row = sinty.NewActionRow(item.Name() if item.Name() != "" else i18n.Tr("Preparing download"), cells.OrEmpty(subtitle))
+    const row = sinty.NewActionRow(item.Name() if item.Name() != "" else Tr("Preparing download"), cells.OrEmpty(subtitle))
     const icon = sit.NewImageFromGicon(gio.ContentTypeGetIcon(gio.ContentTypeGuess(.Some(item.Name()), .None, 0).Mime))
     icon.SetPixelSize(32)
     icon.SetMarginEnd(12)
@@ -1431,7 +1428,7 @@ fn DownloadRowBuild(item DownloadItem, downloads Downloads) sinty.ActionRow {
         row.AddSuffix(bar)
         const cancel = sit.NewButtonFromIconName("process-stop-symbolic")
         cancel.AddCssClass("flat")
-        cancel.SetTooltipText(i18n.Tr("Cancel Download"))
+        cancel.SetTooltipText(Tr("Cancel Download"))
         const item2 = item.Clone()
         discard cancel.OnClicked(fn() void capture($item2) {
             if !item2.Download().IsNone() {
@@ -1443,7 +1440,7 @@ fn DownloadRowBuild(item DownloadItem, downloads Downloads) sinty.ActionRow {
         if item.Finished() && !(item.Earlier() && item.Missing()) {
             const show = sit.NewButtonFromIconName("folder-open-symbolic")
             show.AddCssClass("flat")
-            show.SetTooltipText(i18n.Tr("Show in Files"))
+            show.SetTooltipText(Tr("Show in Files"))
             const item2 = item.Clone()
             discard show.OnClicked(fn() void capture($item2) {
                 DownloadsShowInFolder(item2)
@@ -1456,7 +1453,7 @@ fn DownloadRowBuild(item DownloadItem, downloads Downloads) sinty.ActionRow {
         } else {
             const remove = sit.NewButtonFromIconName("user-trash-symbolic")
             remove.AddCssClass("flat")
-            remove.SetTooltipText(i18n.Tr("Remove from List"))
+            remove.SetTooltipText(Tr("Remove from List"))
             const downloads2 = downloads.Clone()
             const item2 = item.Clone()
             discard remove.OnClicked(fn() void capture($downloads2, $item2) {
@@ -1537,14 +1534,14 @@ fn NewErrorPage(servicesValue Services, icon String, heading String, body String
     const buttons = sit.NewBox(sit.Orientation.Horizontal, 10)
     buttons.SetHalign(sit.Align.Center)
     if allowProceed {
-        const go = sit.NewButtonWithLabel(i18n.Tr("Visit Anyway"))
+        const go = sit.NewButtonWithLabel(Tr("Visit Anyway"))
         go.AddCssClass("destructive-action")
         const owner = made.Clone()
         discard go.OnClicked(fn() void capture($owner) {
             owner.EmitProceed()
         })
         buttons.Append(go)
-        const back = sit.NewButtonWithLabel(i18n.Tr("Go Back"))
+        const back = sit.NewButtonWithLabel(Tr("Go Back"))
         back.AddCssClass("suggested-action")
         const owner2 = made.Clone()
         discard back.OnClicked(fn() void capture($owner2) {
@@ -1552,7 +1549,7 @@ fn NewErrorPage(servicesValue Services, icon String, heading String, body String
         })
         buttons.Append(back)
     } else {
-        const again = sit.NewButtonWithLabel(i18n.Tr("Try Again"))
+        const again = sit.NewButtonWithLabel(Tr("Try Again"))
         again.AddCssClass("suggested-action")
         const owner = made.Clone()
         discard again.OnClicked(fn() void capture($owner) {

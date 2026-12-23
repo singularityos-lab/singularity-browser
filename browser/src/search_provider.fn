@@ -1,107 +1,81 @@
 package browser
 
+import sinty
 import sinty.cells
-import sinty.streams
-import sinty.values
+import sinty.i18n
 import std.text as strings
+import texts
 
-struct browserSearchProviderData {
-    app weakBrowserApp
+fn searchStore(app BrowserApp) Store {
+    if app.Services().IsNull() return app.ReadStore()
+    app.Services().Store()
 }
 
-struct BrowserSearchProvider implements cells.Handle<BrowserSearchProvider> {
-    native Option<Unported_Singularity_SearchProviderService>
-    cell cells.Cell<browserSearchProviderData>
-
-    fn Clone(self) BrowserSearchProvider { BrowserSearchProvider { native = self.native cell = self.cell.Clone() } }
-
-    fn Same(self, other BrowserSearchProvider) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn base(self) Unported_Singularity_SearchProviderService { values.Must(self.native) }
-
-    fn App(self) BrowserApp { cells.Read(self.cell, fn(data browserSearchProviderData) BrowserApp { data.app.Get() }) }
-
-    fn SetApp(self, value BrowserApp) void { self.cell.Edit(fn(&data browserSearchProviderData) void capture(value) { data.app = value.Weak() }) }
-
-    fn Store(self) Store {
-        return self.App().Services().Store() if !self.App().Services().IsNull() else self.App().ReadStore()
+fn searchPages(app BrowserApp, terms texts.List) texts.List {
+    var ids = texts.NewList()
+    const query = cells.Strip(texts.Join(terms, " "))
+    if cells.Length(query) < 2 return ids
+    const store = searchStore(app)
+    const seen = cells.TextSet()
+    for b in store.SearchBookmarks(query, 4).Items() {
+        if !seen.Add(b.Url()) continue
+        ids.Append("b:" + b.Url())
     }
-
-    fn GetInitialResults(self, terms cells.List<String>, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
-        const query = cells.Strip(cells.Join(" ", terms))
-        if cells.Length(query) < 2 return .Ok(cells.Texts())
-        var ids = cells.Texts()
-        const seen = cells.TextSet()
-        for b in self.Store().SearchBookmarks(query, 4).Items() {
-            if seen.Has(b.Url()) continue
-            discard seen.Add(b.Url())
-            ids.Add("b:" + b.Url())
-        }
-        for h in self.Store().SearchHistory(query, 6).Items() {
-            if seen.Has(h.Url()) || ids.Size() >= 6 continue
-            discard seen.Add(h.Url())
-            ids.Add("h:" + h.Url())
-        }
-        return .Ok(ids.Copy())
+    for h in store.SearchHistory(query, 6).Items() {
+        if ids.Len() >= 6 || !seen.Add(h.Url()) continue
+        ids.Append("h:" + h.Url())
     }
-
-    fn GetResultMetas(self, ids cells.List<String>, cancellable streams.Cancellable) Result<cells.List<Unported_Singularity_SearchResultMeta>, values.Fault> {
-        var metas = cells.NewList<Unported_Singularity_SearchResultMeta>(fn(value Unported_Singularity_SearchResultMeta) Unported_Singularity_SearchResultMeta { value }, fn(left Unported_Singularity_SearchResultMeta, right Unported_Singularity_SearchResultMeta) bool { false })
-        const s = self.Store()
-        for id in ids.Items() {
-            if cells.Length(id) < 3 continue
-            const url = cells.Substring(id, 2, -1)
-            const bookmark = strings.StartsWith(id, "b:")
-            var title = ""
-            if bookmark {
-                const b = s.BookmarkForUrl(url)
-                if !b.IsNull() {
-                    title = b.Title()
-                }
-            } else {
-                for h in s.SearchHistory(url, 1).Items() {
-                    if h.Url() == url {
-                        title = h.Title()
-                    }
-                }
-            }
-            const meta = unported("search_provider:46", "new Singularity.SearchResultMeta (Singularity.SearchResultMeta)")
-            unported("search_provider:47", "assignment to Singularity.SearchResultMeta.description")
-            unported("search_provider:48", "assignment to Singularity.SearchResultMeta.icon")
-            unported("search_provider:49", "assignment to Singularity.SearchResultMeta.score")
-            metas.Add(meta)
-        }
-        return .Ok(metas.Copy())
-    }
-
-    fn ActivateResult(self, id String, terms cells.List<String>, timestamp u32) Result<Unported_Singularity_SearchActivationReply_, values.Fault> {
-        if cells.Length(id) > 2 {
-            self.App().OpenUriFromOutside(cells.Substring(id, 2, -1))
-        }
-        return .Ok(.None)
-    }
+    ids
 }
 
-fn NoBrowserSearchProvider() BrowserSearchProvider { BrowserSearchProvider { native = .None cell = cells.NullCell<browserSearchProviderData>() } }
-
-fn browserSearchProviderFields() browserSearchProviderData {
-
-    browserSearchProviderData {
-        app = NoBrowserApp().Weak()
+fn searchTitle(store Store, url String, bookmark bool) String {
+    if bookmark {
+        const found = store.BookmarkForUrl(url)
+        return "" if found.IsNull() else found.Title()
     }
+    var title = ""
+    for h in store.SearchHistory(url, 1).Items() {
+        if h.Url() == url { title = h.Title() }
+    }
+    title
 }
 
-fn freshBrowserSearchProvider() BrowserSearchProvider {
-    const base = unported("search_provider:1", "base widget Singularity.SearchProviderService")
-    BrowserSearchProvider { native = .Some(base) cell = cells.NewCell(browserSearchProviderFields()) }
+fn replyPageMetas(app BrowserApp, call sinty.SearchCall) void {
+    var metas = sinty.NewSearchMetas()
+    const store = searchStore(app)
+    var index = 0
+    while index < call.Ids.Len() {
+        const id = call.Ids.At(index)
+        index += 1
+        if cells.Length(id) < 3 continue
+        const url = cells.Substring(id, 2, -1)
+        const bookmark = strings.StartsWith(id, "b:")
+        const title = searchTitle(store, url, bookmark)
+        const address = AddressFullDisplay(.Some(strings.Copy(url)))
+        metas.Add(sinty.SearchMeta {
+            Id = id
+            Name = title if title != "" else AddressDisplay(.Some(strings.Copy(url)))
+            Description = i18n.Fill1(Tr("Bookmark, %s"), address) if bookmark else address
+            Icon = "user-bookmarks" if bookmark else "dev.sinty.browser"
+            Score = 2.0 if bookmark else 1.0
+        })
+    }
+    sinty.ReplySearchMetas(call, &metas)
 }
 
-fn NewBrowserSearchProvider(app BrowserApp) BrowserSearchProvider {
-    const made = freshBrowserSearchProvider()
-    made.SetApp(app.Clone())
-    made
+/// Answers one call of the desktop search with bookmarks and visited pages.
+fn AnswerSearch(app BrowserApp, call sinty.SearchCall) void {
+    const method = strings.Copy(call.Method)
+    if method == "GetInitialResultSet" || method == "GetSubsearchResultSet" {
+        sinty.ReplySearchResults(call, searchPages(app, call.Terms))
+        return
+    }
+    if method == "GetResultMetas" {
+        replyPageMetas(app, call)
+        return
+    }
+    if method == "ActivateResult" && cells.Length(call.Id) > 2 {
+        app.OpenUriFromOutside(cells.Substring(call.Id, 2, -1))
+    }
+    sinty.ReplySearchDone(call)
 }

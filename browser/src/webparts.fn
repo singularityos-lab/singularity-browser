@@ -1,11 +1,13 @@
 package browser
 
+import sinty
 import sinty.cells
 import sinty.fibers
 import sinty.jsondoc
 import sinty.values
 import sinty.webview
 import sit
+import sinty.collections as col
 import std.text as strings
 import texts
 
@@ -311,4 +313,56 @@ fn RemoveFilter(store webview.WebFilterStore, id String) bool {
         const given = answer.Clone()
         store.Remove(name, fn(problem Option<String>) void capture($given) { given.Give(problem.IsNone()) })
     })
+}
+
+/// Does what AwaitPrimary does, and calls a function once the dialog is on screen.
+fn AwaitPrimaryAfter(dialog sinty.ConfirmDialog, $shown fn() void) bool {
+    fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(dialog, $shown) {
+        const given = answer.Clone()
+        dialog.OnResponse(fn(response sinty.ConfirmResponse) void capture($given) {
+            given.Give(match response {
+                Primary: true
+                _: false
+            })
+        })
+        dialog.Present()
+        shown()
+    })
+}
+
+/// Creates a selection row that keeps the option picked in it.
+fn NewChoiceRow(title String, options col.Vec<sinty.AppSettingOption>, current String) sinty.SelectionRow {
+    const row = sinty.NewOptionsSelectionRow(title, options, current)
+    row.OnSelected(fn(value String) void capture(row) { row.SetCurrentValue(value) })
+    row
+}
+
+fn choiceOption(id String, label String) sinty.AppSettingOption { sinty.AppSettingOption { Id = id + "" Label = label + "" Subtitle = "" } }
+
+/// Shows a dialog and pauses the running work until the answer; tells whether it was the main action.
+fn AwaitPrimary(dialog sinty.ConfirmDialog) bool { AwaitPrimaryAfter(dialog, fn() void {}) }
+
+fn objectList() cells.List<jsondoc.Object> {
+    cells.NewList<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() }, fn(left jsondoc.Object, right jsondoc.Object) bool { false })
+}
+
+/// Attaches a file to a note, or to a new one when the identifier is empty, and pauses until it is there.
+fn addNoteFile(noteId String, title String, path String, name String, markdown String) Result<sinty.NoteRef, values.Fault> {
+    const answer = fibers.Await<noteAnswer>(fn(answer fibers.Answer<noteAnswer>) void capture(noteId, title, path, name, markdown) {
+        const given = answer.Clone()
+        sinty.AddFileToNote(noteId, title, path, name, markdown, fn(note Option<sinty.NoteRef>, problem String) void capture($given) {
+            given.Give(noteAnswer { note = keptNote(note) problem = strings.Copy(problem) })
+        })
+    })
+    match answer.note {
+        Some(note): .Ok(copiedNote(note))
+        None: .Err(values.NewFault("GLib.IOError.FAILED", answer.problem))
+    }
+}
+
+fn isPrimary(response sinty.ConfirmResponse) bool {
+    match response {
+        Primary: true
+        _: false
+    }
 }

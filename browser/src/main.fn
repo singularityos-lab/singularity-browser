@@ -4,33 +4,36 @@ import sinty.cells
 import sinty.fibers
 import sinty.i18n
 import sinty.values
+import std.text as strings
 
-fn Main(args cells.List<String>) i32 {
+/// Runs the browser, one web app, or the installation of a web app.
+fn Main(program String, args [String]) i32 {
     i18n.SetLocale(TextDomain(), i18n.ProgramLocaleDirectory())
-    if args.Size() >= 5 && args.At(1) == "--install-webapp" return installWebApp(args)
-    if args.Size() >= 3 && args.At(1) == "--uninstall-webapp" {
-        const info = WebAppInfoLoad(args.At(2))
+    const given = cells.TextsOf([program])
+    var at usize = 0
+    while at < len(args) {
+        given.Add(strings.Copy(args[at]))
+        at += 1
+    }
+    if given.Size() >= 5 && given.At(1) == "--install-webapp" return installWebApp(given)
+    if given.Size() >= 3 && given.At(1) == "--uninstall-webapp" {
+        const info = WebAppInfoLoad(given.At(2))
         if info.IsNull() return 1
         info.Uninstall()
         return 0
     }
     var webapp = NoWebAppInfo()
-    for i in range(1, args.Size() - 1, 1) {
-        if args.At(i) == "--webapp" {
-            webapp = WebAppInfoLoad(args.At(i + 1))
-            if webapp.IsNull() {
-                values.PrintError("Unknown web app: " + args.At(i + 1) + "\n")
-                return 1
-            }
-            webapp.AcceptLinks()
+    for index in range(1, given.Size() - 1, 1) {
+        if given.At(index) != "--webapp" continue
+        webapp = WebAppInfoLoad(given.At(index + 1))
+        if webapp.IsNull() {
+            values.PrintError("Unknown web app: " + given.At(index + 1) + "\n")
+            return 1
         }
+        webapp.AcceptLinks()
     }
-    AutomationParse(args)
-    const app = NewBrowserApp(webapp)
-    if webapp.IsNull() && !AutomationRequested() {
-        NewBrowserSearchProvider(app).Export()
-    }
-    app.Run(args)
+    AutomationParse(given)
+    RunBrowser(webapp, args)
 }
 
 fn installWebApp(args cells.List<String>) i32 {

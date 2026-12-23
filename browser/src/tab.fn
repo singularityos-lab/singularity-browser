@@ -526,7 +526,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         if self.Title() != "" return self.Title()
         if !self.NativePage().IsNull() && self.NativePage().Title() != "" return self.NativePage().Title()
         if self.Uri() == "" || self.Uri() == AddressNewTab() {
-            return i18n.Tr("Private Tab") if self.IsPrivate() else i18n.Tr("New Tab")
+            return Tr("Private Tab") if self.IsPrivate() else Tr("New Tab")
         }
         return AddressDisplay(.Some(self.Uri()))
     }
@@ -997,10 +997,10 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         self.SetUri(address)
         if self.AutoRecover() { self.ScheduleRecover(address, 10) }
         const host = AddressDisplay(.Some(strings.Copy(address)))
-        var body = i18n.Fill1(i18n.Tr("Can't reach %s. Check the address and your connection."), host if host != "" else address)
-        if problem.IsUnknownProtocol() { body = i18n.Tr("There is no app to open this address.") }
-        if problem.IsUnshowable() { body = i18n.Tr("This kind of address is not supported.") }
-        self.ShowError("network-offline-symbolic", i18n.Tr("Can't Open This Page"), body, false)
+        var body = i18n.Fill1(Tr("Can't reach %s. Check the address and your connection."), host if host != "" else address)
+        if problem.IsUnknownProtocol() { body = Tr("There is no app to open this address.") }
+        if problem.IsUnshowable() { body = Tr("This kind of address is not supported.") }
+        self.ShowError("network-offline-symbolic", Tr("Can't Open This Page"), body, false)
         true
     }
 
@@ -1021,7 +1021,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         self.SetFailedHost(cells.Or(AddressHostOf(.Some(strings.Copy(failingUri))), ""))
         self.SetUri(failingUri)
         self.SetSecurity(SecurityLevel.Broken)
-        self.ShowError("security-low-symbolic", i18n.Tr("This Connection Is Not Private"), i18n.Fill1(i18n.Tr("%s presented a certificate that can't be trusted. Someone could be pretending to be this site to steal what you send it."), AddressDisplay(.Some(strings.Copy(failingUri)))), true)
+        self.ShowError("security-low-symbolic", Tr("This Connection Is Not Private"), i18n.Fill1(Tr("%s presented a certificate that can't be trusted. Someone could be pretending to be this site to steal what you send it."), AddressDisplay(.Some(strings.Copy(failingUri)))), true)
         true
     }
 
@@ -1067,7 +1067,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         if navigation.Frame != "" return .Undecided
         if parental.WebFilterDefault().Blocks(target) {
             self.SetUri(target)
-            self.ShowError("action-unavailable-symbolic", i18n.Tr("This Site Is Blocked"), i18n.Fill1(i18n.Tr("%s is blocked by parental controls on this account."), AddressDisplay(.Some(strings.Copy(target)))), false)
+            self.ShowError("action-unavailable-symbolic", Tr("This Site Is Blocked"), i18n.Fill1(Tr("%s is blocked by parental controls on this account."), AddressDisplay(.Some(strings.Copy(target)))), false)
             return .Ignore
         }
         if navigation.IsRedirect return .Undecided
@@ -1097,7 +1097,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
 
     fn PopupBlocked(self, target String) void {
         const site = AddressSiteKey(.Some(self.Uri()))
-        const banner = self.ShowPrompt("popup", "window-new-symbolic", i18n.Fill1(i18n.Tr("%s tried to open a pop-up window."), (strings.Copy(site) if site != "" else i18n.Tr("This page"))), .Some(i18n.Tr("Always Allow")), .Some(i18n.Tr("Open It")))
+        const banner = self.ShowPrompt("popup", "window-new-symbolic", i18n.Fill1(Tr("%s tried to open a pop-up window."), (strings.Copy(site) if site != "" else Tr("This page"))), .Some(Tr("Always Allow")), .Some(Tr("Open It")))
         const owner = self.Clone()
         const site2 = strings.Copy(site)
         const target2 = strings.Copy(target)
@@ -1134,7 +1134,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
             request.Answer(false)
             return true
         }
-        const banner = self.ShowPrompt("permission-" + key, question.icon, i18n.Fill1(question.message, site), .Some(i18n.Tr("Allow")), .Some(i18n.Tr("Block")))
+        const banner = self.ShowPrompt("permission-" + key, question.icon, i18n.Fill1(question.message, site), .Some(Tr("Allow")), .Some(Tr("Block")))
         banner.Root.AddCssClass("browser-permission-prompt")
         self.answerWith(banner, request, site, key)
         true
@@ -1187,7 +1187,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
             return
         }
         if self.ActivePrompts().Has("extension-store") return
-        const banner = self.ShowPrompt("extension-store", "application-x-addon-symbolic", i18n.Tr("This extension can be added to Browser"), .Some(i18n.Tr("Add to Browser")), .None)
+        const banner = self.ShowPrompt("extension-store", "application-x-addon-symbolic", Tr("This extension can be added to Browser"), .Some(Tr("Add to Browser")), .None)
         const owner = self.Clone()
         const id2 = cells.CopyOption(id)
         discard banner.OnButtonClicked(fn() void capture($owner, $id2) {
@@ -1237,7 +1237,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         const link = strings.Copy(menu.Hit.LinkUri)
         var index = 0
         const names = cells.TextsOf(["open-link-tab", "open-link-tile"])
-        const titles = cells.TextsOf([i18n.Tr("Open Link in New Tab"), i18n.Tr("Open Link in New Tile")])
+        const titles = cells.TextsOf([Tr("Open Link in New Tab"), Tr("Open Link in New Tile")])
         for place in range(0, 2, 1) {
             const command = host.LookupAction(names.At(place)) else { continue }
             const target = strings.Copy(link)
@@ -1248,7 +1248,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
             match hostAction(host, "open-private") {
                 Some(command): {
                     const target = strings.Copy(link)
-                    menu.Insert(0, index, i18n.Tr("Open Link in Private Window"), fn() void capture(command, $target) { command.Activate(.Some(gvariant.String(target))) })
+                    menu.Insert(0, index, Tr("Open Link in Private Window"), fn() void capture(command, $target) { command.Activate(.Some(gvariant.String(target))) })
                 }
                 None: {}
             }
@@ -1264,8 +1264,8 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         const recent = sinty.RecentNotes()
         sinty.RefreshRecentNotes()
         menu.AppendSeparator(0)
-        const notes = menu.AppendSubmenu(0, i18n.Tr("Add to a Note"))
-        self.addNoteItem(&menu, notes, i18n.Tr("New Note"), "")
+        const notes = menu.AppendSubmenu(0, Tr("Add to a Note"))
+        self.addNoteItem(&menu, notes, Tr("New Note"), "")
         if !recent.IsEmpty() { menu.AppendSeparator(notes) }
         var index = 0
         while index < recent.Len() {
@@ -1275,7 +1275,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
                 title = strings.Copy(note.Title)
                 id = strings.Copy(note.Id)
             })
-            self.addNoteItem(&menu, notes, title if title != "" else i18n.Tr("Untitled Note"), id)
+            self.addNoteItem(&menu, notes, title if title != "" else Tr("Untitled Note"), id)
             index += 1
         }
     }
@@ -1294,17 +1294,17 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         menu.AppendSeparator(0)
         if menu.Hit.IsSelection {
             match host.LookupAction("shared-note") {
-                Some(note): menu.Append(0, i18n.Tr("Add a Shared Note…"), fn() void capture(note) { note.Activate(.None) })
+                Some(note): menu.Append(0, Tr("Add a Shared Note…"), fn() void capture(note) { note.Activate(.None) })
                 None: {}
             }
         }
         const people = self.Together().People()
         if !people.IsEmpty() {
-            const follow = menu.AppendSubmenu(0, i18n.Tr("Follow"))
+            const follow = menu.AppendSubmenu(0, Tr("Follow"))
             for name in people.Items() {
                 const owner = self.Clone()
                 const person = strings.Copy(name)
-                const label = i18n.Fill1(i18n.Tr("Stop Following %s"), name) if self.Together().Following() == name else strings.Copy(name)
+                const label = i18n.Fill1(Tr("Stop Following %s"), name) if self.Together().Following() == name else strings.Copy(name)
                 menu.Append(follow, label, fn() void capture($owner, $person) {
                     if !owner.Together().IsNull() { owner.Together().Follow(person) }
                 })
@@ -1312,7 +1312,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         }
         const notes = self.Together().PageNotes()
         if notes.IsEmpty() return
-        const remove = menu.AppendSubmenu(0, i18n.Tr("Remove Shared Note"))
+        const remove = menu.AppendSubmenu(0, Tr("Remove Shared Note"))
         for key in notes.Keys().Items() {
             const entry = notes.At(key)
             const quote = cells.Substring(entry, 0, cells.CharOffset(entry, 40)) + "…" if cells.CharCount(entry) > 40 else strings.Copy(entry)
@@ -1340,7 +1340,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         const added = addNote(noteId, pageTitle, quoted.Text())
         const window = AppWindowUnder(self.base()) else { return }
         match added {
-            Ok(note): window.AddLiveToast(sinty.NoteAddedToast(note, i18n.Tr("Quote")))
+            Ok(note): window.AddLiveToast(sinty.NoteAddedToast(note, Tr("Quote")))
             Err(problem): window.AddLiveToast(sinty.NewLiveToast(problem.Message))
         }
     }
@@ -1349,7 +1349,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         const window = values.Must(self.base().GetRoot()).AsWindow()
         const origin = AddressOriginOf(.Some(self.Uri()))
         if window.IsNone() || values.Must(window).GetApplication().IsNone() || origin.IsNone() || !valueValue.IsText() {
-            reply.Return(quotedJson(WebAuthnPromptErrorReply("NotAllowedError", i18n.Tr("Passkeys are not available here"))))
+            reply.Return(quotedJson(WebAuthnPromptErrorReply("NotAllowedError", Tr("Passkeys are not available here"))))
             return true
         }
         const prompt = NewWebAuthnPrompt(values.Must(values.Must(window).GetApplication()), window, "private" if self.Profile().Ephemeral() else self.Profile().IdValue())
@@ -1395,7 +1395,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
             for c in found.Items() {
                 if strings.Equal(c.Username(), username2) && strings.Equal(c.Password(), password2) return
             }
-            const banner = owner4.ShowPrompt("password", "dialog-password-symbolic", i18n.Fill2(i18n.Tr("Save the password for %s on %s?"), username2, site3) if username2 != "" else i18n.Fill1(i18n.Tr("Save the password for %s?"), site3), .Some(i18n.Tr("Save")), .Some(i18n.Tr("Never for This Site")))
+            const banner = owner4.ShowPrompt("password", "dialog-password-symbolic", i18n.Fill2(Tr("Save the password for %s on %s?"), username2, site3) if username2 != "" else i18n.Fill1(Tr("Save the password for %s?"), site3), .Some(Tr("Save")), .Some(Tr("Never for This Site")))
             const credential = NewCredential(origin3, username2, password2, owner4.Profile().IdValue())
             const owner2 = owner4.Clone()
             const origin2 = strings.Copy(origin3)
@@ -1408,7 +1408,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
                 fibers.Start(fn() void capture($credential2, $owner) {
                     const outcome2 = PasswordsSave(credential2)
                     if !outcome2 {
-                        discard owner.ShowPrompt("password-error", "dialog-password-symbolic", i18n.Tr("The password could not be saved in the keyring"), .None, .None)
+                        discard owner.ShowPrompt("password-error", "dialog-password-symbolic", Tr("The password could not be saved in the keyring"), .None, .None)
                     }
                     owner.EmitStateChanged()
                 })
@@ -1448,12 +1448,12 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
             const fits = OneTimeCodeClientDomainFits(host2, code.Domain())
             var label Option<String> = .None
             if !fits {
-                label = .Some(i18n.Fill3(i18n.Tr("Code %s from %s, meant for %s"), code.Code(), code.Service(), code.Domain()))
+                label = .Some(i18n.Fill3(Tr("Code %s from %s, meant for %s"), code.Code(), code.Service(), code.Domain()))
             } else {
                 if code.Service() != "" {
-                    label = .Some(i18n.Fill2(i18n.Tr("Use Code %s from %s"), code.Code(), code.Service()))
+                    label = .Some(i18n.Fill2(Tr("Use Code %s from %s"), code.Code(), code.Service()))
                 } else {
-                    label = .Some(i18n.Fill1(i18n.Tr("Use Code %s"), code.Code()))
+                    label = .Some(i18n.Fill1(Tr("Use Code %s"), code.Code()))
                 }
             }
             const answered = values.NewFlagVar(false)
@@ -1524,7 +1524,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
             const chosen = credential.Clone()
             const chosen3 = chosen.Clone()
             const owner2 = self.Clone()
-            menu.AddItem(chosen.Username() if chosen.Username() != "" else i18n.Tr("No username"), "dialog-password-symbolic", fn() void capture($chosen3, revision, $owner2) {
+            menu.AddItem(chosen.Username() if chosen.Username() != "" else Tr("No username"), "dialog-password-symbolic", fn() void capture($chosen3, revision, $owner2) {
                 const owner = owner2.Clone()
                 const chosen2 = chosen3.Clone()
                 fibers.Start(fn() void capture($owner, $chosen2, revision) {
@@ -1696,7 +1696,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
     fn BuildFindBar(self) sit.WidgetRef {
         const bar = sit.NewBox(sit.Orientation.Horizontal, 6)
         bar.AddCssClass("browser-find-bar")
-        self.SetFindEntry(sinty.NewSearchEntry(i18n.Tr("Find in Page")))
+        self.SetFindEntry(sinty.NewSearchEntry(Tr("Find in Page")))
         self.FindEntry().Root.SetHexpand(true)
         const owner0 = self.Clone()
         discard self.FindEntry().Entry.OnSearchChanged(fn() void capture($owner0) { owner0.RunFind(true) })
@@ -1730,18 +1730,18 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         })
         bar.Append(self.FindCount())
         const prev = sit.NewButtonFromIconName("go-up-symbolic")
-        prev.SetTooltipText(i18n.Tr("Previous Match"))
+        prev.SetTooltipText(Tr("Previous Match"))
         prev.AddCssClass("flat")
         const owner4 = self.Clone()
         discard prev.OnClicked(fn() void capture($owner4) { discard owner4.FindPrevious() })
         bar.Append(prev)
         const next = sit.NewButtonFromIconName("go-down-symbolic")
-        next.SetTooltipText(i18n.Tr("Next Match"))
+        next.SetTooltipText(Tr("Next Match"))
         next.AddCssClass("flat")
         const owner5 = self.Clone()
         discard next.OnClicked(fn() void capture($owner5) { discard owner5.FindNext() })
         bar.Append(next)
-        const done = sit.NewButtonWithLabel(i18n.Tr("Done"))
+        const done = sit.NewButtonWithLabel(Tr("Done"))
         const owner6 = self.Clone()
         discard done.OnClicked(fn() void capture($owner6) { discard owner6.CloseFind() })
         bar.Append(done)
@@ -1809,14 +1809,14 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
     fn showFound(self, result webview.WebFindResult) void {
         if result.Counted {
             const count = values.IntOfU32(result.Matches)
-            self.FindCount().SetLabel(i18n.Fill1(TrN("%u match", "%u matches", count), format.I32(count)) if count > 0 else i18n.Tr("No matches"))
+            self.FindCount().SetLabel(i18n.Fill1(TrN("%u match", "%u matches", count), format.I32(count)) if count > 0 else Tr("No matches"))
             return
         }
         if result.Found {
             self.FindEntry().Root.RemoveCssClass("error")
             return
         }
-        self.FindCount().SetLabel(i18n.Tr("No matches"))
+        self.FindCount().SetLabel(Tr("No matches"))
         self.FindEntry().Root.AddCssClass("error")
     }
 
@@ -2109,7 +2109,7 @@ fn NewBrowserTab(servicesValue Services, profile Profile, uri Option<String>, re
     if !related.IsNone() || automated {
         made.EnsureView()
         if automated {
-            discard made.ShowPrompt("automation", "system-run-symbolic", i18n.Tr("Browser is being controlled by automation"), .None, .None)
+            discard made.ShowPrompt("automation", "system-run-symbolic", Tr("Browser is being controlled by automation"), .None, .None)
         }
     } else {
         if !uri.IsNone() && !cells.IsText(uri, "") {
@@ -2152,13 +2152,13 @@ fn permissionQuestion(request webview.WebPermission) Option<sitePermission> {
     match request.Kind {
         UserMedia: {
             if request.WantsVideo && request.WantsAudio {
-                return .Some(sitePermission { key = "camera+microphone" message = i18n.Tr("%s wants to use your camera and microphone.") icon = "camera-web-symbolic" })
+                return .Some(sitePermission { key = "camera+microphone" message = Tr("%s wants to use your camera and microphone.") icon = "camera-web-symbolic" })
             }
-            if request.WantsVideo return .Some(sitePermission { key = "camera" message = i18n.Tr("%s wants to use your camera.") icon = "camera-web-symbolic" })
-            .Some(sitePermission { key = "microphone" message = i18n.Tr("%s wants to use your microphone.") icon = "audio-input-microphone-symbolic" })
+            if request.WantsVideo return .Some(sitePermission { key = "camera" message = Tr("%s wants to use your camera.") icon = "camera-web-symbolic" })
+            .Some(sitePermission { key = "microphone" message = Tr("%s wants to use your microphone.") icon = "audio-input-microphone-symbolic" })
         }
-        Location: .Some(sitePermission { key = "location" message = i18n.Tr("%s wants to know your location.") icon = "find-location-symbolic" })
-        Notifications: .Some(sitePermission { key = "notifications" message = i18n.Tr("%s wants to show notifications.") icon = "preferences-system-notifications-symbolic" })
+        Location: .Some(sitePermission { key = "location" message = Tr("%s wants to know your location.") icon = "find-location-symbolic" })
+        Notifications: .Some(sitePermission { key = "notifications" message = Tr("%s wants to show notifications.") icon = "preferences-system-notifications-symbolic" })
         _: .None
     }
 }

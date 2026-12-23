@@ -4,7 +4,6 @@ import sinty
 import sinty.cells
 import sinty.collections
 import sinty.fibers
-import sinty.i18n
 import sinty.services
 import sinty.streams
 import sinty.values
