@@ -47,7 +47,7 @@ fn hexOctets(source String) values.Octets {
         if high < 0 {
             high = digit
         } else {
-            made.Add(u8.From(high * 16 + digit))
+            made.Add(values.ByteOfI32(high * 16 + digit))
             high = -1
         }
     }

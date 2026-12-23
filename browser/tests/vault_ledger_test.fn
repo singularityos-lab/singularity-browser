@@ -146,7 +146,7 @@ test "vault ledger" {
     expect(stored.Exec("DROP TRIGGER reject_sequence") == sqlite.Ok())
 
     const reserving = ledgerOf(firstPath, dataset, a, scope, administrator)
-    const reserved = reserving.Reserve(aKey) else 0
+    const reserved = reserving.Reserve(aKey) else { 0 }
     expect(reserved == 3)
     const afterCrash = ledgerOf(firstPath, dataset, a, scope, administrator)
     const after = recordOr(afterCrash.Stage(root, aKey, plain))
@@ -175,7 +175,7 @@ test "vault ledger" {
     expect(reopened.Epoch() == epoch)
     expect(strings.Contains(failureText(reopened.InstallRoster(issued(admin, dataset, rotated, scope, 3, devices, rotatedRoot, none))), "must retire the previous"))
     expect(failure(reopened.InstallRoster(issued(admin, dataset, rotated, scope, 3, devices, rotatedRoot, retired))) == "")
-    const isRetired = reopened.IsRetired(epoch) else false
+    const isRetired = reopened.IsRetired(epoch) else { false }
     expect(isRetired)
     expect(failure(reopened.Receive(revokedRecord.Bytes(), root)) == invalidData())
     expect(failure(reopened.Receive(signedWire(rotatedRoot, aKey, dataset, a, rotated, scope, 1), rotatedRoot)) == permissionDenied())

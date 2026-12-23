@@ -4,6 +4,7 @@ import sinty
 import sinty.cells
 import sinty.fibers
 import sinty.jsondoc
+import sinty.numeric
 import sinty.values
 import sinty.webview
 import sit

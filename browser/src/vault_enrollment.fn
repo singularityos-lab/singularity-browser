@@ -1449,7 +1449,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
             values.AddKeys(retired, roster.RetiredEpochs().Keys())
             discard retired.Add(roster.Epoch())
             const root = VaultRandom(32)
-            if root.IsNull() || roster.Revision() == values.HighestLong() {
+            if root.IsNull() || roster.Revision() == 9223372036854775807 {
                 return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create a fresh recovery epoch")))
             }
             const got24 = VaultRosterIssue(keys.Authority(), dataset, values.NewUuid(), self.Scope(), roster.Revision() + 1, devices, root, retired) else fault { return .Err(fault) }

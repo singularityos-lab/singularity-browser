@@ -17,6 +17,7 @@ dependency reals ^0.1.5 registry foundation
 dependency sinty 0.1.62 path ../../libsinty-own/repo/sinty
 dependency sinty.appcore 0.1.0 path ../../libsinty-own/repo/appcore
 dependency sinty.cells 0.1.0 path ../../libsinty-own/repo/cells
+dependency sinty.drawing 0.1.0 path ../../libsinty-own/repo/drawing
 dependency sinty.fibers 0.1.0 path ../../libsinty-own/repo/fibers
 dependency sinty.i18n 0.1.6 path ../../libsinty-own/repo/i18n
 dependency sinty.jsondoc 0.1.0 path ../../libsinty-own/repo/jsondoc

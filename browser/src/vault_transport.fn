@@ -4,6 +4,8 @@ import sinty
 import sinty.cells
 import sinty.jsondoc
 import sinty.streams
+import sinty.platform
+import sinty.services
 import sinty.values
 import std.format
 import std.text as strings

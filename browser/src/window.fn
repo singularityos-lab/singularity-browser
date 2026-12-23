@@ -13,6 +13,7 @@ import sinty.numeric
 import sinty.services
 import sinty.streams
 import sinty.values
+import sinty.webview
 import sit
 import std.format
 import std.text as strings
@@ -882,7 +883,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     }
 
     /// Puts the handle where the tree says, once the pane has its size.
-    fn placePaned(self, paned sit.Paned, node i32, horizontal bool, applying values.FlagVar) void {
+    fn placePaned(self, paned sit.Paned, node i32, horizontal bool, applying values.Var<bool>) void {
         const frames = values.NewIntVar(0)
         const lastSpan = values.NewIntVar(-1)
         const owner = self.Clone()

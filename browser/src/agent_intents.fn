@@ -10,30 +10,6 @@ import sinty.webview
 import sit
 import std.text as strings
 
-struct sourceFuncData {
-    run fn() bool
-}
-
-struct SourceFunc implements cells.Handle<SourceFunc> {
-    cell cells.Cell<sourceFuncData>
-
-    fn Clone(self) SourceFunc { SourceFunc { cell = self.cell.Clone() } }
-
-    fn Same(self, other SourceFunc) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
-}
-
-fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
-
-fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
-
-fn runSourceFunc(call fn() bool) bool { call() }
-
 fn BrowserIntentsReadPageValue() String { "(document.body ? document.body.innerText : '').slice(0, 200000)" }
 
 fn BrowserIntentsElements() String { "(function (a) {\n  var sel = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=true],[onclick]';\n  var out = [];\n  var n = 0;\n  document.querySelectorAll('[data-sinty-ref]').forEach(function (e) { e.removeAttribute('data-sinty-ref'); });\n  document.querySelectorAll(sel).forEach(function (e) {\n    var r = e.getBoundingClientRect();\n    var st = getComputedStyle(e);\n    if (r.width < 1 || r.height < 1 || st.visibility === 'hidden' || st.display === 'none') return;\n    if (e.type === 'hidden') return;\n    n++;\n    e.setAttribute('data-sinty-ref', String(n));\n    var label = '';\n    if (e.labels && e.labels.length) label = e.labels[0].innerText;\n    var o = { ref: n, tag: e.tagName.toLowerCase() };\n    if (e.type) o.type = e.type;\n    var t = (e.innerText || e.value || e.getAttribute('aria-label') || e.title || e.alt || '').trim().replace(/\\s+/g, ' ').slice(0, 120);\n    if (t) o.text = t;\n    if (label) o.label = label.trim().slice(0, 120);\n    if (e.name) o.name = e.name;\n    if (e.placeholder) o.placeholder = e.placeholder;\n    if (e.href) o.href = e.href;\n    if (e.tagName === 'SELECT') o.options = Array.prototype.map.call(e.options, function (x) { return x.text; }).slice(0, 40);\n    if (e.type === 'checkbox' || e.type === 'radio') o.checked = e.checked;\n    if (e.disabled) o.disabled = true;\n    out.push(o);\n  });\n  return JSON.stringify({ title: document.title, url: location.href, elements: out.slice(0, a.limit || 300), total: out.length });\n})" }

@@ -283,7 +283,8 @@ fn ExtensionsPopoverIconImage(extension Extension, size i32) sit.Image {
             match extension.Resolve(icon) {
                 Ok(file): {
                     if values.IsRegularFile(file) {
-                        const picture = sit.NewImageFromFile(file)
+                        const picture = sit.NewImage()
+                        picture.SetFromFile(file)
                         picture.SetPixelSize(size)
                         return picture
                     }

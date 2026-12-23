@@ -96,7 +96,7 @@ struct Reader implements cells.Handle<Reader> {
     fn SetScores(self, value cells.Map<xmldoc.Node, f64>) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.scores = value.Clone() }) }
 
     fn Run(self, doc xmldoc.Document) ReaderArticle {
-        const root = doc.GetRootElement()
+        const root = doc.Root()
         if root.IsNull() return NoReaderArticle()
         const article = NewReaderArticle()
         article.SetTitle(cells.Or(ReaderFindMeta(root, "og:title"), cells.Or(ReaderFindTitle(root), "")))

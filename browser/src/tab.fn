@@ -1562,17 +1562,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
             if revision != self.PasswordRevision() || !cells.SameOption(origin, AddressOriginOf(.Some(self.Uri()))) return
             if found.Size() == 1 && self.FillPassword(found.At(0), revision) return
             if found.Size() > 1 && self.OfferChoices() return
-            const waiting = fibers.Current()
-            const resume = NewSourceFunc(fn() bool capture($waiting) {
-                waiting.Resume()
-                false
-            })
-            const resume2 = resume.Clone()
-            discard sit.AddTimeout(0, 700, fn() bool capture($resume2) {
-                discard resume2.Call()
-                return false
-            })
-            fibers.Pause()
+            fibers.Sleep(700)
         }
     }
 
@@ -1970,7 +1960,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
     fn ShowInspector(self) void {
         const target = self.PrintableFrame()
         if !target.IsNone() {
-            values.Must(target).ShowInspector()
+            discard values.Must(target).ShowInspector()
         }
     }
 

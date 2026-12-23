@@ -303,21 +303,12 @@ fn NativePageSiteIcon(servicesValue Services, url String, title String, size i32
     image.SetPixelSize(size)
     image.SetMarginEnd(12 if size <= 16 else 0)
     image.AddCssClass("browser-site-icon")
-    const db = servicesValue.MainProfile().Favicons()
-    if !db.IsNone() {
-        const url2 = strings.Copy(url)
-        fibers.Start(fn() void capture(db, $url2, image) {
-            const outcome = PageIcon(values.Must(db), url2)
-            var failure Option<values.Fault> = .None
-            while true {
-                const texture = outcome
-                if !texture.IsNone() {
-                    image.SetFromPaintable(values.Must(texture))
-                }
-                break
-            }
-        })
-    }
+    const session = servicesValue.MainProfile().Session()
+    const address = strings.Copy(url)
+    fibers.Start(fn() void capture(session, $address, image) {
+        const texture = PageIcon(session, address) else { return }
+        image.SetFromPaintable(texture)
+    })
     return image.AsWidget()
 }
 
@@ -1027,9 +1018,7 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
         filter.AddPattern("Bookmarks")
         filter.AddPattern("*.json")
         filter.AddPattern("places.sqlite")
-        const filters = sinty.NewFileFilters()
-        filters.Append(filter)
-        dialog.SetFilters(filters)
+        dialog.SetFilters([filter])
         const owner = self.Clone()
         fibers.Start(fn() void capture(dialog, $owner) {
             const outcome = dialog.Open(values.Must(owner.base.base().GetRoot()).AsWindow(), .None)

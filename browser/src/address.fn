@@ -71,12 +71,12 @@ struct SearchEngine implements cells.Handle<SearchEngine> {
     fn SetSuggestUrl(self, value String) void { self.cell.Edit(fn(&data searchEngineData) void capture(value) { data.suggestUrl = strings.Copy(value) }) }
 
     fn UrlFor(self, query String) String {
-        return values.Replaced(self.QueryUrl(), "%s", platform.UriEscape(cells.Strip(query), .None, true))
+        return values.Replaced(self.QueryUrl(), "%s", platform.UriEscape(cells.Strip(query), "", true))
     }
 
     fn SuggestionsFor(self, query String) Option<String> {
         if self.SuggestUrl() == "" return .None
-        return .Some(values.Replaced(self.SuggestUrl(), "%s", platform.UriEscape(cells.Strip(query), .None, true)))
+        return .Some(values.Replaced(self.SuggestUrl(), "%s", platform.UriEscape(cells.Strip(query), "", true)))
     }
 }
 

@@ -385,7 +385,9 @@ fn DownloadsShowInFolder(item DownloadItem) void {
         uris.Add(file.GetUri())
         const args = appcore.VariantTuple(appcore.VariantsOf([appcore.VariantStrv(uris), appcore.VariantString("")]))
         const shown = link.Call("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1", "ShowItems", args, "", 5000)
-        if shown.IsOk() return
-        discard appcore.LaunchUri(file.GetParent().GetUri())
+        match shown {
+            Ok(_): {}
+            Err(_): { discard appcore.LaunchUri(file.GetParent().GetUri()) }
+        }
     })
 }

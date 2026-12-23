@@ -2,7 +2,9 @@ package browser
 
 import sinty.appcore
 import sinty.cells
+import sinty.collections as col
 import sinty.values
+import sinty.webview
 import std.text as strings
 
 struct profileSiteChanged {
@@ -174,7 +176,10 @@ fn NewProfile(id String, ephemeral bool, store Store, settings appcore.Settings,
 }
 
 fn ProfileMemoryLimitMb(ramKb u64) u32 {
-    return values.UintOfU64(values.ClampU64(ramKb / 2048, 3072, 8192))
+    const wanted = ramKb / 2048
+    if wanted < 3072 return 3072
+    if wanted > 8192 return 8192
+    values.UintOfU64(wanted)
 }
 
 fn sessionFor(context webview.WebContext, automation bool, ephemeral bool, baseDir String, cacheDir String) webview.WebSession {
