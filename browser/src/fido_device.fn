@@ -64,8 +64,7 @@ struct FidoRequest {
 
     fn Run(self) FidoAnswer {
         const handle = self.handle
-        // SAFETY: the request holds its own data and nothing else touches it until the answer is there.
-        const code = fibers.InWorker<i32>(transferable fn() i32 capture(handle) { unsafe { fidoRun(handle) } })
+        const code = fibers.InWorker<i32>(transferable fn() i32 capture(handle) { runFido(handle) })
         FidoAnswer { Code = code CredentialId = self.part(0) AuthData = self.part(1) Signature = self.part(2) UserId = self.part(3) }
     }
 
@@ -74,6 +73,11 @@ struct FidoRequest {
         unsafe { fidoRelease(self.handle) }
         self.handle = 0
     }
+}
+
+fn runFido(handle u64) i32 {
+    // SAFETY: the request holds its own data and nothing else touches it until the answer is there.
+    unsafe { return fidoRun(handle) }
 }
 
 fn optionalCText(value Option<String>) texts.CText {

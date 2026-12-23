@@ -1,0 +1,179 @@
+package browser
+
+import sinty.cells
+import sinty.fibers
+import sinty.jsondoc
+import sinty.values
+import sinty.webview
+import sit
+import std.text as strings
+
+/// A value a page handed over, read from its JSON.
+struct PageValue {
+    node jsondoc.Node
+
+    fn Clone(self) PageValue { PageValue { node = self.node.Clone() } }
+
+    fn IsNull(self) bool { self.node.IsNull() }
+
+    fn holds(self, wanted fn(jsondoc.ValueKind) bool) bool {
+        if self.node.IsNull() return false
+        match self.node.GetNodeType() {
+            Value: wanted(self.node.GetValueKind())
+            _: false
+        }
+    }
+
+    fn IsText(self) bool {
+        self.holds(fn(kind jsondoc.ValueKind) bool {
+            match kind {
+                Text: true
+                _: false
+            }
+        })
+    }
+
+    fn IsNumber(self) bool {
+        self.holds(fn(kind jsondoc.ValueKind) bool {
+            match kind {
+                Int: true
+                Real: true
+                _: false
+            }
+        })
+    }
+
+    fn IsBool(self) bool {
+        self.holds(fn(kind jsondoc.ValueKind) bool {
+            match kind {
+                Bool: true
+                _: false
+            }
+        })
+    }
+
+    fn IsObject(self) bool {
+        if self.node.IsNull() return false
+        match self.node.GetNodeType() {
+            Object: true
+            _: false
+        }
+    }
+
+    /// The value as a script would write it: texts as they are, the rest in JSON.
+    fn Text(self) String {
+        if self.node.IsNull() return "undefined"
+        if self.IsText() return cells.OrEmpty(self.node.GetString())
+        jsondoc.ToString(self.node, false)
+    }
+
+    fn Number(self) f64 {
+        if self.IsNumber() return self.node.GetDouble()
+        0.0
+    }
+
+    /// Whether a script would take the value as true.
+    fn IsTrue(self) bool {
+        if self.node.IsNull() return false
+        if self.IsBool() return self.node.GetBoolean()
+        if self.IsNumber() return self.Number() != 0.0
+        if self.IsText() return self.Text() != ""
+        match self.node.GetNodeType() {
+            Null: false
+            _: true
+        }
+    }
+
+    /// The value of a property, missing when there is none.
+    fn Member(self, name String) PageValue {
+        if !self.Has(name) return NoPageValue()
+        PageValue { node = self.node.GetObject().GetMember(name) }
+    }
+
+    fn Has(self, name String) bool {
+        if !self.IsObject() return false
+        self.node.GetObject().HasMember(name)
+    }
+}
+
+fn NoPageValue() PageValue {
+    PageValue { node = jsondoc.NoNode() }
+}
+
+/// Reads what the web view gave for a value.
+fn PageValueOf(value webview.WebValue) PageValue {
+    const node = jsondoc.Parse(value.Json) else { return NoPageValue() }
+    PageValue { node = node }
+}
+
+/// The address of the page of a view, none when it has no page.
+fn ViewUri(view webview.WebView) Option<String> {
+    const address = view.Uri()
+    if address == "" return .None
+    .Some(address)
+}
+
+/// The title of the page of a view, none when it has none.
+fn ViewTitle(view webview.WebView) Option<String> {
+    const title = view.Title()
+    if title == "" return .None
+    .Some(title)
+}
+
+struct scriptAnswer {
+    value PageValue
+    problem Option<String>
+}
+
+/// Runs a script in a page and pauses until its value is there.
+fn EvaluateIn(view webview.WebView, script String, world Option<String>) Result<PageValue, values.Fault> {
+    const source = strings.Copy(script)
+    const place = cells.CopyOption(world)
+    const answer = fibers.Await<scriptAnswer>(fn(answer fibers.Answer<scriptAnswer>) void capture(view, $source, $place) {
+        const given = answer.Clone()
+        view.Evaluate(source, cells.CopyOption(place), fn(result webview.WebResult) void capture($given) {
+            given.Give(scriptAnswer { value = PageValueOf(result.Value) problem = cells.CopyOption(result.Error) })
+        })
+    })
+    match answer.problem {
+        Some(message): { return .Err(values.NewFault("WebKit.JavascriptError", message)) }
+        None: {}
+    }
+    .Ok(answer.value.Clone())
+}
+
+/// The icon a session keeps for an address.
+fn PageIcon(session webview.WebSession, address String) Option<sit.Texture> {
+    const wanted = strings.Copy(address)
+    fibers.Await<Option<sit.Texture>>(fn(answer fibers.Answer<Option<sit.Texture>>) void capture(session, $wanted) {
+        const given = answer.Clone()
+        session.Icon(wanted, fn(icon Option<sit.Texture>) void capture($given) { given.Give(icon) })
+    })
+}
+
+/// Takes a picture of the visible part of a page, or of the whole of it.
+fn PagePicture(view webview.WebView, whole bool) Result<sit.Texture, values.Fault> {
+    const answer = fibers.Await<Option<sit.Texture>>(fn(answer fibers.Answer<Option<sit.Texture>>) void capture(view, whole) {
+        const given = answer.Clone()
+        view.Snapshot(whole, false, fn(picture Option<sit.Texture>) void capture($given) { given.Give(picture) })
+    })
+    const picture = answer else { return .Err(values.NewFault("WebKit.SnapshotError", "Snapshot failed")) }
+    .Ok(picture)
+}
+
+fn OnEnterFullscreen(view webview.WebView, $handler fn() bool) u64 {
+    view.OnFullscreen(fn(entering bool) bool capture($handler) { entering && handler() })
+}
+
+fn OnLeaveFullscreen(view webview.WebView, $handler fn() bool) u64 {
+    view.OnFullscreen(fn(entering bool) bool capture($handler) { !entering && handler() })
+}
+
+/// Installs an unpacked extension in the engine and returns the identifier it has there.
+fn InstallExtension(path String) Result<String, values.Fault> {
+    const id = webview.InstallWebExtension(path) else problem { return .Err(values.NewFault("Sit.WebViewError.FAILED", problem)) }
+    .Ok(id)
+}
+
+/// Writes a text as JSON.
+fn quotedJson(value String) String { jsondoc.ToString(jsondoc.TextNode(value), false) }
