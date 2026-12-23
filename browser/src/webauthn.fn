@@ -1,0 +1,1064 @@
+package browser
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.values
+import std.text as strings
+
+enum CborType {
+    Unsigned
+    Negative
+    Bytes
+    Text
+    Array
+    Map
+    Simple
+}
+
+methods CborType {
+    fn Value(self) i32 {
+        match self {
+            Unsigned: 0
+            Negative: 1
+            Bytes: 2
+            Text: 3
+            Array: 4
+            Map: 5
+            Simple: 6
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn CborTypeOf(value i32) CborType {
+    if value == 1 return CborType.Negative
+    if value == 2 return CborType.Bytes
+    if value == 3 return CborType.Text
+    if value == 4 return CborType.Array
+    if value == 5 return CborType.Map
+    if value == 6 return CborType.Simple
+    CborType.Unsigned
+}
+
+struct base64UrlData {
+    made bool
+}
+
+struct Base64Url implements cells.Handle<Base64Url> {
+    cell cells.Cell<base64UrlData>
+
+    fn Clone(self) Base64Url { Base64Url { cell = self.cell.Clone() } }
+
+    fn Same(self, other Base64Url) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoBase64Url() Base64Url { Base64Url { cell = cells.NullCell<base64UrlData>() } }
+
+fn base64UrlFields() base64UrlData {
+
+    base64UrlData {
+        made = true
+    }
+}
+
+fn freshBase64Url() Base64Url {
+
+    Base64Url { cell = cells.NewCell(base64UrlFields()) }
+}
+
+fn NewBase64Url() Base64Url {
+    const made = freshBase64Url()
+    made
+}
+
+fn Base64UrlEncode(data values.Octets) String {
+    return values.Replaced(values.Replaced(values.Replaced(values.EncodeBase64(data), "+", "-"), "/", "_"), "=", "")
+}
+
+fn Base64UrlDecode(text String) Result<values.Octets, values.Fault> {
+    var s = values.Replaced(values.Replaced(cells.Strip(text), "-", "+"), "_", "/")
+    while cells.Length(s) % 4 != 0 {
+        s += "="
+    }
+    for c in values.OctetsOfText(s).Items() {
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 43 || c == 47 || c == 61) {
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "invalid base64url"))
+        }
+    }
+    return .Ok(values.DecodeBase64(s))
+}
+
+struct cborWriterData {
+    buffer values.Octets
+}
+
+struct CborWriter implements cells.Handle<CborWriter> {
+    cell cells.Cell<cborWriterData>
+
+    fn Clone(self) CborWriter { CborWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other CborWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Buffer(self) values.Octets { cells.Read(self.cell, fn(data cborWriterData) values.Octets { data.buffer.Clone() }) }
+
+    fn SetBuffer(self, value values.Octets) void { self.cell.Edit(fn(&data cborWriterData) void capture(value) { data.buffer = value.Clone() }) }
+
+    fn Head(self, major u8, valueValue u64) void {
+        const m = values.ByteOfI32(i32.From(major) << 5)
+        if valueValue < 24 {
+            self.Buffer().AddAll(values.OctetsOfInts([i32.From(values.ByteOfI32(i32.From(m) | i32.From(values.ByteOfU64(valueValue))))]))
+        } else {
+            if valueValue <= 0xff {
+                self.Buffer().AddAll(values.OctetsOfInts([i32.From(values.ByteOfI32(i32.From(m) | 24)), i32.From(values.ByteOfU64(valueValue))]))
+            } else {
+                if valueValue <= 0xffff {
+                    self.Buffer().AddAll(values.OctetsOfInts([i32.From(values.ByteOfI32(i32.From(m) | 25)), i32.From(values.ByteOfU64(valueValue >> 8)), i32.From(values.ByteOfU64(valueValue))]))
+                } else {
+                    if valueValue <= 0xffffffff {
+                        self.Buffer().AddAll(values.OctetsOfInts([i32.From(values.ByteOfI32(i32.From(m) | 26)), i32.From(values.ByteOfU64(valueValue >> 24)), i32.From(values.ByteOfU64(valueValue >> 16)), i32.From(values.ByteOfU64(valueValue >> 8)), i32.From(values.ByteOfU64(valueValue))]))
+                    } else {
+                        self.Buffer().AddAll(values.OctetsOfInts([i32.From(values.ByteOfI32(i32.From(m) | 27))]))
+                        for i in range(7, 0 - 1, -1) {
+                            self.Buffer().AddAll(values.OctetsOfInts([i32.From(values.ByteOfU64(valueValue >> values.UlongOfI32(i * 8)))]))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn Integer(self, valueValue i64) CborWriter {
+        if valueValue >= 0 {
+            self.Head(0, values.UlongOfI64(valueValue))
+        } else {
+            self.Head(1, values.UlongOfI64(i64.From(-1) - valueValue))
+        }
+        return self.Clone()
+    }
+
+    fn Bytes(self, valueValue values.Octets) CborWriter {
+        self.Head(2, values.UlongOfI32(valueValue.Size()))
+        self.Buffer().AddAll(valueValue)
+        return self.Clone()
+    }
+
+    fn Text(self, valueValue String) CborWriter {
+        self.Head(3, values.UlongOfI32(cells.Length(valueValue)))
+        self.Buffer().AddAll(values.OctetsOfText(valueValue))
+        return self.Clone()
+    }
+
+    fn Array(self, count u32) CborWriter {
+        self.Head(4, u64.From(count))
+        return self.Clone()
+    }
+
+    fn Map(self, count u32) CborWriter {
+        self.Head(5, u64.From(count))
+        return self.Clone()
+    }
+
+    fn Boolean(self, valueValue bool) CborWriter {
+        self.Buffer().AddAll(values.OctetsOfInts([i32.From(0xf5 if valueValue else 0xf4)]))
+        return self.Clone()
+    }
+
+    fn Raw(self, encoded values.Octets) CborWriter {
+        self.Buffer().AddAll(encoded)
+        return self.Clone()
+    }
+
+    fn Finish(self) values.Octets {
+        return self.Buffer().Copy()
+    }
+}
+
+fn NoCborWriter() CborWriter { CborWriter { cell = cells.NullCell<cborWriterData>() } }
+
+fn cborWriterFields() cborWriterData {
+
+    cborWriterData {
+        buffer = values.NewOctets(0)
+    }
+}
+
+fn freshCborWriter() CborWriter {
+
+    CborWriter { cell = cells.NewCell(cborWriterFields()) }
+}
+
+fn NewCborWriter() CborWriter {
+    const made = freshCborWriter()
+    made
+}
+
+struct cborValueData {
+    kind CborType
+    number i64
+    data values.Octets
+    str String
+    items cells.List<CborValue>
+    keys cells.List<CborValue>
+}
+
+struct CborValue implements cells.Handle<CborValue> {
+    cell cells.Cell<cborValueData>
+
+    fn Clone(self) CborValue { CborValue { cell = self.cell.Clone() } }
+
+    fn Same(self, other CborValue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) CborType { cells.Read(self.cell, fn(data cborValueData) CborType { data.kind }) }
+
+    fn SetKind(self, value CborType) void { self.cell.Edit(fn(&data cborValueData) void capture(value) { data.kind = value }) }
+
+    fn Number(self) i64 { cells.Read(self.cell, fn(data cborValueData) i64 { data.number }) }
+
+    fn SetNumber(self, value i64) void { self.cell.Edit(fn(&data cborValueData) void capture(value) { data.number = value }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data cborValueData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data cborValueData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Str(self) String { cells.Read(self.cell, fn(data cborValueData) String { strings.Copy(data.str) }) }
+
+    fn SetStr(self, value String) void { self.cell.Edit(fn(&data cborValueData) void capture(value) { data.str = strings.Copy(value) }) }
+
+    fn Items(self) cells.List<CborValue> { cells.Read(self.cell, fn(data cborValueData) cells.List<CborValue> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<CborValue>) void { self.cell.Edit(fn(&data cborValueData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Keys(self) cells.List<CborValue> { cells.Read(self.cell, fn(data cborValueData) cells.List<CborValue> { data.keys.Clone() }) }
+
+    fn SetKeys(self, value cells.List<CborValue>) void { self.cell.Edit(fn(&data cborValueData) void capture(value) { data.keys = value.Clone() }) }
+
+    fn LookupInt(self, key i64) CborValue {
+        for i in range(0, self.Keys().Size(), 1) {
+            const k = self.Keys().At(i)
+            if (k.Kind() == CborType.Unsigned || k.Kind() == CborType.Negative) && k.Number() == key return self.Items().At(i)
+        }
+        return NoCborValue()
+    }
+
+    fn Lookup(self, key String) CborValue {
+        for i in range(0, self.Keys().Size(), 1) {
+            if self.Keys().At(i).Kind() == CborType.Text && self.Keys().At(i).Str() == key return self.Items().At(i)
+        }
+        return NoCborValue()
+    }
+}
+
+fn NoCborValue() CborValue { CborValue { cell = cells.NullCell<cborValueData>() } }
+
+fn cborValueFields() cborValueData {
+
+    cborValueData {
+        kind = CborType.Unsigned
+        number = 0
+        data = values.NoOctets()
+        str = ""
+        items = cells.Handles<CborValue>()
+        keys = cells.Handles<CborValue>()
+    }
+}
+
+fn freshCborValue() CborValue {
+
+    CborValue { cell = cells.NewCell(cborValueFields()) }
+}
+
+fn NewCborValue() CborValue {
+    const made = freshCborValue()
+    made
+}
+
+struct cborReaderData {
+    data values.Octets
+    pos i32
+}
+
+struct CborReader implements cells.Handle<CborReader> {
+    cell cells.Cell<cborReaderData>
+
+    fn Clone(self) CborReader { CborReader { cell = self.cell.Clone() } }
+
+    fn Same(self, other CborReader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data cborReaderData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data cborReaderData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Pos(self) i32 { cells.Read(self.cell, fn(data cborReaderData) i32 { data.pos }) }
+
+    fn SetPos(self, value i32) void { self.cell.Edit(fn(&data cborReaderData) void capture(value) { data.pos = value }) }
+
+    fn Offset(self) i32 {
+        return self.Pos()
+    }
+
+    fn Next(self) Result<u8, values.Fault> {
+        if self.Pos() >= self.Data().Size() {
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "truncated CBOR"))
+        }
+        const before = self.Pos()
+        self.SetPos(self.Pos() + 1)
+        return .Ok(self.Data().At(before))
+    }
+
+    fn Argument(self, info u8) Result<u64, values.Fault> {
+        if i32.From(info) < 24 return .Ok(u64.From(info))
+        const count = 1 if i32.From(info) == 24 else (2 if i32.From(info) == 25 else (4 if i32.From(info) == 26 else (8 if i32.From(info) == 27 else -1)))
+        if count < 0 {
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "unsupported CBOR length"))
+        }
+        var valueValue u64 = 0
+        for i in range(0, count, 1) {
+            const got = self.Next() else fault { return .Err(fault) }
+            valueValue = values.ShlU64(valueValue, 8) | u64.From(got)
+        }
+        return .Ok(valueValue)
+    }
+
+    fn Read(self, depth i32) Result<CborValue, values.Fault> {
+        if depth > 16 {
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "CBOR nested too deep"))
+        }
+        const got = self.Next() else fault { return .Err(fault) }
+        const first = got
+        const major = values.ByteOfI32(i32.From(first) >> 5)
+        const info = values.ByteOfI32(i32.From(first) & 0x1f)
+        const valueValue = NewCborValue()
+        if i32.From(major) == 7 {
+            valueValue.SetKind(CborType.Simple)
+            valueValue.SetNumber(i64.From(info))
+            if i32.From(info) == 24 {
+                const got2 = self.Next() else fault { return .Err(fault) }
+                valueValue.SetNumber(i64.From(got2))
+            }
+            return .Ok(valueValue)
+        }
+        const got2 = self.Argument(info) else fault { return .Err(fault) }
+        const arg = got2
+        if major == 0 {
+            valueValue.SetKind(CborType.Unsigned)
+            valueValue.SetNumber(values.LongOfU64(arg))
+        }
+        if major == 1 {
+            valueValue.SetKind(CborType.Negative)
+            valueValue.SetNumber(i64.From(-1) - values.LongOfU64(arg))
+        }
+        if major == 2 || major == 3 {
+            if arg > values.UlongOfI32(self.Data().Size() - self.Pos()) {
+                return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "truncated CBOR"))
+            }
+            valueValue.SetData(self.Data().Slice(self.Pos(), self.Pos() + values.IntOfU64(arg)))
+            self.SetPos(self.Pos() + values.IntOfU64(arg))
+            if i32.From(major) == 3 {
+                if !values.IsUtf8(valueValue.Data().Text()) {
+                    return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "invalid CBOR text"))
+                }
+                valueValue.SetKind(CborType.Text)
+                const sb = cells.NewWriter()
+                sb.Append(cells.Substring(valueValue.Data().Text(), 0, valueValue.Data().Size()))
+                valueValue.SetStr(sb.Text())
+            } else {
+                valueValue.SetKind(CborType.Bytes)
+            }
+        }
+        if major == 4 {
+            valueValue.SetKind(CborType.Array)
+            var i u64 = 0
+            while i < arg {
+                const got3 = self.Read(depth + 1) else fault { return .Err(fault) }
+                valueValue.Items().Add(got3.Clone())
+                i = values.AddU64(i, 1)
+            }
+        }
+        if major == 5 {
+            valueValue.SetKind(CborType.Map)
+            var i u64 = 0
+            while i < arg {
+                const got3 = self.Read(depth + 1) else fault { return .Err(fault) }
+                valueValue.Keys().Add(got3.Clone())
+                const got4 = self.Read(depth + 1) else fault { return .Err(fault) }
+                valueValue.Items().Add(got4.Clone())
+                i = values.AddU64(i, 1)
+            }
+        }
+        if major != 0 && major != 1 && major != 2 && major != 3 && major != 4 && major != 5 {
+            return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "unsupported CBOR type"))
+        }
+        return .Ok(valueValue)
+    }
+}
+
+fn NoCborReader() CborReader { CborReader { cell = cells.NullCell<cborReaderData>() } }
+
+fn cborReaderFields() cborReaderData {
+
+    cborReaderData {
+        data = values.NoOctets()
+        pos = 0
+    }
+}
+
+fn freshCborReader() CborReader {
+
+    CborReader { cell = cells.NewCell(cborReaderFields()) }
+}
+
+fn NewCborReader(data values.Octets) CborReader {
+    const made = freshCborReader()
+    made.SetData(data.Copy())
+    made
+}
+
+struct passkeyData {
+    credentialId values.Octets
+    rpId String
+    userHandle values.Octets
+    userName String
+    displayName String
+    privateKey values.Octets
+    profile String
+    noticeEvent cells.Signal<String>
+}
+
+struct Passkey implements cells.Handle<Passkey> {
+    cell cells.Cell<passkeyData>
+
+    fn Clone(self) Passkey { Passkey { cell = self.cell.Clone() } }
+
+    fn Same(self, other Passkey) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn CredentialId(self) values.Octets { cells.Read(self.cell, fn(data passkeyData) values.Octets { data.credentialId.Clone() }) }
+
+    fn SetCredentialId(self, value values.Octets) void { self.cell.Edit(fn(&data passkeyData) void capture(value) { data.credentialId = value.Clone() }) }
+
+    fn RpId(self) String { cells.Read(self.cell, fn(data passkeyData) String { strings.Copy(data.rpId) }) }
+
+    fn SetRpId(self, value String) void { self.cell.Edit(fn(&data passkeyData) void capture(value) { data.rpId = strings.Copy(value) }) }
+
+    fn UserHandle(self) values.Octets { cells.Read(self.cell, fn(data passkeyData) values.Octets { data.userHandle.Clone() }) }
+
+    fn SetUserHandle(self, value values.Octets) void { self.cell.Edit(fn(&data passkeyData) void capture(value) { data.userHandle = value.Clone() }) }
+
+    fn UserName(self) String { cells.Read(self.cell, fn(data passkeyData) String { strings.Copy(data.userName) }) }
+
+    fn SetUserName(self, value String) void { self.cell.Edit(fn(&data passkeyData) void capture(value) { data.userName = strings.Copy(value) }) }
+
+    fn DisplayName(self) String { cells.Read(self.cell, fn(data passkeyData) String { strings.Copy(data.displayName) }) }
+
+    fn SetDisplayName(self, value String) void { self.cell.Edit(fn(&data passkeyData) void capture(value) { data.displayName = strings.Copy(value) }) }
+
+    fn PrivateKey(self) values.Octets { cells.Read(self.cell, fn(data passkeyData) values.Octets { data.privateKey.Clone() }) }
+
+    fn SetPrivateKey(self, value values.Octets) void { self.cell.Edit(fn(&data passkeyData) void capture(value) { data.privateKey = value.Clone() }) }
+
+    fn Profile(self) String { cells.Read(self.cell, fn(data passkeyData) String { strings.Copy(data.profile) }) }
+
+    fn SetProfile(self, value String) void { self.cell.Edit(fn(&data passkeyData) void capture(value) { data.profile = strings.Copy(value) }) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data passkeyData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data passkeyData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data passkeyData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data passkeyData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Label(self) String {
+        return self.DisplayName() + " (" + self.UserName() + ")" if self.DisplayName() != "" && self.DisplayName() != self.UserName() else self.UserName()
+    }
+}
+
+fn NoPasskey() Passkey { Passkey { cell = cells.NullCell<passkeyData>() } }
+
+fn passkeyFields() passkeyData {
+
+    passkeyData {
+        credentialId = values.NoOctets()
+        rpId = ""
+        userHandle = values.NoOctets()
+        userName = ""
+        displayName = ""
+        privateKey = values.NoOctets()
+        profile = "default"
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshPasskey() Passkey {
+
+    Passkey { cell = cells.NewCell(passkeyFields()) }
+}
+
+fn NewPasskey() Passkey {
+    const made = freshPasskey()
+    made
+}
+
+struct webAuthnCoreData {
+    made bool
+}
+
+struct WebAuthnCore implements cells.Handle<WebAuthnCore> {
+    cell cells.Cell<webAuthnCoreData>
+
+    fn Clone(self) WebAuthnCore { WebAuthnCore { cell = self.cell.Clone() } }
+
+    fn Same(self, other WebAuthnCore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoWebAuthnCore() WebAuthnCore { WebAuthnCore { cell = cells.NullCell<webAuthnCoreData>() } }
+
+fn webAuthnCoreFields() webAuthnCoreData {
+
+    webAuthnCoreData {
+        made = true
+    }
+}
+
+fn freshWebAuthnCore() WebAuthnCore {
+
+    WebAuthnCore { cell = cells.NewCell(webAuthnCoreFields()) }
+}
+
+fn NewWebAuthnCore() WebAuthnCore {
+    const made = freshWebAuthnCore()
+    made
+}
+
+fn WebAuthnCoreFlagUp() u8 { 0x01 }
+
+fn WebAuthnCoreFlagUv() u8 { 0x04 }
+
+fn WebAuthnCoreFlagAt() u8 { 0x40 }
+
+fn WebAuthnCoreEs256() i64 { -7 }
+
+fn WebAuthnCoreRpMatches(origin String, rpId String) bool {
+    if rpId == "" || strings.StartsWith(rpId, ".") || strings.EndsWith(rpId, ".") return false
+    var host = AddressHostOf(.Some(strings.Copy(origin)))
+    if host.IsNone() return false
+    host = .Some(values.Down(cells.OrEmpty(host)))
+    const rp = values.Down(rpId)
+    if cells.IsText(host, rp) return true
+    return strings.Contains(rp, ".") && strings.EndsWith(cells.OrEmpty(host), "." + rp)
+}
+
+fn WebAuthnCoreOriginAllowed(origin String) bool {
+    const scheme = AddressSchemeOf(origin)
+    const host = AddressHostOf(.Some(strings.Copy(origin)))
+    if cells.IsText(scheme, "https") return true
+    return cells.IsText(scheme, "http") && (cells.IsText(host, "localhost") || !host.IsNone() && strings.EndsWith(cells.OrEmpty(host), ".localhost"))
+}
+
+fn WebAuthnCoreClientData(typeValue String, challenge String, origin String) String {
+    const builder = jsondoc.NewBuilder()
+    builder.BeginObject()
+    builder.SetMemberName("type")
+    builder.AddStringValue(typeValue)
+    builder.SetMemberName("challenge")
+    builder.AddStringValue(challenge)
+    builder.SetMemberName("origin")
+    builder.AddStringValue(origin)
+    builder.SetMemberName("crossOrigin")
+    builder.AddBooleanValue(false)
+    builder.EndObject()
+    const generator = jsondoc.NewGenerator()
+    generator.SetRoot(builder.GetRoot())
+    return generator.ToData()
+}
+
+fn WebAuthnCoreCoseKey(point values.Octets) values.Octets {
+    return NewCborWriter().Map(5).Integer(1).Integer(2).Integer(3).Integer(WebAuthnCoreEs256()).Integer(-1).Integer(1).Integer(-2).Bytes(point.Slice(0, 32)).Integer(-3).Bytes(point.Slice(32, 64)).Finish()
+}
+
+fn WebAuthnCoreDigest(data values.Octets) values.Octets {
+    return PasskeyDigest(data.Copy()).Copy()
+}
+
+fn WebAuthnCoreAuthData(rpId String, flags u8, counter u32, credentialId values.Octets, cose values.Octets) values.Octets {
+    const buf = values.NewOctets(0)
+    buf.AddAll(WebAuthnCoreDigest(values.OctetsOfText(rpId)))
+    buf.AddAll(values.OctetsOfInts([i32.From(flags), i32.From(values.ByteOfU32(counter >> 24)), i32.From(values.ByteOfU32(counter >> 16)), i32.From(values.ByteOfU32(counter >> 8)), i32.From(values.ByteOfU32(counter))]))
+    if !credentialId.IsNull() && !cose.IsNull() {
+        buf.AddAll(values.NewOctets(16))
+        buf.AddAll(values.OctetsOfInts([i32.From(values.ByteOfI32(credentialId.Size() >> 8)), i32.From(values.ByteOfI32(credentialId.Size()))]))
+        buf.AddAll(credentialId)
+        buf.AddAll(cose)
+    }
+    return buf.Copy()
+}
+
+fn WebAuthnCoreAttestationObject(auth values.Octets) values.Octets {
+    return NewCborWriter().Map(3).Text("fmt").Text("none").Text("attStmt").Map(0).Text("authData").Bytes(auth).Finish()
+}
+
+fn WebAuthnCoreSignedPayload(auth values.Octets, clientJson String) values.Octets {
+    const buf = values.NewOctets(0)
+    buf.AddAll(auth)
+    buf.AddAll(WebAuthnCoreDigest(values.OctetsOfText(clientJson)))
+    return buf.Copy()
+}
+
+fn WebAuthnCoreMemberString(o jsondoc.Object, name String) String {
+    return o.GetStringMember(name) if o.HasMember(name) && o.GetMember(name).GetValueKind() == jsondoc.ValueKind.Text else ""
+}
+
+fn WebAuthnCoreCredentialIds(options jsondoc.Object, member String) cells.List<String> {
+    const ids = cells.Texts()
+    if !options.HasMember(member) return ids
+    const node = options.GetMember(member)
+    if node.GetNodeType() != jsondoc.NodeType.Array return ids
+    const ids2 = ids.Clone()
+    node.GetArray().ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($ids2) {
+        if n.GetNodeType() == jsondoc.NodeType.Object {
+            const id = WebAuthnCoreMemberString(n.GetObject(), "id")
+            if id != "" {
+                ids2.Add(strings.Copy(id))
+            }
+        }
+    })
+    return ids
+}
+
+fn WebAuthnCoreSupportsEs256(options jsondoc.Object) bool {
+    if !options.HasMember("pubKeyCredParams") return true
+    const found = values.NewFlagVar(false)
+    const found2 = found.Clone()
+    options.GetArrayMember("pubKeyCredParams").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($found2) {
+        if n.GetNodeType() == jsondoc.NodeType.Object && n.GetObject().HasMember("alg") && n.GetObject().GetIntMember("alg") == WebAuthnCoreEs256() {
+            found2.Set(true)
+        }
+    })
+    return found.Get()
+}
+
+fn WebAuthnCoreRpIdForCreate(options jsondoc.Object, origin String) String {
+    if options.HasMember("rp") && options.GetMember("rp").GetNodeType() == jsondoc.NodeType.Object {
+        const id = WebAuthnCoreMemberString(options.GetObjectMember("rp"), "id")
+        if id != "" return id
+    }
+    return cells.Or(AddressHostOf(.Some(strings.Copy(origin))), "")
+}
+
+fn WebAuthnCoreRpIdForGet(options jsondoc.Object, origin String) String {
+    const id = WebAuthnCoreMemberString(options, "rpId")
+    return strings.Copy(id) if id != "" else cells.Or(AddressHostOf(.Some(strings.Copy(origin))), "")
+}
+
+fn WebAuthnCoreNewPasskey(options jsondoc.Object, rpId String, profile String) Result<Passkey, values.Fault> {
+    if !options.HasMember("user") || options.GetMember("user").GetNodeType() != jsondoc.NodeType.Object {
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "The site did not name the account"))
+    }
+    const user = options.GetObjectMember("user")
+    const key = PasskeyGenerate()
+    const id = PasskeyRandom(32)
+    if key.IsNull() || id.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "Could not create the key"))
+    }
+    const passkey = NewPasskey()
+    passkey.SetCredentialId(id.Copy())
+    passkey.SetRpId(strings.Copy(rpId))
+    const got = Base64UrlDecode(WebAuthnCoreMemberString(user, "id")) else fault { return .Err(fault) }
+    passkey.SetUserHandle(got.Clone())
+    passkey.SetUserName(WebAuthnCoreMemberString(user, "name"))
+    passkey.SetDisplayName(WebAuthnCoreMemberString(user, "displayName"))
+    passkey.SetPrivateKey(key.Copy())
+    passkey.SetProfile(strings.Copy(profile))
+    if passkey.UserHandle().Size() == 0 || passkey.UserHandle().Size() > 64 {
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "The site sent an invalid account id"))
+    }
+    return .Ok(passkey)
+}
+
+fn WebAuthnCoreResponseStart(id values.Octets, attachment String) jsondoc.Builder {
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("id")
+    b.AddStringValue(Base64UrlEncode(id))
+    b.SetMemberName("type")
+    b.AddStringValue("public-key")
+    b.SetMemberName("authenticatorAttachment")
+    b.AddStringValue(attachment)
+    return b
+}
+
+fn WebAuthnCoreFinish(b jsondoc.Builder) String {
+    b.EndObject()
+    const g = jsondoc.NewGenerator()
+    g.SetRoot(b.GetRoot())
+    return g.ToData()
+}
+
+fn WebAuthnCoreSpkiFromPoint(point values.Octets) values.Octets {
+    const prefix = values.OctetsOfInts([0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00, 0x04])
+    const buf = values.NewOctets(0)
+    buf.AddAll(prefix)
+    buf.AddAll(point)
+    return buf.Copy()
+}
+
+fn WebAuthnCoreCredentialIdFromAuthData(auth values.Octets) Result<values.Octets, values.Fault> {
+    if auth.Size() < 55 || (i32.From(auth.At(32)) & i32.From(WebAuthnCoreFlagAt())) == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "The authenticator returned no key"))
+    }
+    const idLen = (i32.From(auth.At(53)) << 8) | i32.From(auth.At(54))
+    if 55 + idLen > auth.Size() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "The authenticator returned a broken key"))
+    }
+    return .Ok(auth.Slice(55, 55 + idLen))
+}
+
+fn WebAuthnCorePointFromAuthData(auth values.Octets) Result<values.Octets, values.Fault> {
+    if auth.Size() < 55 || (i32.From(auth.At(32)) & i32.From(WebAuthnCoreFlagAt())) == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "The authenticator returned no key"))
+    }
+    const idLen = (i32.From(auth.At(53)) << 8) | i32.From(auth.At(54))
+    if 55 + idLen >= auth.Size() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "The authenticator returned a broken key"))
+    }
+    const got = NewCborReader(auth.Slice(55 + idLen, auth.Size())).Read(0) else fault { return .Err(fault) }
+    const cose = got.Clone()
+    const alg = cose.LookupInt(3)
+    const x = cose.LookupInt(-2)
+    const y = cose.LookupInt(-3)
+    if alg.IsNull() || alg.Number() != WebAuthnCoreEs256() || x.IsNull() || y.IsNull() || x.Data().Size() != 32 || y.Data().Size() != 32 {
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.NOT_SUPPORTED", "The authenticator made an unsupported key"))
+    }
+    const point = values.NewOctets(0)
+    point.AddAll(x.Data())
+    point.AddAll(y.Data())
+    return .Ok(point.Copy())
+}
+
+fn WebAuthnCorePackIds(ids cells.List<String>) values.Octets {
+    const buf = values.NewOctets(0)
+    for id in ids.Items() {
+        var failure Option<values.Fault> = .None
+        var failureContinue = false
+        while true {
+            const got = Base64UrlDecode(id) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const raw = got.Clone()
+            if raw.Size() == 0 || raw.Size() > 1023 {
+                failureContinue = true
+                break
+            }
+            buf.AddAll(values.OctetsOfInts([i32.From(values.ByteOfI32(raw.Size() >> 8)), i32.From(values.ByteOfI32(raw.Size()))]))
+            buf.AddAll(raw)
+            break
+        }
+        if failureContinue {
+            continue
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Browser.WebAuthnError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+    return buf.Copy()
+}
+
+fn WebAuthnCoreRegistrationResponse(id values.Octets, client String, auth values.Octets, attachment String, transports cells.List<String>, resident bool) Result<String, values.Fault> {
+    const got = WebAuthnCorePointFromAuthData(auth) else fault { return .Err(fault) }
+    const point = got.Clone()
+    const b = WebAuthnCoreResponseStart(id, attachment)
+    b.SetMemberName("response")
+    b.BeginObject()
+    b.SetMemberName("clientDataJSON")
+    b.AddStringValue(Base64UrlEncode(values.OctetsOfText(client)))
+    b.SetMemberName("attestationObject")
+    b.AddStringValue(Base64UrlEncode(WebAuthnCoreAttestationObject(auth)))
+    b.SetMemberName("authenticatorData")
+    b.AddStringValue(Base64UrlEncode(auth))
+    b.SetMemberName("publicKey")
+    b.AddStringValue(Base64UrlEncode(WebAuthnCoreSpkiFromPoint(point)))
+    b.SetMemberName("publicKeyAlgorithm")
+    b.AddIntValue(WebAuthnCoreEs256())
+    b.SetMemberName("transports")
+    b.BeginArray()
+    for t in transports.Items() {
+        b.AddStringValue(t)
+    }
+    b.EndArray()
+    b.EndObject()
+    b.SetMemberName("clientExtensionResults")
+    b.BeginObject()
+    b.SetMemberName("credProps")
+    b.BeginObject()
+    b.SetMemberName("rk")
+    b.AddBooleanValue(resident)
+    b.EndObject()
+    b.EndObject()
+    return .Ok(WebAuthnCoreFinish(b))
+}
+
+fn WebAuthnCoreAssertionResponse(id values.Octets, client String, auth values.Octets, signature values.Octets, userHandle values.Octets, attachment String) String {
+    const b = WebAuthnCoreResponseStart(id, attachment)
+    b.SetMemberName("response")
+    b.BeginObject()
+    b.SetMemberName("clientDataJSON")
+    b.AddStringValue(Base64UrlEncode(values.OctetsOfText(client)))
+    b.SetMemberName("authenticatorData")
+    b.AddStringValue(Base64UrlEncode(auth))
+    b.SetMemberName("signature")
+    b.AddStringValue(Base64UrlEncode(signature))
+    if !userHandle.IsNull() && userHandle.Size() > 0 {
+        b.SetMemberName("userHandle")
+        b.AddStringValue(Base64UrlEncode(userHandle))
+    }
+    b.EndObject()
+    b.SetMemberName("clientExtensionResults")
+    b.BeginObject()
+    b.EndObject()
+    return WebAuthnCoreFinish(b)
+}
+
+fn WebAuthnCoreRegistration(passkey Passkey, challenge String, origin String, verified bool) Result<String, values.Fault> {
+    const point = PasskeyPublicPoint(passkey.PrivateKey())
+    if point.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "Could not read the key"))
+    }
+    const flags = values.ByteOfI32((i32.From(WebAuthnCoreFlagUp()) | i32.From(WebAuthnCoreFlagAt())) | (i32.From(WebAuthnCoreFlagUv()) if verified else 0))
+    const auth = WebAuthnCoreAuthData(passkey.RpId(), flags, 0, passkey.CredentialId(), WebAuthnCoreCoseKey(point))
+    const client = WebAuthnCoreClientData("webauthn.create", challenge, origin)
+    const got = WebAuthnCoreRegistrationResponse(passkey.CredentialId(), client, auth, "platform", cells.TextsOf(["internal", "hybrid"]), true) else fault { return .Err(fault) }
+    return .Ok(strings.Copy(got))
+}
+
+fn WebAuthnCoreAssertion(passkey Passkey, challenge String, origin String, verified bool) Result<String, values.Fault> {
+    const flags = values.ByteOfI32(i32.From(WebAuthnCoreFlagUp()) | (i32.From(WebAuthnCoreFlagUv()) if verified else 0))
+    const auth = WebAuthnCoreAuthData(passkey.RpId(), flags, 0, values.NoOctets(), values.NoOctets())
+    const client = WebAuthnCoreClientData("webauthn.get", challenge, origin)
+    const signature = PasskeySign(passkey.PrivateKey(), WebAuthnCoreSignedPayload(auth, client))
+    if signature.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.WebAuthnError.UNKNOWN", "Could not sign"))
+    }
+    return .Ok(WebAuthnCoreAssertionResponse(passkey.CredentialId(), client, auth, signature, passkey.UserHandle(), "platform"))
+}
+
+struct passkeyStoreData {
+    made bool
+}
+
+struct PasskeyStore implements cells.Handle<PasskeyStore> {
+    cell cells.Cell<passkeyStoreData>
+
+    fn Clone(self) PasskeyStore { PasskeyStore { cell = self.cell.Clone() } }
+
+    fn Same(self, other PasskeyStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoPasskeyStore() PasskeyStore { PasskeyStore { cell = cells.NullCell<passkeyStoreData>() } }
+
+fn passkeyStoreFields() passkeyStoreData {
+
+    passkeyStoreData {
+        made = true
+    }
+}
+
+fn freshPasskeyStore() PasskeyStore {
+
+    PasskeyStore { cell = cells.NewCell(passkeyStoreFields()) }
+}
+
+fn NewPasskeyStore() PasskeyStore {
+    const made = freshPasskeyStore()
+    made
+}
+
+@threadlocal
+var passkeyStoreSchemaValueKept String = ""
+
+fn PasskeyStoreSchemaValue() String { passkeyStoreSchemaValueKept.With(fn(value String) String { value.Clone() }) }
+
+fn SetPasskeyStoreSchemaValue(fresh String) void {
+    passkeyStoreSchemaValueKept.Edit(fn(&value String) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn PasskeyStoreSchema() String {
+    if PasskeyStoreSchemaValue().IsNull() {
+        SetPasskeyStoreSchemaValue("dev.sinty.Passkey")
+    }
+    return PasskeyStoreSchemaValue()
+}
+
+fn PasskeyStoreSave(passkey Passkey) Result<bool, values.Fault> {
+    const attrs = cells.TextTable()
+    attrs.Set("rp", passkey.RpId())
+    attrs.Set("credential", Base64UrlEncode(passkey.CredentialId()))
+    attrs.Set("username", passkey.UserName())
+    attrs.Set("profile", passkey.Profile())
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("user")
+    b.AddStringValue(Base64UrlEncode(passkey.UserHandle()))
+    b.SetMemberName("name")
+    b.AddStringValue(passkey.UserName())
+    b.SetMemberName("display")
+    b.AddStringValue(passkey.DisplayName())
+    b.SetMemberName("key")
+    b.AddStringValue(Base64UrlEncode(passkey.PrivateKey()))
+    b.EndObject()
+    const g = jsondoc.NewGenerator()
+    g.SetRoot(b.GetRoot())
+    const label = i18n.Fill2(Tr("Passkey for %s (%s)"), passkey.RpId(), passkey.UserName())
+    const got = StoreKeyringSecret(PasskeyStoreSchema(), attrs, label, g.ToData()) else fault { return .Err(fault) }
+    .Ok(true)
+}
+
+fn PasskeyStoreFind(rpId String, profile String, allowed cells.List<String>) Result<cells.List<Passkey>, values.Fault> {
+    const result = cells.Handles<Passkey>()
+    const attrs = cells.TextTable()
+    attrs.Set("rp", strings.Copy(rpId))
+    const got = SearchKeyring(PasskeyStoreSchema(), attrs, true) else fault { return .Err(fault) }
+    const items = got.Clone()
+    for item in items.Items() {
+        const fields = item.Attributes()
+        if cells.Or(fields.Get("profile"), "default") != profile continue
+        const credential = cells.Or(fields.Get("credential"), "")
+        if !allowed.IsNull() && allowed.Size() > 0 && !allowed.Contains(credential) continue
+        const got2 = item.RetrieveSecret() else fault { return .Err(fault) }
+        const valueValue = cells.CopyOption(got2)
+        if valueValue.IsNone() continue
+        var failure Option<values.Fault> = .None
+        while true {
+            const parser = jsondoc.NewParser()
+            const got3 = parser.LoadFromData(cells.OrEmpty(valueValue)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const o = parser.GetRoot().GetObject()
+            const passkey = NewPasskey()
+            const got4 = Base64UrlDecode(credential) else fault {
+                failure = .Some(fault)
+                break
+            }
+            passkey.SetCredentialId(got4.Clone())
+            passkey.SetRpId(strings.Copy(rpId))
+            const got5 = Base64UrlDecode(o.GetStringMember("user")) else fault {
+                failure = .Some(fault)
+                break
+            }
+            passkey.SetUserHandle(got5.Clone())
+            passkey.SetUserName(o.GetStringMember("name"))
+            passkey.SetDisplayName(o.GetStringMember("display"))
+            const got6 = Base64UrlDecode(o.GetStringMember("key")) else fault {
+                failure = .Some(fault)
+                break
+            }
+            passkey.SetPrivateKey(got6.Clone())
+            passkey.SetProfile(strings.Copy(profile))
+            result.Add(passkey.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("Skipping an unreadable passkey: " + e.Message)
+            }
+            None: {}
+        }
+    }
+    return .Ok(result)
+}
+
+fn PasskeyStoreExists(rpId String, profile String, ids cells.List<String>) Result<bool, values.Fault> {
+    if ids.Size() == 0 return .Ok(false)
+    const attrs = cells.TextTable()
+    attrs.Set("rp", strings.Copy(rpId))
+    const got = SearchKeyring(PasskeyStoreSchema(), attrs, false) else fault { return .Err(fault) }
+    const items = got.Clone()
+    for item in items.Items() {
+        const fields = item.Attributes()
+        if cells.Or(fields.Get("profile"), "default") == profile && ids.Contains(cells.Or(fields.Get("credential"), "")) return .Ok(true)
+    }
+    return .Ok(false)
+}
+
+struct webAuthnScriptData {
+    made bool
+}
+
+struct WebAuthnScript implements cells.Handle<WebAuthnScript> {
+    cell cells.Cell<webAuthnScriptData>
+
+    fn Clone(self) WebAuthnScript { WebAuthnScript { cell = self.cell.Clone() } }
+
+    fn Same(self, other WebAuthnScript) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoWebAuthnScript() WebAuthnScript { WebAuthnScript { cell = cells.NullCell<webAuthnScriptData>() } }
+
+fn webAuthnScriptFields() webAuthnScriptData {
+
+    webAuthnScriptData {
+        made = true
+    }
+}
+
+fn freshWebAuthnScript() WebAuthnScript {
+
+    WebAuthnScript { cell = cells.NewCell(webAuthnScriptFields()) }
+}
+
+fn NewWebAuthnScript() WebAuthnScript {
+    const made = freshWebAuthnScript()
+    made
+}
+
+fn WebAuthnScriptHandler() String { "singularityWebAuthn" }
+
+fn WebAuthnScriptSource() String {
+    return "(() => {\n  if (window.top !== window || !window.webkit || !window.webkit.messageHandlers || !window.webkit.messageHandlers." + WebAuthnScriptHandler() + ") return;\n  const bridge = window.webkit.messageHandlers." + WebAuthnScriptHandler() + ";\n  const toB64 = (buf) => {\n    const bytes = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);\n    let s = '';\n    for (const b of bytes) s += String.fromCharCode(b);\n    return btoa(s).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');\n  };\n  const fromB64 = (s) => {\n    s = s.replace(/-/g, '+').replace(/_/g, '/');\n    while (s.length % 4) s += '=';\n    const bin = atob(s);\n    const out = new Uint8Array(bin.length);\n    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);\n    return out.buffer;\n  };\n  const isBuf = (v) => v instanceof ArrayBuffer || ArrayBuffer.isView(v);\n  const plain = (v) => {\n    if (isBuf(v)) return toB64(v);\n    if (Array.isArray(v)) return v.map(plain);\n    if (v && typeof v === 'object') {\n      const o = {};\n      for (const k of Object.keys(v)) if (v[k] !== undefined) o[k] = plain(v[k]);\n      return o;\n    }\n    return v;\n  };\n  class AuthenticatorResponse {\n    constructor(r) { this.clientDataJSON = fromB64(r.clientDataJSON); }\n  }\n  class AuthenticatorAttestationResponse extends AuthenticatorResponse {\n    constructor(r) {\n      super(r);\n      this.attestationObject = fromB64(r.attestationObject);\n      this._r = r;\n    }\n    getTransports() { return this._r.transports.slice(); }\n    getAuthenticatorData() { return fromB64(this._r.authenticatorData); }\n    getPublicKey() { return fromB64(this._r.publicKey); }\n    getPublicKeyAlgorithm() { return this._r.publicKeyAlgorithm; }\n    toJSON() { return { clientDataJSON: this._r.clientDataJSON, attestationObject: this._r.attestationObject, authenticatorData: this._r.authenticatorData, publicKey: this._r.publicKey, publicKeyAlgorithm: this._r.publicKeyAlgorithm, transports: this._r.transports }; }\n  }\n  class AuthenticatorAssertionResponse extends AuthenticatorResponse {\n    constructor(r) {\n      super(r);\n      this.authenticatorData = fromB64(r.authenticatorData);\n      this.signature = fromB64(r.signature);\n      this.userHandle = r.userHandle ? fromB64(r.userHandle) : null;\n      this._r = r;\n    }\n    toJSON() { return { clientDataJSON: this._r.clientDataJSON, authenticatorData: this._r.authenticatorData, signature: this._r.signature, userHandle: this._r.userHandle }; }\n  }\n  class PublicKeyCredential {\n    constructor(r, created) {\n      this.id = r.id;\n      this.rawId = fromB64(r.id);\n      this.type = 'public-key';\n      this.authenticatorAttachment = r.authenticatorAttachment;\n      this.response = created ? new AuthenticatorAttestationResponse(r.response) : new AuthenticatorAssertionResponse(r.response);\n      this._ext = r.clientExtensionResults || {};\n    }\n    getClientExtensionResults() { return this._ext; }\n    toJSON() { return { id: this.id, rawId: this.id, type: this.type, authenticatorAttachment: this.authenticatorAttachment, response: this.response.toJSON(), clientExtensionResults: this._ext }; }\n    static isUserVerifyingPlatformAuthenticatorAvailable() { return Promise.resolve(true); }\n    static isConditionalMediationAvailable() { return Promise.resolve(false); }\n    static getClientCapabilities() { return Promise.resolve({ conditionalCreate: false, conditionalGet: false, hybridTransport: true, passkeyPlatformAuthenticator: true, userVerifyingPlatformAuthenticator: true, relatedOrigins: false, signalAllAcceptedCredentials: false, signalCurrentUserDetails: false, signalUnknownCredential: false }); }\n    static parseCreationOptionsFromJSON(o) {\n      const c = Object.assign({}, o, { challenge: fromB64(o.challenge), user: Object.assign({}, o.user, { id: fromB64(o.user.id) }) });\n      if (o.excludeCredentials) c.excludeCredentials = o.excludeCredentials.map((x) => Object.assign({}, x, { id: fromB64(x.id) }));\n      return c;\n    }\n    static parseRequestOptionsFromJSON(o) {\n      const c = Object.assign({}, o, { challenge: fromB64(o.challenge) });\n      if (o.allowCredentials) c.allowCredentials = o.allowCredentials.map((x) => Object.assign({}, x, { id: fromB64(x.id) }));\n      return c;\n    }\n  }\n  const call = async (kind, options) => {\n    const signal = options.signal;\n    if (signal && signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');\n    const request = JSON.stringify({ kind, origin: location.origin, publicKey: plain(options.publicKey), mediation: options.mediation || '' });\n    const reply = JSON.parse(await bridge.postMessage(request));\n    if (reply.error) throw new DOMException(reply.message || 'The operation either timed out or was not allowed.', reply.error);\n    return new PublicKeyCredential(reply.credential, kind === 'create');\n  };\n  const credentials = navigator.credentials;\n  const originalCreate = credentials && credentials.create ? credentials.create.bind(credentials) : null;\n  const originalGet = credentials && credentials.get ? credentials.get.bind(credentials) : null;\n  const api = {\n    create(options) {\n      if (options && options.publicKey) return call('create', options);\n      return originalCreate ? originalCreate(options) : Promise.reject(new DOMException('Not supported', 'NotSupportedError'));\n    },\n    get(options) {\n      if (options && options.publicKey) {\n        if (options.mediation === 'conditional') return new Promise(() => {});\n        return call('get', options);\n      }\n      return originalGet ? originalGet(options) : Promise.reject(new DOMException('Not supported', 'NotSupportedError'));\n    },\n    store(c) { return credentials && credentials.store ? credentials.store(c) : Promise.resolve(c); },\n    preventSilentAccess() { return Promise.resolve(); }\n  };\n  try {\n    Object.defineProperty(navigator, 'credentials', { value: api, configurable: true });\n  } catch (e) {}\n  for (const [name, cls] of [['PublicKeyCredential', PublicKeyCredential], ['AuthenticatorResponse', AuthenticatorResponse], ['AuthenticatorAttestationResponse', AuthenticatorAttestationResponse], ['AuthenticatorAssertionResponse', AuthenticatorAssertionResponse]]) {\n    try { Object.defineProperty(window, name, { value: cls, configurable: true, writable: true }); } catch (e) {}\n  }\n})();"
+}

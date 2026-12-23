@@ -1,0 +1,69 @@
+package browser
+
+import sinty.cells
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+fn BytesToString(bytes values.Octets) String {
+    const data = bytes.Clone()
+    const copy = values.NewOctets(data.Size() + 1)
+    copy.Write(0, data, 0, data.Size())
+    copy.Set(data.Size(), 0)
+    return copy.Text()
+}
+
+fn EscapeHtml(text String) String {
+    return cells.EscapeMarkup(text)
+}
+
+fn UniquePath(dir String, name String) String {
+    var clean = cells.Strip(values.Replaced(name, "/", "_"))
+    if clean == "" || clean == "." || clean == ".." {
+        clean = "download"
+    }
+    var path = values.JoinPath([strings.Copy(dir), strings.Copy(clean)])
+    if !values.FileExists(path) return path
+    var stem = strings.Copy(clean)
+    var ext = ""
+    const dot = values.LastIndexOfChar(clean, 46, 0)
+    if dot > 0 {
+        stem = cells.Substring(clean, 0, dot)
+        ext = cells.Substring(clean, dot, -1)
+        if strings.EndsWith(stem, ".tar") {
+            ext = ".tar" + ext
+            stem = cells.Substring(stem, 0, cells.Length(stem) - 4)
+        }
+    }
+    for i in range(2, 10000, 1) {
+        path = values.JoinPath([strings.Copy(dir), stem + " (" + format.I32(i) + ")" + ext])
+        if !values.FileExists(path) return path
+    }
+    return values.JoinPath([strings.Copy(dir), stem + "-" + cells.Substring(values.NewUuid(), 0, 8) + ext])
+}
+
+fn DownloadsDir() String {
+    var dir = gio.GetUserSpecialDir(gio.UserDirectory.Download)
+    if dir.IsNone() || cells.IsText(dir, values.HomeDirectory()) {
+        dir = .Some(values.JoinPath([values.HomeDirectory(), "Downloads"]))
+    }
+    discard values.MakeDirectories(cells.OrEmpty(dir))
+    return cells.OrEmpty(dir)
+}
+
+fn FormatSize(bytes i64) String {
+    return gio.FormatSize(values.UlongOfI64(values.MaxLong(0, bytes)))
+}
+
+fn Rgba(spec String) sit.Rgba {
+    const color = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    const parsed = sit.ParseRgba(spec)
+    match parsed {
+        Some(color2): { color = color2 }
+        None: {}
+    }
+    discard parsed.IsSome()
+    return color
+}

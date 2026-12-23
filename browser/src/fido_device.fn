@@ -1,0 +1,118 @@
+package browser
+
+import sinty.fibers
+import sinty.values
+import texts
+
+extern c fn fidoFind() *u8 as browser_fido_find
+extern c fn fidoTextFree(content *u8) void as browser_fido_text_free
+extern c fn fidoNeedsPin(path *const u8) i32 as browser_fido_needs_pin
+extern c fn fidoRequest(path *const u8, site *const u8, hash *const u8, hashSize usize, ids *const u8, idsSize usize, verify i32, pin *const u8) u64 as browser_fido_request
+extern c fn fidoAccount(request u64, siteName *const u8, user *const u8, userSize usize, userName *const u8, displayName *const u8, resident i32) void as browser_fido_account
+extern c fn fidoRun(request u64) i32 as browser_fido_run
+extern c fn fidoAnswer(request u64, part i32, size *usize) *const u8 as browser_fido_answer
+extern c fn fidoRelease(request u64) void as browser_fido_release
+extern c fn fidoCancel() void as browser_fido_cancel
+
+/// Returns the path of the first security key plugged in.
+fn FidoFind() Option<String> {
+    // SAFETY: the text belongs to this call, is copied and freed once.
+    unsafe {
+        const path = fidoFind()
+        if isNull(path) return .None
+        const copied = texts.TextFromPointer(pointerCast<*const u8>(path))
+        fidoTextFree(path)
+        return .Some(copied)
+    }
+}
+
+/// Returns 1 when the key asks for a PIN, 0 when it does not and a negative code when it cannot be opened.
+fn FidoNeedsPin(path String) i32 {
+    const native = texts.NewCText(path)
+    // SAFETY: the path stays alive during the call.
+    unsafe { return fidoNeedsPin(native.Pointer()) }
+}
+
+/// Stops the key that waits for a touch.
+fn FidoCancel() void {
+    // SAFETY: the native side holds its own lock.
+    unsafe { fidoCancel() }
+}
+
+/// What a security key answered.
+struct FidoAnswer {
+    Code i32
+    CredentialId values.Octets
+    AuthData values.Octets
+    Signature values.Octets
+    UserId values.Octets
+}
+
+/// A question for a security key, answered on another thread while the key waits for a touch.
+struct FidoRequest {
+    handle u64
+
+    fn part(self, index i32) values.Octets {
+        var size usize = 0
+        // SAFETY: the answer lives as long as the request and is copied at once.
+        unsafe {
+            const data = fidoAnswer(self.handle, index, addressOf(size))
+            if isNull(data) return values.NoOctets()
+            return values.OctetsOfRaw(data, u64.From(size))
+        }
+    }
+
+    fn Run(self) FidoAnswer {
+        const handle = self.handle
+        // SAFETY: the request holds its own data and nothing else touches it until the answer is there.
+        const code = fibers.InWorker<i32>(transferable fn() i32 capture(handle) { unsafe { fidoRun(handle) } })
+        FidoAnswer { Code = code CredentialId = self.part(0) AuthData = self.part(1) Signature = self.part(2) UserId = self.part(3) }
+    }
+
+    fn drop(&self) void {
+        // SAFETY: the request belongs to this owner.
+        unsafe { fidoRelease(self.handle) }
+        self.handle = 0
+    }
+}
+
+fn optionalCText(value Option<String>) texts.CText {
+    match value {
+        Some(found): texts.NewCText(found)
+        None: texts.NewCTextOrNull("")
+    }
+}
+
+fn newFidoRequest(path String, hash values.Octets, site String, ids values.Octets, verify bool, pin Option<String>) FidoRequest {
+    const nativePath = texts.NewCText(path)
+    const nativeSite = texts.NewCText(site)
+    const nativePin = optionalCText(pin)
+    // SAFETY: every address is readable during the call, which copies all of it.
+    unsafe {
+        return FidoRequest {
+            handle = fidoRequest(nativePath.Pointer(), nativeSite.Pointer(), addressOfOctets(hash), sizeOfOctets(hash),
+                addressOfOctets(ids), sizeOfOctets(ids), if verify { 1 } else { 0 }, nativePin.Pointer())
+        }
+    }
+}
+
+/// Prepares the making of a credential.
+fn NewFidoCredential(
+    path String, hash values.Octets, site String, siteName String, user values.Octets, userName String, displayName String,
+    exclude values.Octets, resident bool, verify bool, pin Option<String>
+) FidoRequest {
+    const request = newFidoRequest(path, hash, site, exclude, verify, pin)
+    const nativeName = texts.NewCText(siteName)
+    const nativeUser = texts.NewCText(userName)
+    const nativeDisplay = texts.NewCText(displayName)
+    // SAFETY: every address is readable during the call, which copies all of it.
+    unsafe {
+        fidoAccount(request.handle, nativeName.Pointer(), addressOfOctets(user), sizeOfOctets(user), nativeUser.Pointer(), nativeDisplay.Pointer(), if resident { 1 } else { 0 })
+    }
+    request
+}
+
+/// Prepares a sign-in with a credential of the key.
+fn NewFidoAssertion(path String, hash values.Octets, site String, allow values.Octets, verify bool, pin Option<String>) FidoRequest {
+    newFidoRequest(path, hash, site, allow, verify, pin)
+}

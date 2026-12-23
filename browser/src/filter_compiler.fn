@@ -1,0 +1,462 @@
+package browser
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.numeric
+import sinty.values
+import std.text as strings
+
+struct filterStatsData {
+    lines i32
+    blocking i32
+    hiding i32
+    exceptions i32
+    skipped i32
+}
+
+struct FilterStats implements cells.Handle<FilterStats> {
+    cell cells.Cell<filterStatsData>
+
+    fn Clone(self) FilterStats { FilterStats { cell = self.cell.Clone() } }
+
+    fn Same(self, other FilterStats) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Lines(self) i32 { cells.Read(self.cell, fn(data filterStatsData) i32 { data.lines }) }
+
+    fn SetLines(self, value i32) void { self.cell.Edit(fn(&data filterStatsData) void capture(value) { data.lines = value }) }
+
+    fn Blocking(self) i32 { cells.Read(self.cell, fn(data filterStatsData) i32 { data.blocking }) }
+
+    fn SetBlocking(self, value i32) void { self.cell.Edit(fn(&data filterStatsData) void capture(value) { data.blocking = value }) }
+
+    fn Hiding(self) i32 { cells.Read(self.cell, fn(data filterStatsData) i32 { data.hiding }) }
+
+    fn SetHiding(self, value i32) void { self.cell.Edit(fn(&data filterStatsData) void capture(value) { data.hiding = value }) }
+
+    fn Exceptions(self) i32 { cells.Read(self.cell, fn(data filterStatsData) i32 { data.exceptions }) }
+
+    fn SetExceptions(self, value i32) void { self.cell.Edit(fn(&data filterStatsData) void capture(value) { data.exceptions = value }) }
+
+    fn Skipped(self) i32 { cells.Read(self.cell, fn(data filterStatsData) i32 { data.skipped }) }
+
+    fn SetSkipped(self, value i32) void { self.cell.Edit(fn(&data filterStatsData) void capture(value) { data.skipped = value }) }
+}
+
+fn NoFilterStats() FilterStats { FilterStats { cell = cells.NullCell<filterStatsData>() } }
+
+fn filterStatsFields() filterStatsData {
+
+    filterStatsData {
+        lines = 0
+        blocking = 0
+        hiding = 0
+        exceptions = 0
+        skipped = 0
+    }
+}
+
+fn freshFilterStats() FilterStats {
+
+    FilterStats { cell = cells.NewCell(filterStatsFields()) }
+}
+
+fn NewFilterStats() FilterStats {
+    const made = freshFilterStats()
+    made
+}
+
+struct filterCompilerData {
+    blocks cells.List<jsondoc.Node>
+    hides cells.List<jsondoc.Node>
+    allows cells.List<jsondoc.Node>
+    genericSelectors cells.List<String>
+    stats FilterStats
+}
+
+struct FilterCompiler implements cells.Handle<FilterCompiler> {
+    cell cells.Cell<filterCompilerData>
+
+    fn Clone(self) FilterCompiler { FilterCompiler { cell = self.cell.Clone() } }
+
+    fn Same(self, other FilterCompiler) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Blocks(self) cells.List<jsondoc.Node> { cells.Read(self.cell, fn(data filterCompilerData) cells.List<jsondoc.Node> { data.blocks.Clone() }) }
+
+    fn SetBlocks(self, value cells.List<jsondoc.Node>) void { self.cell.Edit(fn(&data filterCompilerData) void capture(value) { data.blocks = value.Clone() }) }
+
+    fn Hides(self) cells.List<jsondoc.Node> { cells.Read(self.cell, fn(data filterCompilerData) cells.List<jsondoc.Node> { data.hides.Clone() }) }
+
+    fn SetHides(self, value cells.List<jsondoc.Node>) void { self.cell.Edit(fn(&data filterCompilerData) void capture(value) { data.hides = value.Clone() }) }
+
+    fn Allows(self) cells.List<jsondoc.Node> { cells.Read(self.cell, fn(data filterCompilerData) cells.List<jsondoc.Node> { data.allows.Clone() }) }
+
+    fn SetAllows(self, value cells.List<jsondoc.Node>) void { self.cell.Edit(fn(&data filterCompilerData) void capture(value) { data.allows = value.Clone() }) }
+
+    fn GenericSelectors(self) cells.List<String> { cells.Read(self.cell, fn(data filterCompilerData) cells.List<String> { data.genericSelectors.Clone() }) }
+
+    fn SetGenericSelectors(self, value cells.List<String>) void { self.cell.Edit(fn(&data filterCompilerData) void capture(value) { data.genericSelectors = value.Clone() }) }
+
+    fn Stats(self) FilterStats { cells.Read(self.cell, fn(data filterCompilerData) FilterStats { data.stats.Clone() }) }
+
+    fn SetStats(self, value FilterStats) void { self.cell.Edit(fn(&data filterCompilerData) void capture(value) { data.stats = value.Clone() }) }
+
+    fn RuleCount(self) i32 {
+        return self.Blocks().Size() + self.Hides().Size() + self.Allows().Size() + (self.GenericSelectors().Size() + FilterCompilerSelectorsPerRule() - 1) / FilterCompilerSelectorsPerRule()
+    }
+
+    fn AddList(self, text String) void {
+        for raw in cells.Split(text, "\n", 0).Items() {
+            const line = cells.Strip(raw)
+            self.Stats().SetLines(self.Stats().Lines() + 1)
+            if line == "" || strings.StartsWith(line, "!") || strings.StartsWith(line, "[") continue
+            if !self.AddLine(line) {
+                self.Stats().SetSkipped(self.Stats().Skipped() + 1)
+            }
+        }
+    }
+
+    fn AddLine(self, line String) bool {
+        if !values.IsUtf8(line) || !FilterCompilerIsAscii(line) return false
+        if strings.Contains(line, "#@#") || strings.Contains(line, "#?#") || strings.Contains(line, "#$#") || strings.Contains(line, "#%#") || strings.Contains(line, "##+") || strings.Contains(line, "##^") || strings.Contains(line, "$$") return false
+        const hide = cells.IndexOf(line, "##", 0)
+        if hide >= 0 return self.AddHiding(cells.Substring(line, 0, hide), cells.Substring(line, hide + 2, -1))
+        return self.AddNetwork(line)
+    }
+
+    fn AddHiding(self, domains String, selector String) bool {
+        if selector == "" || strings.Contains(selector, ":-abp-") || strings.Contains(selector, ":has(") || strings.Contains(selector, ":xpath(") || strings.Contains(selector, ":style(") || strings.Contains(selector, "{") return false
+        if domains == "" {
+            self.GenericSelectors().Add(strings.Copy(selector))
+            self.Stats().SetHiding(self.Stats().Hiding() + 1)
+            return true
+        }
+        var include = cells.Texts()
+        var exclude = cells.Texts()
+        if !FilterCompilerSplitDomains(domains, ",", &include, &exclude) return false
+        const trigger = jsondoc.NewObject()
+        trigger.SetStringMember("url-filter", ".*")
+        if include.Size() > 0 {
+            trigger.SetArrayMember("if-domain", FilterCompilerDomainArray(include))
+        } else {
+            trigger.SetArrayMember("unless-domain", FilterCompilerDomainArray(exclude))
+        }
+        const actionValue = jsondoc.NewObject()
+        actionValue.SetStringMember("type", "css-display-none")
+        actionValue.SetStringMember("selector", selector)
+        self.Hides().Add(FilterCompilerRule(trigger, actionValue))
+        self.Stats().SetHiding(self.Stats().Hiding() + 1)
+        return true
+    }
+
+    fn AddNetwork(self, line String) bool {
+        var pattern = strings.Copy(line)
+        const exception = strings.StartsWith(pattern, "@@")
+        if exception {
+            pattern = cells.Substring(pattern, 2, -1)
+        }
+        var options = ""
+        const dollar = values.LastIndexOfChar(pattern, 36, 0)
+        if dollar >= 0 && !(strings.StartsWith(pattern, "/") && strings.EndsWith(pattern, "/")) {
+            options = cells.Substring(pattern, dollar + 1, -1)
+            pattern = cells.Substring(pattern, 0, dollar)
+        }
+        if cells.Length(pattern) > 2 && strings.StartsWith(pattern, "/") && strings.EndsWith(pattern, "/") return false
+        const filter = FilterCompilerToRegex(pattern)
+        if filter.IsNone() return false
+        const trigger = jsondoc.NewObject()
+        trigger.SetStringMember("url-filter", cells.OrEmpty(filter))
+        if options != "" && !FilterCompilerApplyOptions(options, trigger) return false
+        const actionValue = jsondoc.NewObject()
+        actionValue.SetStringMember("type", "ignore-previous-rules" if exception else "block")
+        if exception {
+            self.Allows().Add(FilterCompilerRule(trigger, actionValue))
+            self.Stats().SetExceptions(self.Stats().Exceptions() + 1)
+        } else {
+            self.Blocks().Add(FilterCompilerRule(trigger, actionValue))
+            self.Stats().SetBlocking(self.Stats().Blocking() + 1)
+        }
+        return true
+    }
+
+    fn ToJson(self) String {
+        const array = jsondoc.NewArray()
+        var budget = FilterCompilerMaxRules()
+        for node in self.Blocks().Items() {
+            const before = budget
+            budget -= 1
+            if before <= 0 break
+            array.AddElement(node)
+        }
+        var i = 0
+        while i < self.GenericSelectors().Size() && budget > 0 {
+            const group = cells.NewWriter()
+            var j = i
+            while j < numeric.MinInt(i + FilterCompilerSelectorsPerRule(), self.GenericSelectors().Size()) {
+                if group.Len() > 0 {
+                    group.Append(", ")
+                }
+                group.Append(self.GenericSelectors().At(j))
+                j += 1
+            }
+            const trigger = jsondoc.NewObject()
+            trigger.SetStringMember("url-filter", ".*")
+            const actionValue = jsondoc.NewObject()
+            actionValue.SetStringMember("type", "css-display-none")
+            actionValue.SetStringMember("selector", group.Text())
+            array.AddElement(FilterCompilerRule(trigger, actionValue))
+            budget -= 1
+            i += FilterCompilerSelectorsPerRule()
+        }
+        for node2 in self.Hides().Items() {
+            const before = budget
+            budget -= 1
+            if before <= 0 break
+            array.AddElement(node2)
+        }
+        for node3 in self.Allows().Items() {
+            const before = budget
+            budget -= 1
+            if before <= 0 break
+            array.AddElement(node3)
+        }
+        const root = jsondoc.NewNode(jsondoc.NodeType.Array)
+        root.SetArray(array)
+        const generator = jsondoc.NewGenerator()
+        generator.SetRoot(root)
+        return generator.ToData()
+    }
+}
+
+fn NoFilterCompiler() FilterCompiler { FilterCompiler { cell = cells.NullCell<filterCompilerData>() } }
+
+fn filterCompilerFields() filterCompilerData {
+
+    filterCompilerData {
+        blocks = cells.NewList<jsondoc.Node>(fn(value jsondoc.Node) jsondoc.Node { value.Clone() }, fn(left jsondoc.Node, right jsondoc.Node) bool { false })
+        hides = cells.NewList<jsondoc.Node>(fn(value jsondoc.Node) jsondoc.Node { value.Clone() }, fn(left jsondoc.Node, right jsondoc.Node) bool { false })
+        allows = cells.NewList<jsondoc.Node>(fn(value jsondoc.Node) jsondoc.Node { value.Clone() }, fn(left jsondoc.Node, right jsondoc.Node) bool { false })
+        genericSelectors = cells.Texts()
+        stats = NewFilterStats()
+    }
+}
+
+fn freshFilterCompiler() FilterCompiler {
+
+    FilterCompiler { cell = cells.NewCell(filterCompilerFields()) }
+}
+
+fn NewFilterCompiler() FilterCompiler {
+    const made = freshFilterCompiler()
+    made
+}
+
+fn FilterCompilerMaxRules() i32 { 150000 }
+
+fn FilterCompilerSelectorsPerRule() i32 { 200 }
+
+fn FilterCompilerIsAscii(text String) bool {
+    for i in range(0, cells.Length(text), 1) {
+        if i32.From(values.SmallOfU8(cells.ByteAt(text, i))) >= 0x80 return false
+    }
+    return true
+}
+
+fn FilterCompilerSplitDomains(text String, separator String, &include cells.List<String>, &exclude cells.List<String>) bool {
+    var yes = cells.Texts()
+    var no = cells.Texts()
+    include = cells.Texts()
+    exclude = cells.Texts()
+    for part in cells.Split(text, separator, 0).Items() {
+        var d = values.Down(cells.Strip(part))
+        if d == "" continue
+        const negate = strings.StartsWith(d, "~")
+        if negate {
+            d = cells.Substring(d, 1, -1)
+        }
+        if d == "" || strings.Contains(d, "*") || strings.Contains(d, "/") return false
+        if negate {
+            no.Add(strings.Copy(d))
+        } else {
+            yes.Add(strings.Copy(d))
+        }
+    }
+    include = yes.Copy()
+    exclude = no.Copy()
+    if yes.Size() > 0 && no.Size() > 0 return false
+    return yes.Size() > 0 || no.Size() > 0
+}
+
+fn FilterCompilerDomainArray(domains cells.List<String>) jsondoc.Array {
+    const array = jsondoc.NewArray()
+    for d in domains.Items() {
+        array.AddStringElement("*" + d)
+    }
+    return array
+}
+
+fn FilterCompilerRule(trigger jsondoc.Object, actionValue jsondoc.Object) jsondoc.Node {
+    const obj = jsondoc.NewObject()
+    obj.SetObjectMember("trigger", trigger)
+    obj.SetObjectMember("action", actionValue)
+    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    node.SetObject(obj)
+    return node
+}
+
+fn FilterCompilerToRegex(pattern String) Option<String> {
+    var p = strings.Copy(pattern)
+    if p == "" || p == "*" || p == "|" || p == "||" return .None
+    const outRegex = cells.NewWriter()
+    var startAnchor = false
+    var endAnchor = false
+    if strings.StartsWith(p, "||") {
+        outRegex.Append("^[a-z][a-z0-9+.-]*://([^/?#]*\\.)?")
+        p = cells.Substring(p, 2, -1)
+    } else {
+        if strings.StartsWith(p, "|") {
+            startAnchor = true
+            p = cells.Substring(p, 1, -1)
+        }
+    }
+    if strings.EndsWith(p, "|") {
+        endAnchor = true
+        p = cells.Substring(p, 0, cells.Length(p) - 1)
+    }
+    if p == "" return .None
+    if startAnchor {
+        outRegex.Append("^")
+    }
+    var literal = 0
+    for i in range(0, cells.Length(p), 1) {
+        const c = cells.ByteAt(p, i)
+        if c == 42 {
+            while true {
+                if outRegex.Len() > 0 && strings.EndsWith(outRegex.Text(), ".*") break
+                outRegex.Append(".*")
+                break
+            }
+        }
+        if c == 94 {
+            if i == cells.Length(p) - 1 {
+                outRegex.Append("[/:?=&]?")
+            } else {
+                outRegex.Append("[/:?=&]")
+            }
+        }
+        if c == 124 || c == 92 || c == 40 || c == 41 || c == 91 || c == 93 || c == 123 || c == 125 return .None
+        if c == 46 || c == 43 || c == 63 || c == 36 || c == 47 {
+            outRegex.AppendChar(92)
+            outRegex.Append(values.ByteText(c))
+            literal += 1
+        }
+        if c != 42 && c != 94 && c != 124 && c != 92 && c != 40 && c != 41 && c != 91 && c != 93 && c != 123 && c != 125 && c != 46 && c != 43 && c != 63 && c != 36 && c != 47 {
+            if i32.From(values.SmallOfU8(c)) < 0x20 || c == 32 || i32.From(values.SmallOfU8(c)) >= 0x7f return .None
+            outRegex.Append(values.ByteText(c))
+            literal += 1
+        }
+    }
+    if literal < 3 return .None
+    if endAnchor {
+        outRegex.Append("$")
+    }
+    var result = outRegex.Text()
+    if strings.StartsWith(result, ".*") {
+        result = cells.Substring(result, 2, -1)
+    }
+    if strings.EndsWith(result, ".*") {
+        result = cells.Substring(result, 0, cells.Length(result) - 2)
+    }
+    return .Some(strings.Copy(result))
+}
+
+fn FilterCompilerApplyOptions(options String, trigger jsondoc.Object) bool {
+    var types = cells.Texts()
+    var negated = cells.Texts()
+    for raw in cells.Split(options, ",", 0).Items() {
+        const opt = values.Down(cells.Strip(raw))
+        if opt == "" continue
+        if opt == "third-party" || opt == "3p" {
+            trigger.SetArrayMember("load-type", FilterCompilerStringArray(cells.TextsOf(["third-party"])))
+            continue
+        }
+        if opt == "~third-party" || opt == "first-party" || opt == "1p" {
+            trigger.SetArrayMember("load-type", FilterCompilerStringArray(cells.TextsOf(["first-party"])))
+            continue
+        }
+        if opt == "match-case" {
+            trigger.SetBooleanMember("url-filter-is-case-sensitive", true)
+            continue
+        }
+        if opt == "important" || opt == "all" continue
+        if strings.StartsWith(opt, "domain=") {
+            var include = cells.NullList<String>()
+            var exclude = cells.NullList<String>()
+            if !FilterCompilerSplitDomains(cells.Substring(opt, 7, -1), "|", &include, &exclude) return false
+            if include.Size() > 0 {
+                trigger.SetArrayMember("if-domain", FilterCompilerDomainArray(include))
+            } else {
+                trigger.SetArrayMember("unless-domain", FilterCompilerDomainArray(exclude))
+            }
+            continue
+        }
+        const negate = strings.StartsWith(opt, "~")
+        const name = cells.Substring(opt, 1, -1) if negate else strings.Copy(opt)
+        const mapped = FilterCompilerMapType(name)
+        if mapped.IsNull() return false
+        for t in mapped.Items() {
+            if negate {
+                negated.Add(strings.Copy(t))
+            } else {
+                types.Add(strings.Copy(t))
+            }
+        }
+    }
+    if types.Size() == 0 && negated.Size() > 0 {
+        for t in FilterCompilerAllTypes().Items() {
+            if !negated.Contains(t) {
+                types.Add(strings.Copy(t))
+            }
+        }
+    }
+    if types.Size() > 0 {
+        trigger.SetArrayMember("resource-type", FilterCompilerStringArray(types))
+    }
+    return true
+}
+
+fn FilterCompilerAllTypes() cells.List<String> {
+    return cells.TextsOf(["document", "image", "style-sheet", "script", "font", "raw", "svg-document", "media", "popup", "ping", "fetch", "websocket", "other"])
+}
+
+fn FilterCompilerMapType(name String) cells.List<String> {
+    if name == "script" return cells.TextsOf(["script"])
+    if name == "image" return cells.TextsOf(["image"])
+    if name == "stylesheet" || name == "css" return cells.TextsOf(["style-sheet"])
+    if name == "font" return cells.TextsOf(["font"])
+    if name == "media" return cells.TextsOf(["media"])
+    if name == "object" return cells.TextsOf(["media", "other"])
+    if name == "xmlhttprequest" || name == "xhr" return cells.TextsOf(["fetch", "raw"])
+    if name == "subdocument" || name == "frame" return cells.TextsOf(["document"])
+    if name == "document" || name == "doc" return cells.TextsOf(["document"])
+    if name == "ping" || name == "beacon" return cells.TextsOf(["ping"])
+    if name == "websocket" return cells.TextsOf(["websocket"])
+    if name == "popup" return cells.TextsOf(["popup"])
+    if name == "other" return cells.TextsOf(["other"])
+    return cells.NullList<String>()
+}
+
+fn FilterCompilerStringArray(valuesValue cells.List<String>) jsondoc.Array {
+    const array = jsondoc.NewArray()
+    for v in valuesValue.Items() {
+        array.AddStringElement(v)
+    }
+    return array
+}

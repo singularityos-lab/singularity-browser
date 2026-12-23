@@ -1,0 +1,535 @@
+package browser
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.values
+import std.format
+import std.text as strings
+
+struct vaultChangeData {
+    value jsondoc.Node
+    writer String
+    clock i64
+    deleted bool
+    context cells.Map<String, i64>
+}
+
+struct VaultChange implements cells.Handle<VaultChange> {
+    cell cells.Cell<vaultChangeData>
+
+    fn Clone(self) VaultChange { VaultChange { cell = self.cell.Clone() } }
+
+    fn Same(self, other VaultChange) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Value(self) jsondoc.Node { cells.Read(self.cell, fn(data vaultChangeData) jsondoc.Node { data.value.Clone() }) }
+
+    fn SetValue(self, value jsondoc.Node) void { self.cell.Edit(fn(&data vaultChangeData) void capture(value) { data.value = value.Clone() }) }
+
+    fn Writer(self) String { cells.Read(self.cell, fn(data vaultChangeData) String { strings.Copy(data.writer) }) }
+
+    fn SetWriter(self, value String) void { self.cell.Edit(fn(&data vaultChangeData) void capture(value) { data.writer = strings.Copy(value) }) }
+
+    fn Clock(self) i64 { cells.Read(self.cell, fn(data vaultChangeData) i64 { data.clock }) }
+
+    fn SetClock(self, value i64) void { self.cell.Edit(fn(&data vaultChangeData) void capture(value) { data.clock = value }) }
+
+    fn Deleted(self) bool { cells.Read(self.cell, fn(data vaultChangeData) bool { data.deleted }) }
+
+    fn SetDeleted(self, value bool) void { self.cell.Edit(fn(&data vaultChangeData) void capture(value) { data.deleted = value }) }
+
+    fn Context(self) cells.Map<String, i64> { cells.Read(self.cell, fn(data vaultChangeData) cells.Map<String, i64> { data.context.Clone() }) }
+
+    fn SetContext(self, value cells.Map<String, i64>) void { self.cell.Edit(fn(&data vaultChangeData) void capture(value) { data.context = value.Clone() }) }
+
+    fn Payload(self) jsondoc.Node {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = VaultChangeCopyPayload(self.Value(), 0) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got.Clone()
+        }
+        match failure {
+            Some(e): {
+                panic("not reached")
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn SameValue(self, other VaultChange) bool {
+        if self.Deleted() != other.Deleted() || !self.Value().Equal(other.Value()) || self.Context().Size() != other.Context().Size() return false
+        const table = self.Context()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if !other.Context().Has(key) || values.ValueOr<i64>(other.Context().Get(key), 0) != entry return false
+        }
+        return true
+    }
+}
+
+fn NoVaultChange() VaultChange { VaultChange { cell = cells.NullCell<vaultChangeData>() } }
+
+fn vaultChangeFields() vaultChangeData {
+
+    vaultChangeData {
+        value = jsondoc.NoNode()
+        writer = ""
+        clock = 0
+        deleted = false
+        context = cells.NullMap<String, i64>()
+    }
+}
+
+fn freshVaultChange() VaultChange {
+
+    VaultChange { cell = cells.NewCell(vaultChangeFields()) }
+}
+
+fn NewVaultChange(writer String, clock i64, deleted bool, valueValue jsondoc.Node, context cells.Map<String, i64>) Result<VaultChange, values.Fault> {
+    const made = freshVaultChange()
+    made.SetWriter(strings.Copy(writer))
+    made.SetClock(clock)
+    made.SetDeleted(deleted)
+    const got = VaultChangeCopyPayload(valueValue, 0) else fault { return .Err(fault) }
+    made.SetValue(got.Clone())
+    const copy = cells.TextMap<i64>(fn(value i64) i64 { value })
+    values.SetAll(copy, context)
+    made.SetContext(copy.Clone())
+    .Ok(made)
+}
+
+fn VaultChangeCopyPayload(source jsondoc.Node, depth i32) Result<jsondoc.Node, values.Fault> {
+    if depth > 128 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The browser dataset payload is nested too deeply")))
+    }
+    const node = source.Clone()
+    if source.GetNodeType() == jsondoc.NodeType.Object {
+        const object = jsondoc.NewObject()
+        for member in source.GetObject().GetMembers().Items() {
+            const got = VaultChangeCopyPayload(source.GetObject().GetMember(member), depth + 1) else fault { return .Err(fault) }
+            object.SetMember(member, got)
+        }
+        node.SetObject(object)
+    } else {
+        if source.GetNodeType() == jsondoc.NodeType.Array {
+            const array = jsondoc.NewArray()
+            for member in source.GetArray().GetElements().Items() {
+                const got = VaultChangeCopyPayload(member, depth + 1) else fault { return .Err(fault) }
+                array.AddElement(got)
+            }
+            node.SetArray(array)
+        }
+    }
+    return .Ok(node)
+}
+
+struct vaultItemData {
+    changes cells.List<VaultChange>
+    id String
+    kind String
+}
+
+struct VaultItem implements cells.Handle<VaultItem> {
+    cell cells.Cell<vaultItemData>
+
+    fn Clone(self) VaultItem { VaultItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other VaultItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Changes(self) cells.List<VaultChange> { cells.Read(self.cell, fn(data vaultItemData) cells.List<VaultChange> { data.changes.Clone() }) }
+
+    fn SetChanges(self, value cells.List<VaultChange>) void { self.cell.Edit(fn(&data vaultItemData) void capture(value) { data.changes = value.Clone() }) }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data vaultItemData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data vaultItemData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data vaultItemData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data vaultItemData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Versions(self) cells.List<VaultChange> {
+        return self.Changes()
+    }
+
+    fn Add(self, change VaultChange) Result<bool, values.Fault> {
+        for known in self.Changes().Items() {
+            if known.Writer() == change.Writer() && known.Clock() == change.Clock() {
+                if !known.SameValue(change) {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("A dataset change has conflicting contents")))
+                }
+                return .Ok(true)
+            }
+        }
+        self.Changes().Add(change.Clone())
+        .Ok(true)
+    }
+
+    fn Reduce(self) void {
+        const retained = cells.Handles<VaultChange>()
+        for change in self.Changes().Items() {
+            var covered = false
+            for other in self.Changes().Items() {
+                if other.Same(change) continue
+                const clock = values.ValueOr<i64>(other.Context().Get(change.Writer()), 0)
+                if !values.IsGap(clock) && clock >= change.Clock() {
+                    covered = true
+                    break
+                }
+            }
+            if !covered {
+                retained.Add(change.Clone())
+            }
+        }
+        retained.Sort(fn(a VaultChange, b VaultChange) i32 {
+            (-1 if a.Clock() < b.Clock() else (1 if a.Clock() > b.Clock() else 0)) if strings.Equal(a.Writer(), b.Writer()) else strings.Compare(a.Writer(), b.Writer())
+        })
+        self.SetChanges(retained.Clone())
+    }
+}
+
+fn NoVaultItem() VaultItem { VaultItem { cell = cells.NullCell<vaultItemData>() } }
+
+fn vaultItemFields() vaultItemData {
+
+    vaultItemData {
+        changes = cells.Handles<VaultChange>()
+        id = ""
+        kind = ""
+    }
+}
+
+fn freshVaultItem() VaultItem {
+
+    VaultItem { cell = cells.NewCell(vaultItemFields()) }
+}
+
+fn NewVaultItem(id String, kind String) VaultItem {
+    const made = freshVaultItem()
+    made.SetIdValue(strings.Copy(id))
+    made.SetKind(strings.Copy(kind))
+    made
+}
+
+struct vaultDatasetData {
+    records cells.Map<String, VaultItem>
+    writer String
+    clock i64
+}
+
+struct VaultDataset implements cells.Handle<VaultDataset> {
+    cell cells.Cell<vaultDatasetData>
+
+    fn Clone(self) VaultDataset { VaultDataset { cell = self.cell.Clone() } }
+
+    fn Same(self, other VaultDataset) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Records(self) cells.Map<String, VaultItem> { cells.Read(self.cell, fn(data vaultDatasetData) cells.Map<String, VaultItem> { data.records.Clone() }) }
+
+    fn SetRecords(self, value cells.Map<String, VaultItem>) void { self.cell.Edit(fn(&data vaultDatasetData) void capture(value) { data.records = value.Clone() }) }
+
+    fn Writer(self) String { cells.Read(self.cell, fn(data vaultDatasetData) String { strings.Copy(data.writer) }) }
+
+    fn SetWriter(self, value String) void { self.cell.Edit(fn(&data vaultDatasetData) void capture(value) { data.writer = strings.Copy(value) }) }
+
+    fn Clock(self) i64 { cells.Read(self.cell, fn(data vaultDatasetData) i64 { data.clock }) }
+
+    fn SetClock(self, value i64) void { self.cell.Edit(fn(&data vaultDatasetData) void capture(value) { data.clock = value }) }
+
+    fn GetItem(self, id String) VaultItem {
+        return values.ValueOr<VaultItem>(self.Records().Get(id), NoVaultItem())
+    }
+
+    fn Items(self) cells.List<VaultItem> {
+        const ids = cells.Texts()
+        ids.AddAll(self.Records().Keys())
+        ids.Sort(strings.Compare)
+        var result = cells.Handles<VaultItem>()
+        for id in ids.Items() {
+            result.Add(values.ValueOr<VaultItem>(self.Records().Get(id), NoVaultItem()))
+        }
+        return result.Copy()
+    }
+
+    fn Create(self, kind String, payload jsondoc.Object) Result<String, values.Fault> {
+        const id = values.NewUuid()
+        const done = self.Update(id, kind, payload) else fault { return .Err(fault) }
+        discard done
+        return .Ok(id)
+    }
+
+    fn Update(self, id String, kind String, payload jsondoc.Object) Result<bool, values.Fault> {
+        if !VaultRosterValidId(id) || !VaultDatasetKnownKind(kind) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("Invalid browser dataset item")))
+        }
+        const item = values.ValueOr<VaultItem>(self.Records().Get(id), NoVaultItem())
+        if !item.IsNull() && item.Kind() != kind {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("The browser dataset item type cannot change")))
+        }
+        if self.Clock() == 9223372036854775807 {
+            return .Err(values.NewFault("GLib.IOError.NO_SPACE", Tr("The dataset change clock is exhausted")))
+        }
+        const context = cells.TextMap<i64>(fn(value i64) i64 { value })
+        if !item.IsNull() {
+            for change in item.Versions().Items() {
+                const table = change.Context()
+                for key in table.Keys().Items() {
+                    const entry = table.At(key)
+                    const previous = values.ValueOr<i64>(context.Get(key), 0)
+                    if values.IsGap(previous) || previous < entry {
+                        context.Set(strings.Copy(key), entry)
+                    }
+                }
+                const previous = values.ValueOr<i64>(context.Get(change.Writer()), 0)
+                if values.IsGap(previous) || previous < change.Clock() {
+                    context.Set(change.Writer(), change.Clock())
+                }
+            }
+        }
+        const valueValue = jsondoc.NewNode(jsondoc.NodeType.Null if payload.IsNull() else jsondoc.NodeType.Object)
+        if !payload.IsNull() {
+            valueValue.SetObject(payload)
+        }
+        const changed = NewVaultItem(id, kind)
+        const got = NewVaultChange(self.Writer(), self.Clock() + 1, payload.IsNull(), valueValue, context) else fault { return .Err(fault) }
+        const done = changed.Add(got) else fault { return .Err(fault) }
+        discard done
+        self.SetClock(self.Clock() + 1)
+        self.Records().Set(strings.Copy(id), changed.Clone())
+        .Ok(true)
+    }
+
+    fn Merge(self, snapshot values.Octets) Result<bool, values.Fault> {
+        if snapshot.Size() == 0 || snapshot.Size() > VaultEnvelopeMaxSize() - VaultEnvelopeHeaderSize() - 16 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset size")))
+        }
+        const raw = snapshot.Clone()
+        for c in raw.Items() {
+            if i32.From(c) == 0 {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset encoding")))
+            }
+        }
+        const parser = jsondoc.NewParser()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = parser.LoadFromData(raw.Text()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Couldn't parse the browser dataset")))
+            }
+            None: {}
+        }
+        const root = parser.GetRoot()
+        if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset")))
+        }
+        const object = root.GetObject()
+        const got = VaultDatasetInteger(object, "format") else fault { return .Err(fault) }
+        if got != 1 || !object.HasMember("items") || object.GetMember("items").GetNodeType() != jsondoc.NodeType.Array {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset version")))
+        }
+        const merged = cells.TextMap<VaultItem>(fn(value VaultItem) VaultItem { value.Clone() })
+        for item in self.Records().Values().Items() {
+            const copy = NewVaultItem(item.IdValue(), item.Kind())
+            for change in item.Versions().Items() {
+                const done = copy.Add(change) else fault { return .Err(fault) }
+                discard done
+            }
+            merged.Set(item.IdValue(), copy.Clone())
+        }
+        var nextClock = self.Clock()
+        const ids = cells.TextSet()
+        const dots = cells.TextTable()
+        for member in object.GetArrayMember("items").GetElements().Items() {
+            if member.GetNodeType() != jsondoc.NodeType.Object {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset item")))
+            }
+            const source = member.GetObject()
+            const got2 = VaultDatasetText(source, "id") else fault { return .Err(fault) }
+            const id = strings.Copy(got2)
+            const got3 = VaultDatasetText(source, "kind") else fault { return .Err(fault) }
+            const kind = strings.Copy(got3)
+            if !VaultRosterValidId(id) || !VaultDatasetKnownKind(kind) || !ids.Add(strings.Copy(id)) {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid or repeated browser dataset item")))
+            }
+            if !source.HasMember("versions") || source.GetMember("versions").GetNodeType() != jsondoc.NodeType.Array {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The browser dataset item has no change history")))
+            }
+            const versions = source.GetArrayMember("versions")
+            if versions.GetLength() == 0 || versions.GetLength() > 256 {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset conflict count")))
+            }
+            var item2 = values.ValueOr<VaultItem>(merged.Get(id), NoVaultItem())
+            if item2.IsNull() {
+                item2 = NewVaultItem(id, kind)
+                merged.Set(strings.Copy(id), item2.Clone())
+            } else {
+                if item2.Kind() != kind {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Conflicting browser dataset item types")))
+                }
+            }
+            for version in versions.GetElements().Items() {
+                if version.GetNodeType() != jsondoc.NodeType.Object {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset change")))
+                }
+                const change = version.GetObject()
+                const got4 = VaultDatasetText(change, "writer") else fault { return .Err(fault) }
+                const author = strings.Copy(got4)
+                const got5 = VaultDatasetInteger(change, "clock") else fault { return .Err(fault) }
+                const counter = got5
+                const dot = author + "." + format.I64(counter)
+                if !VaultRosterValidId(author) || counter <= 0 || dots.Has(dot) {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid or repeated dataset change identity")))
+                }
+                dots.Set(strings.Copy(dot), strings.Copy(id))
+                if !change.HasMember("deleted") || change.GetMember("deleted").GetNodeType() != jsondoc.NodeType.Value || change.GetMember("deleted").GetValueKind() != jsondoc.ValueKind.Bool {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset deletion")))
+                }
+                const deleted = change.GetBooleanMember("deleted")
+                if !change.HasMember("payload") || change.GetMember("payload").GetNodeType() != (jsondoc.NodeType.Null if deleted else jsondoc.NodeType.Object) {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset payload")))
+                }
+                if !change.HasMember("context") || change.GetMember("context").GetNodeType() != jsondoc.NodeType.Object {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset change context")))
+                }
+                const context = cells.TextMap<i64>(fn(value i64) i64 { value })
+                const sourceContext = change.GetObjectMember("context")
+                if sourceContext.GetSize() > 256 {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset device count")))
+                }
+                for device in sourceContext.GetMembers().Items() {
+                    const got6 = VaultDatasetInteger(sourceContext, device) else fault { return .Err(fault) }
+                    const previous = got6
+                    if !VaultRosterValidId(device) || previous <= 0 || previous >= counter {
+                        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset causal clock")))
+                    }
+                    context.Set(strings.Copy(device), previous)
+                }
+                const got6 = NewVaultChange(author, counter, deleted, change.GetMember("payload"), context) else fault { return .Err(fault) }
+                const done = item2.Add(got6) else fault { return .Err(fault) }
+                discard done
+                nextClock = values.MaxLong(nextClock, counter)
+            }
+        }
+        dots.Clear()
+        for item2 in merged.Values().Items() {
+            for change in item2.Versions().Items() {
+                const dot = change.Writer() + "." + format.I64(change.Clock())
+                if dots.Has(dot) && !cells.IsText(dots.Get(dot), item2.IdValue()) {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("A dataset change was reused for another item")))
+                }
+                dots.Set(strings.Copy(dot), item2.IdValue())
+            }
+            item2.Reduce()
+            if item2.Versions().Size() == 0 || item2.Versions().Size() > 256 {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid merged browser dataset changes")))
+            }
+        }
+        self.SetRecords(merged.Clone())
+        self.SetClock(nextClock)
+        .Ok(true)
+    }
+
+    fn Snapshot(self) Result<values.Octets, values.Fault> {
+        const array = jsondoc.NewArray()
+        for item in self.Items().Items() {
+            const object = jsondoc.NewObject()
+            object.SetStringMember("id", item.IdValue())
+            object.SetStringMember("kind", item.Kind())
+            const changes = jsondoc.NewArray()
+            for version in item.Versions().Items() {
+                const change = jsondoc.NewObject()
+                change.SetStringMember("writer", version.Writer())
+                change.SetIntMember("clock", version.Clock())
+                change.SetBooleanMember("deleted", version.Deleted())
+                change.SetMember("payload", version.Payload())
+                const context = jsondoc.NewObject()
+                const devices = cells.Texts()
+                devices.AddAll(version.Context().Keys())
+                devices.Sort(strings.Compare)
+                for device in devices.Items() {
+                    context.SetIntMember(device, values.ValueOr<i64>(version.Context().Get(device), 0))
+                }
+                change.SetObjectMember("context", context)
+                changes.AddObjectElement(change)
+            }
+            object.SetArrayMember("versions", changes)
+            array.AddObjectElement(object)
+        }
+        const root = jsondoc.NewObject()
+        root.SetIntMember("format", 1)
+        root.SetArrayMember("items", array)
+        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        node.SetObject(root)
+        const generator = jsondoc.NewGenerator()
+        generator.SetRoot(node)
+        const result = values.OctetsOfText(generator.ToData())
+        if result.Size() > VaultEnvelopeMaxSize() - VaultEnvelopeHeaderSize() - 16 {
+            return .Err(values.NewFault("GLib.IOError.NO_SPACE", Tr("The browser dataset is too large for one encrypted snapshot")))
+        }
+        return .Ok(result)
+    }
+}
+
+fn NoVaultDataset() VaultDataset { VaultDataset { cell = cells.NullCell<vaultDatasetData>() } }
+
+fn vaultDatasetFields() vaultDatasetData {
+
+    vaultDatasetData {
+        records = cells.TextMap<VaultItem>(fn(value VaultItem) VaultItem { value.Clone() })
+        writer = ""
+        clock = 0
+    }
+}
+
+fn freshVaultDataset() VaultDataset {
+
+    VaultDataset { cell = cells.NewCell(vaultDatasetFields()) }
+}
+
+fn NewVaultDataset(writer String) Result<VaultDataset, values.Fault> {
+    const made = freshVaultDataset()
+    if !VaultRosterValidId(writer) {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("Invalid dataset writer")))
+    }
+    made.SetWriter(strings.Copy(writer))
+    .Ok(made)
+}
+
+fn VaultDatasetKnownKind(kind String) bool {
+    return kind == "history" || kind == "bookmark" || kind == "password" || kind == "session"
+}
+
+fn VaultDatasetText(object jsondoc.Object, key String) Result<String, values.Fault> {
+    if !object.HasMember(key) || object.GetMember(key).GetNodeType() != jsondoc.NodeType.Value || object.GetMember(key).GetValueKind() != jsondoc.ValueKind.Text {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset text")))
+    }
+    return .Ok(object.GetStringMember(key))
+}
+
+fn VaultDatasetInteger(object jsondoc.Object, key String) Result<i64, values.Fault> {
+    if !object.HasMember(key) || object.GetMember(key).GetNodeType() != jsondoc.NodeType.Value || object.GetMember(key).GetValueKind() != jsondoc.ValueKind.Int {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid browser dataset counter")))
+    }
+    return .Ok(object.GetIntMember(key))
+}

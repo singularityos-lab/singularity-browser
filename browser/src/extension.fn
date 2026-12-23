@@ -1,0 +1,447 @@
+package browser
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+struct contentScriptData {
+    matches cells.List<String>
+    excludeMatches cells.List<String>
+    js cells.List<String>
+    css cells.List<String>
+    runAt String
+    allFrames bool
+}
+
+struct ContentScript implements cells.Handle<ContentScript> {
+    cell cells.Cell<contentScriptData>
+
+    fn Clone(self) ContentScript { ContentScript { cell = self.cell.Clone() } }
+
+    fn Same(self, other ContentScript) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Matches(self) cells.List<String> { cells.Read(self.cell, fn(data contentScriptData) cells.List<String> { data.matches.Clone() }) }
+
+    fn SetMatches(self, value cells.List<String>) void { self.cell.Edit(fn(&data contentScriptData) void capture(value) { data.matches = value.Clone() }) }
+
+    fn ExcludeMatches(self) cells.List<String> { cells.Read(self.cell, fn(data contentScriptData) cells.List<String> { data.excludeMatches.Clone() }) }
+
+    fn SetExcludeMatches(self, value cells.List<String>) void { self.cell.Edit(fn(&data contentScriptData) void capture(value) { data.excludeMatches = value.Clone() }) }
+
+    fn Js(self) cells.List<String> { cells.Read(self.cell, fn(data contentScriptData) cells.List<String> { data.js.Clone() }) }
+
+    fn SetJs(self, value cells.List<String>) void { self.cell.Edit(fn(&data contentScriptData) void capture(value) { data.js = value.Clone() }) }
+
+    fn Css(self) cells.List<String> { cells.Read(self.cell, fn(data contentScriptData) cells.List<String> { data.css.Clone() }) }
+
+    fn SetCss(self, value cells.List<String>) void { self.cell.Edit(fn(&data contentScriptData) void capture(value) { data.css = value.Clone() }) }
+
+    fn RunAt(self) String { cells.Read(self.cell, fn(data contentScriptData) String { strings.Copy(data.runAt) }) }
+
+    fn SetRunAt(self, value String) void { self.cell.Edit(fn(&data contentScriptData) void capture(value) { data.runAt = strings.Copy(value) }) }
+
+    fn AllFrames(self) bool { cells.Read(self.cell, fn(data contentScriptData) bool { data.allFrames }) }
+
+    fn SetAllFrames(self, value bool) void { self.cell.Edit(fn(&data contentScriptData) void capture(value) { data.allFrames = value }) }
+}
+
+fn NoContentScript() ContentScript { ContentScript { cell = cells.NullCell<contentScriptData>() } }
+
+fn contentScriptFields() contentScriptData {
+
+    contentScriptData {
+        matches = cells.Texts()
+        excludeMatches = cells.Texts()
+        js = cells.Texts()
+        css = cells.Texts()
+        runAt = "document_idle"
+        allFrames = false
+    }
+}
+
+fn freshContentScript() ContentScript {
+
+    ContentScript { cell = cells.NewCell(contentScriptFields()) }
+}
+
+fn NewContentScript() ContentScript {
+    const made = freshContentScript()
+    made
+}
+
+struct extensionData {
+    backgroundScripts cells.List<String>
+    permissions cells.List<String>
+    hostPermissions cells.List<String>
+    contentScripts cells.List<ContentScript>
+    icons cells.Map<i32, String>
+    messages jsondoc.Object
+    fallbackMessages jsondoc.Object
+    id String
+    path String
+    name String
+    description String
+    version String
+    manifestVersion i32
+    backgroundWorker Option<String>
+    popup Option<String>
+    optionsPage Option<String>
+    actionTitle Option<String>
+    manifest jsondoc.Object
+}
+
+struct Extension implements cells.Handle<Extension> {
+    cell cells.Cell<extensionData>
+
+    fn Clone(self) Extension { Extension { cell = self.cell.Clone() } }
+
+    fn Same(self, other Extension) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn BackgroundScripts(self) cells.List<String> { cells.Read(self.cell, fn(data extensionData) cells.List<String> { data.backgroundScripts.Clone() }) }
+
+    fn SetBackgroundScripts(self, value cells.List<String>) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.backgroundScripts = value.Clone() }) }
+
+    fn Permissions(self) cells.List<String> { cells.Read(self.cell, fn(data extensionData) cells.List<String> { data.permissions.Clone() }) }
+
+    fn SetPermissions(self, value cells.List<String>) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.permissions = value.Clone() }) }
+
+    fn HostPermissions(self) cells.List<String> { cells.Read(self.cell, fn(data extensionData) cells.List<String> { data.hostPermissions.Clone() }) }
+
+    fn SetHostPermissions(self, value cells.List<String>) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.hostPermissions = value.Clone() }) }
+
+    fn ContentScripts(self) cells.List<ContentScript> { cells.Read(self.cell, fn(data extensionData) cells.List<ContentScript> { data.contentScripts.Clone() }) }
+
+    fn SetContentScripts(self, value cells.List<ContentScript>) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.contentScripts = value.Clone() }) }
+
+    fn Icons(self) cells.Map<i32, String> { cells.Read(self.cell, fn(data extensionData) cells.Map<i32, String> { data.icons.Clone() }) }
+
+    fn SetIcons(self, value cells.Map<i32, String>) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.icons = value.Clone() }) }
+
+    fn Messages(self) jsondoc.Object { cells.Read(self.cell, fn(data extensionData) jsondoc.Object { data.messages.Clone() }) }
+
+    fn SetMessages(self, value jsondoc.Object) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.messages = value.Clone() }) }
+
+    fn FallbackMessages(self) jsondoc.Object { cells.Read(self.cell, fn(data extensionData) jsondoc.Object { data.fallbackMessages.Clone() }) }
+
+    fn SetFallbackMessages(self, value jsondoc.Object) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.fallbackMessages = value.Clone() }) }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data extensionData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data extensionData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data extensionData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data extensionData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.description = strings.Copy(value) }) }
+
+    fn Version(self) String { cells.Read(self.cell, fn(data extensionData) String { strings.Copy(data.version) }) }
+
+    fn SetVersion(self, value String) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.version = strings.Copy(value) }) }
+
+    fn ManifestVersion(self) i32 { cells.Read(self.cell, fn(data extensionData) i32 { data.manifestVersion }) }
+
+    fn SetManifestVersion(self, value i32) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.manifestVersion = value }) }
+
+    fn BackgroundWorker(self) Option<String> { cells.Read(self.cell, fn(data extensionData) Option<String> { cells.CopyOption(data.backgroundWorker) }) }
+
+    fn SetBackgroundWorker(self, value Option<String>) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.backgroundWorker = cells.CopyOption(value) }) }
+
+    fn Popup(self) Option<String> { cells.Read(self.cell, fn(data extensionData) Option<String> { cells.CopyOption(data.popup) }) }
+
+    fn SetPopup(self, value Option<String>) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.popup = cells.CopyOption(value) }) }
+
+    fn OptionsPage(self) Option<String> { cells.Read(self.cell, fn(data extensionData) Option<String> { cells.CopyOption(data.optionsPage) }) }
+
+    fn SetOptionsPage(self, value Option<String>) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.optionsPage = cells.CopyOption(value) }) }
+
+    fn ActionTitle(self) Option<String> { cells.Read(self.cell, fn(data extensionData) Option<String> { cells.CopyOption(data.actionTitle) }) }
+
+    fn SetActionTitle(self, value Option<String>) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.actionTitle = cells.CopyOption(value) }) }
+
+    fn Manifest(self) jsondoc.Object { cells.Read(self.cell, fn(data extensionData) jsondoc.Object { data.manifest.Clone() }) }
+
+    fn SetManifest(self, value jsondoc.Object) void { self.cell.Edit(fn(&data extensionData) void capture(value) { data.manifest = value.Clone() }) }
+
+    fn Resolve(self, relative String) Result<String, values.Fault> {
+        const clean = ZipArchiveSafePath(cells.Substring(relative, 1, -1) if strings.StartsWith(relative, "/") else strings.Copy(relative))
+        if clean.IsNone() {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ExtensionError.INVALID", "Invalid extension path " + relative))
+        }
+        return .Ok(values.JoinPath([self.Path(), cells.OrEmpty(clean)]))
+    }
+
+    fn HasPermission(self, permission String) bool {
+        for p in self.Permissions().Items() {
+            if p == permission return true
+        }
+        return false
+    }
+
+    fn IconFor(self, size i32) Option<String> {
+        var best Option<String> = .None
+        const table = self.Icons()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            best = .Some(strings.Copy(entry))
+            if key >= size break
+        }
+        return best
+    }
+
+    fn Localize(self, text String) String {
+        if !strings.StartsWith(text, "__MSG_") || !strings.EndsWith(text, "__") return strings.Copy(text)
+        const key = values.Down(cells.Substring(text, 6, cells.Length(text) - 8))
+        const items = cells.NewList<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() }, fn(left jsondoc.Object, right jsondoc.Object) bool { false })
+        items.Add(self.Messages())
+        items.Add(self.FallbackMessages())
+        for table in items.Items() {
+            if table.IsNull() continue
+            for member in table.GetMembers().Items() {
+                if values.Down(member) != key continue
+                const entry = table.GetObjectMember(member)
+                if !entry.IsNull() && entry.HasMember("message") return entry.GetStringMember("message")
+            }
+        }
+        return strings.Copy(text)
+    }
+
+    fn ReadManifest(self) Result<bool, values.Fault> {
+        const parser = jsondoc.NewParser()
+        const got = parser.LoadFromFile(values.JoinPath([self.Path(), "manifest.json"])) else fault { return .Err(fault) }
+        const root = parser.GetRoot()
+        if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ExtensionError.INVALID", "The extension manifest is not an object"))
+        }
+        self.SetManifest(root.GetObject())
+        self.SetManifestVersion(values.IntOfI64(self.Manifest().GetIntMemberWithDefault("manifest_version", 0)))
+        if self.ManifestVersion() != 2 && self.ManifestVersion() != 3 {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ExtensionError.UNSUPPORTED", "Manifest version " + format.I32(self.ManifestVersion()) + " is not supported"))
+        }
+        self.SetVersion(self.Manifest().GetStringMemberWithDefault("version", ""))
+        if !ExtensionValidVersion(self.Version()) {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ExtensionError.INVALID", "The extension version is invalid"))
+        }
+        const locale Option<String> = .Some(self.Manifest().GetStringMember("default_locale")) if self.Manifest().HasMember("default_locale") else .None
+        if !locale.IsNone() {
+            self.SetFallbackMessages(self.ReadMessages(cells.OrEmpty(locale)))
+            for language in values.LanguageNames().Items() {
+                const candidate = cells.Split(language, ".", 0).At(0)
+                self.SetMessages(self.ReadMessages(candidate))
+                if !self.Messages().IsNull() break
+            }
+        }
+        self.SetName(self.Localize(self.Manifest().GetStringMemberWithDefault("name", "")))
+        if cells.Strip(self.Name()) == "" {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ExtensionError.INVALID", "The extension has no name"))
+        }
+        self.SetDescription(self.Localize(self.Manifest().GetStringMemberWithDefault("description", "")))
+        self.SetPermissions(ExtensionStrings(self.Manifest(), "permissions"))
+        self.SetHostPermissions(ExtensionStrings(self.Manifest(), "host_permissions"))
+        if self.ManifestVersion() == 2 {
+            var hosts = cells.Texts()
+            var plain = cells.Texts()
+            for p in self.Permissions().Items() {
+                if strings.Contains(p, "://") || p == "<all_urls>" {
+                    hosts.Add(strings.Copy(p))
+                } else {
+                    plain.Add(strings.Copy(p))
+                }
+            }
+            self.SetPermissions(plain.Copy())
+            self.SetHostPermissions(hosts.Copy())
+        }
+        if self.Manifest().HasMember("background") {
+            const background = self.Manifest().GetObjectMember("background")
+            if !background.IsNull() {
+                if background.HasMember("service_worker") {
+                    self.SetBackgroundWorker(.Some(background.GetStringMember("service_worker")))
+                }
+                self.SetBackgroundScripts(ExtensionStrings(background, "scripts"))
+            }
+        }
+        const actionKey = "action" if self.ManifestVersion() == 3 else ("browser_action" if self.Manifest().HasMember("browser_action") else "page_action")
+        if self.Manifest().HasMember(actionKey) {
+            const actionValue = self.Manifest().GetObjectMember(actionKey)
+            if !actionValue.IsNull() {
+                if actionValue.HasMember("default_popup") {
+                    self.SetPopup(.Some(actionValue.GetStringMember("default_popup")))
+                }
+                if actionValue.HasMember("default_title") {
+                    self.SetActionTitle(.Some(self.Localize(actionValue.GetStringMember("default_title"))))
+                }
+                self.ReadIcons(actionValue, "default_icon")
+            }
+        }
+        if self.Manifest().HasMember("options_ui") {
+            const options = self.Manifest().GetObjectMember("options_ui")
+            if !options.IsNull() && options.HasMember("page") {
+                self.SetOptionsPage(.Some(options.GetStringMember("page")))
+            }
+        } else {
+            if self.Manifest().HasMember("options_page") {
+                self.SetOptionsPage(.Some(self.Manifest().GetStringMember("options_page")))
+            }
+        }
+        self.ReadIcons(self.Manifest(), "icons")
+        if self.Manifest().HasMember("content_scripts") {
+            for node in self.Manifest().GetArrayMember("content_scripts").GetElements().Items() {
+                if node.GetNodeType() != jsondoc.NodeType.Object continue
+                const entry = node.GetObject()
+                const script = NewContentScript()
+                script.SetMatches(ExtensionStrings(entry, "matches"))
+                script.SetExcludeMatches(ExtensionStrings(entry, "exclude_matches"))
+                script.SetJs(ExtensionStrings(entry, "js"))
+                script.SetCss(ExtensionStrings(entry, "css"))
+                script.SetRunAt(entry.GetStringMemberWithDefault("run_at", "document_idle"))
+                script.SetAllFrames(entry.GetBooleanMemberWithDefault("all_frames", false))
+                if script.Matches().Size() > 0 && (script.Js().Size() > 0 || script.Css().Size() > 0) {
+                    self.ContentScripts().Add(script.Clone())
+                }
+            }
+        }
+        .Ok(true)
+    }
+
+    fn ReadIcons(self, owner jsondoc.Object, member String) void {
+        if !owner.HasMember(member) return
+        const node = owner.GetMember(member)
+        if node.GetNodeType() == jsondoc.NodeType.Value {
+            self.Icons().Set(128, cells.OrEmpty(node.GetString()))
+            return
+        }
+        if node.GetNodeType() != jsondoc.NodeType.Object return
+        const table = node.GetObject()
+        for size in table.GetMembers().Items() {
+            const valueValue = numeric.ParseInt(size)
+            if valueValue > 0 {
+                self.Icons().Set(valueValue, table.GetStringMember(size))
+            }
+        }
+    }
+
+    fn ReadMessages(self, locale String) jsondoc.Object {
+        if ZipArchiveSafePath(locale).IsNone() || strings.Contains(locale, "/") return jsondoc.NoObject()
+        const file = values.JoinPath([self.Path(), "_locales", strings.Copy(locale), "messages.json"])
+        if !values.IsRegularFile(file) return jsondoc.NoObject()
+        var failure Option<values.Fault> = .None
+        while true {
+            const parser = jsondoc.NewParser()
+            const got = parser.LoadFromFile(file) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const root = parser.GetRoot()
+            return root.GetObject() if !root.IsNull() && root.GetNodeType() == jsondoc.NodeType.Object else jsondoc.NoObject()
+        }
+        match failure {
+            Some(e): {
+                return jsondoc.NoObject()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+}
+
+fn NoExtension() Extension { Extension { cell = cells.NullCell<extensionData>() } }
+
+fn extensionFields() extensionData {
+
+    extensionData {
+        backgroundScripts = cells.Texts()
+        permissions = cells.Texts()
+        hostPermissions = cells.Texts()
+        contentScripts = cells.Handles<ContentScript>()
+        icons = cells.IntMap<String>(fn(value String) String { strings.Copy(value) }).Ordered(cells.CompareInts)
+        messages = jsondoc.NoObject()
+        fallbackMessages = jsondoc.NoObject()
+        id = ""
+        path = ""
+        name = ""
+        description = ""
+        version = ""
+        manifestVersion = 3
+        backgroundWorker = .None
+        popup = .None
+        optionsPage = .None
+        actionTitle = .None
+        manifest = jsondoc.NoObject()
+    }
+}
+
+fn freshExtension() Extension {
+
+    Extension { cell = cells.NewCell(extensionFields()) }
+}
+
+fn NewExtension(id String, path String) Extension {
+    const made = freshExtension()
+    made.SetIdValue(strings.Copy(id))
+    made.SetPath(strings.Copy(path))
+    made
+}
+
+fn ExtensionLoad(id String, path String) Result<Extension, values.Fault> {
+    const extension = NewExtension(id, path)
+    const done = extension.ReadManifest() else fault { return .Err(fault) }
+    discard done
+    return .Ok(extension)
+}
+
+fn ExtensionValidVersion(version String) bool {
+    const parts = cells.Split(version, ".", 0)
+    if parts.Size() < 1 || parts.Size() > 4 return false
+    for part in parts.Items() {
+        if part == "" || cells.Length(part) > 5 return false
+        for i in range(0, cells.Length(part), 1) {
+            if !cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(part, i)))) return false
+        }
+    }
+    return true
+}
+
+fn ExtensionCompareVersions(a String, b String) i32 {
+    const left = cells.Split(a, ".", 0)
+    const right = cells.Split(b, ".", 0)
+    var i = 0
+    while i < numeric.MaxInt(left.Size(), right.Size()) {
+        const l = numeric.ParseInt(left.At(i)) if i < left.Size() else 0
+        const r = numeric.ParseInt(right.At(i)) if i < right.Size() else 0
+        if l != r {
+            return -1 if l < r else 1
+        }
+        i += 1
+    }
+    return 0
+}
+
+fn ExtensionStrings(owner jsondoc.Object, member String) cells.List<String> {
+    var result = cells.Texts()
+    if !owner.HasMember(member) return result.Copy()
+    const node = owner.GetMember(member)
+    if node.GetNodeType() != jsondoc.NodeType.Array return result.Copy()
+    for element in node.GetArray().GetElements().Items() {
+        if element.GetValueKind() == jsondoc.ValueKind.Text {
+            result.Add(cells.OrEmpty(element.GetString()))
+        }
+    }
+    return result.Copy()
+}

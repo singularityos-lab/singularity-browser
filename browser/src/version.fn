@@ -1,0 +1,3 @@
+package browser
+
+fn Version() String { "0.1.0" }

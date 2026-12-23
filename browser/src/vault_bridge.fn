@@ -1,0 +1,580 @@
+package browser
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+struct vaultBridgeData {
+    profile Profile
+    links cells.Map<String, jsondoc.Object>
+    local cells.Map<String, jsondoc.Object>
+    sync VaultSync
+}
+
+struct VaultBridge implements cells.Handle<VaultBridge> {
+    cell cells.Cell<vaultBridgeData>
+
+    fn Clone(self) VaultBridge { VaultBridge { cell = self.cell.Clone() } }
+
+    fn Same(self, other VaultBridge) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Profile(self) Profile { cells.Read(self.cell, fn(data vaultBridgeData) Profile { data.profile.Clone() }) }
+
+    fn SetProfile(self, value Profile) void { self.cell.Edit(fn(&data vaultBridgeData) void capture(value) { data.profile = value.Clone() }) }
+
+    fn Links(self) cells.Map<String, jsondoc.Object> { cells.Read(self.cell, fn(data vaultBridgeData) cells.Map<String, jsondoc.Object> { data.links.Clone() }) }
+
+    fn SetLinks(self, value cells.Map<String, jsondoc.Object>) void { self.cell.Edit(fn(&data vaultBridgeData) void capture(value) { data.links = value.Clone() }) }
+
+    fn Local(self) cells.Map<String, jsondoc.Object> { cells.Read(self.cell, fn(data vaultBridgeData) cells.Map<String, jsondoc.Object> { data.local.Clone() }) }
+
+    fn SetLocal(self, value cells.Map<String, jsondoc.Object>) void { self.cell.Edit(fn(&data vaultBridgeData) void capture(value) { data.local = value.Clone() }) }
+
+    fn Sync(self) VaultSync { cells.Read(self.cell, fn(data vaultBridgeData) VaultSync { data.sync.Clone() }) }
+
+    fn SetSync(self, value VaultSync) void { self.cell.Edit(fn(&data vaultBridgeData) void capture(value) { data.sync = value.Clone() }) }
+
+    fn Stamp(self, payload jsondoc.Object) Result<String, values.Fault> {
+        if payload.IsNull() return .Ok("deleted")
+        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        node.SetObject(payload)
+        const generator = jsondoc.NewGenerator()
+        generator.SetRoot(VaultBridgeOrdered(node))
+        const digest = VaultAuthenticate(self.Sync().Keys().Signing(), values.OctetsOfText("Browser local sync state v1\n" + generator.ToData()))
+        if digest.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The local sync state could not be authenticated")))
+        }
+        return .Ok(values.EncodeBase64(digest))
+    }
+
+    fn Find(self, kind String, key String) jsondoc.Object {
+        for link in self.Links().Values().Items() {
+            if link.GetStringMember("kind") == kind && link.GetStringMember("key") == key return link
+        }
+        return jsondoc.NoObject()
+    }
+
+    fn Reserve(self, kind String, key String) Result<jsondoc.Object, values.Fault> {
+        var link = self.Find(kind, key)
+        if !link.IsNull() return .Ok(link)
+        link = jsondoc.NewObject()
+        link.SetStringMember("kind", kind)
+        link.SetStringMember("key", key)
+        link.SetStringMember("id", values.NewUuid())
+        link.SetStringMember("stamp", "")
+        const done = self.Profile().Store().SyncLink(self.Sync().Keys().Scope(), kind, key, link.GetStringMember("id"), "") else fault { return .Err(fault) }
+        discard done
+        self.Links().Set(link.GetStringMember("id"), link.Clone())
+        return .Ok(link)
+    }
+
+    fn Remember(self, link jsondoc.Object, payload jsondoc.Object) Result<bool, values.Fault> {
+        const got = self.Stamp(payload) else fault { return .Err(fault) }
+        const valueValue = strings.Copy(got)
+        const done = self.Profile().Store().SyncLink(self.Sync().Keys().Scope(), link.GetStringMember("kind"), link.GetStringMember("key"), link.GetStringMember("id"), valueValue) else fault { return .Err(fault) }
+        discard done
+        link.SetStringMember("stamp", valueValue)
+        .Ok(true)
+    }
+
+    fn Observe(self, link jsondoc.Object, payload jsondoc.Object) void {
+        self.Local().Set(link.GetStringMember("id"), payload.Clone())
+    }
+
+    fn Capture(self, session jsondoc.Object, stage bool) Result<bool, values.Fault> {
+        const done = self.Sync().CheckScope() else fault { return .Err(fault) }
+        discard done
+        self.Local().Clear()
+        const got = self.Profile().Store().SyncHistory() else fault { return .Err(fault) }
+        for visit in got.Items() {
+            if !VaultBridgeSyncableUrl(visit.Url()) continue
+            const payload = jsondoc.NewObject()
+            payload.SetStringMember("url", visit.Url())
+            payload.SetStringMember("title", visit.Title())
+            payload.SetIntMember("visits", i64.From(visit.Visits()))
+            payload.SetIntMember("last_visit", visit.LastVisit())
+            const got2 = self.Reserve("history", visit.Url()) else fault { return .Err(fault) }
+            self.Observe(got2, payload)
+        }
+        const got2 = self.Profile().Store().SyncBookmarks() else fault { return .Err(fault) }
+        const bookmarks = got2.Clone()
+        for bookmark in bookmarks.Items() {
+            const got3 = self.Reserve("bookmark", format.I64(bookmark.IdValue())) else fault { return .Err(fault) }
+        }
+        for bookmark2 in bookmarks.Items() {
+            if !bookmark2.IsFolder() && !VaultBridgeSyncableUrl(bookmark2.Url()) continue
+            const payload = jsondoc.NewObject()
+            payload.SetStringMember("title", bookmark2.Title())
+            payload.SetStringMember("url", bookmark2.Url())
+            payload.SetBooleanMember("folder", bookmark2.IsFolder())
+            payload.SetIntMember("position", i64.From(bookmark2.Position()))
+            const parent = jsondoc.NoObject() if bookmark2.Parent() == 0 else self.Find("bookmark", format.I64(bookmark2.Parent()))
+            if bookmark2.Parent() != 0 && parent.IsNull() {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("A bookmark folder is missing")))
+            }
+            payload.SetStringMember("parent", parent.GetStringMember("id") if !parent.IsNull() else "")
+            const got3 = self.Reserve("bookmark", format.I64(bookmark2.IdValue())) else fault { return .Err(fault) }
+            self.Observe(got3, payload)
+        }
+        const got3 = PasswordsAll(self.Profile().IdValue(), true) else fault { return .Err(fault) }
+        const credentials = got3.Clone()
+        const done2 = self.Sync().CheckScope() else fault { return .Err(fault) }
+        discard done2
+        for credential in credentials.Items() {
+            const identity = jsondoc.NewObject()
+            identity.SetStringMember("origin", credential.Origin())
+            identity.SetStringMember("username", credential.Username())
+            const got4 = self.Stamp(identity) else fault { return .Err(fault) }
+            const key = strings.Copy(got4)
+            identity.SetStringMember("password", credential.Password())
+            const got5 = self.Reserve("password", key) else fault { return .Err(fault) }
+            self.Observe(got5, identity)
+        }
+        const done3 = VaultBridgeValidateSession(session) else fault { return .Err(fault) }
+        discard done3
+        const got4 = self.Reserve("session", self.Sync().Keys().Writer()) else fault { return .Err(fault) }
+        self.Observe(got4, session)
+        for link in self.Links().Values().Items() {
+            const id = link.GetStringMember("id")
+            if link.GetStringMember("kind") == "session" && link.GetStringMember("key") != self.Sync().Keys().Writer() continue
+            const payload = values.ValueOr<jsondoc.Object>(self.Local().Get(id), jsondoc.NoObject())
+            const got5 = self.Stamp(payload) else fault { return .Err(fault) }
+            const valueValue = strings.Copy(got5)
+            if valueValue == link.GetStringMember("stamp") continue
+            const existing = self.Sync().GetItem(id)
+            if existing.IsNull() && payload.IsNull() continue
+            if !stage {
+                return .Err(values.NewFault("GLib.IOError.BUSY", Tr("Browser data changed during sync. Sync again to keep those changes")))
+            }
+            const done4 = self.Sync().Update(id, link.GetStringMember("kind"), payload) else fault { return .Err(fault) }
+            discard done4
+            const done5 = self.Remember(link, payload) else fault { return .Err(fault) }
+            discard done5
+        }
+        .Ok(true)
+    }
+
+    fn Validate(self) Result<bool, values.Fault> {
+        const done = self.Sync().CheckScope() else fault { return .Err(fault) }
+        discard done
+        const identities = cells.TextSet()
+        for item in self.Sync().Items().Items() {
+            if item.Versions().Size() != 1 {
+                return .Err(values.NewFault("GLib.IOError.BUSY", Tr("Conflicting browser changes need a choice before they can be applied")))
+            }
+            const version = item.Versions().At(0)
+            if version.Deleted() continue
+            const payload = version.Payload().GetObject()
+            if item.Kind() == "history" {
+                const got = VaultBridgeText(payload, "url") else fault { return .Err(fault) }
+                var holds = !VaultBridgeSyncableUrl(got)
+                if !holds {
+                    const got2 = VaultBridgeInteger(payload, "visits") else fault { return .Err(fault) }
+                    holds = got2 < 0
+                }
+                var holds2 = holds
+                if !holds2 {
+                    const got3 = VaultBridgeInteger(payload, "visits") else fault { return .Err(fault) }
+                    holds2 = got3 > i64.From(2147483647)
+                }
+                var holds3 = holds2
+                if !holds3 {
+                    const got4 = VaultBridgeInteger(payload, "last_visit") else fault { return .Err(fault) }
+                    holds3 = got4 < 0
+                }
+                if holds3 {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced history entry is invalid")))
+                }
+                const got5 = VaultBridgeText(payload, "title") else fault { return .Err(fault) }
+            } else {
+                if item.Kind() == "bookmark" {
+                    const got = VaultBridgeBoolean(payload, "folder") else fault { return .Err(fault) }
+                    const folder = got
+                    var holds = !folder
+                    if holds {
+                        const got2 = VaultBridgeText(payload, "url") else fault { return .Err(fault) }
+                        holds = !VaultBridgeSyncableUrl(got2)
+                    }
+                    if holds {
+                        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced bookmark URL is invalid")))
+                    }
+                    const got3 = VaultBridgeText(payload, "title") else fault { return .Err(fault) }
+                    const got4 = VaultBridgeInteger(payload, "position") else fault { return .Err(fault) }
+                    const position = got4
+                    if position < 0 || position > i64.From(2147483647) {
+                        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced bookmark order is invalid")))
+                    }
+                    const got5 = VaultBridgeText(payload, "parent") else fault { return .Err(fault) }
+                    var parent = strings.Copy(got5)
+                    const seen = cells.TextSet()
+                    discard seen.Add(item.IdValue())
+                    while parent != "" {
+                        const folderItem = self.Sync().GetItem(parent)
+                        var holds2 = !seen.Add(strings.Copy(parent)) || folderItem.IsNull() || folderItem.Kind() != "bookmark" || folderItem.Versions().Size() != 1 || folderItem.Versions().At(0).Deleted()
+                        if !holds2 {
+                            const got6 = VaultBridgeBoolean(folderItem.Versions().At(0).Payload().GetObject(), "folder") else fault { return .Err(fault) }
+                            holds2 = !got6
+                        }
+                        if holds2 {
+                            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced bookmark folders are incomplete or cyclic")))
+                        }
+                        const got7 = VaultBridgeText(folderItem.Versions().At(0).Payload().GetObject(), "parent") else fault { return .Err(fault) }
+                        parent = strings.Copy(got7)
+                    }
+                } else {
+                    if item.Kind() == "password" {
+                        const got = VaultBridgeText(payload, "origin") else fault { return .Err(fault) }
+                        const origin = strings.Copy(got)
+                        if !PasswordsEligible(.Some(strings.Copy(origin))) || !cells.IsText(AddressOriginOf(.Some(strings.Copy(origin))), origin) {
+                            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The synced login origin is invalid")))
+                        }
+                        const got2 = VaultBridgeText(payload, "username") else fault { return .Err(fault) }
+                        const got3 = VaultBridgeText(payload, "password") else fault { return .Err(fault) }
+                    } else {
+                        if item.Kind() == "session" {
+                            const done2 = VaultBridgeValidateSession(payload) else fault { return .Err(fault) }
+                            discard done2
+                        }
+                    }
+                }
+            }
+            if item.Kind() == "history" || item.Kind() == "password" {
+                var key Option<String> = .None
+                if item.Kind() == "history" {
+                    const got = VaultBridgeText(payload, "url") else fault { return .Err(fault) }
+                    key = .Some(strings.Copy(got))
+                } else {
+                    const identity = jsondoc.NewObject()
+                    const got = VaultBridgeText(payload, "origin") else fault { return .Err(fault) }
+                    identity.SetStringMember("origin", got)
+                    const got2 = VaultBridgeText(payload, "username") else fault { return .Err(fault) }
+                    identity.SetStringMember("username", got2)
+                    const got3 = self.Stamp(identity) else fault { return .Err(fault) }
+                    key = .Some(strings.Copy(got3))
+                }
+                const known = self.Find(item.Kind(), cells.OrEmpty(key))
+                if !identities.Add(item.Kind() + "\n" + cells.OrEmpty(key)) || !known.IsNull() && known.GetStringMember("id") != item.IdValue() {
+                    return .Err(values.NewFault("GLib.IOError.BUSY", Tr("Separate synced items refer to the same local history entry or login. Keep both changes until a choice is made")))
+                }
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Apply(self) Result<i32, values.Fault> {
+        const done = self.Validate() else fault { return .Err(fault) }
+        discard done
+        var count = 0
+        const pending = cells.Handles<VaultItem>()
+        for item in self.Sync().Items().Items() {
+            pending.Add(item.Clone())
+        }
+        while !pending.IsEmpty() {
+            var progressed = false
+            for item2 in pending.Copy().Items() {
+                const done2 = self.Sync().CheckScope() else fault { return .Err(fault) }
+                discard done2
+                const version = item2.Versions().At(0)
+                const payloadNode = version.Payload()
+                var payload = jsondoc.NoObject()
+                if !version.Deleted() {
+                    payload = payloadNode.GetObject()
+                }
+                var link = values.ValueOr<jsondoc.Object>(self.Links().Get(item2.IdValue()), jsondoc.NoObject())
+                if version.Deleted() && link.IsNull() {
+                    discard pending.Remove(item2)
+                    progressed = true
+                    continue
+                }
+                var holds = !link.IsNull()
+                if holds {
+                    const got = self.Stamp(payload) else fault { return .Err(fault) }
+                    holds = got == link.GetStringMember("stamp")
+                }
+                if holds {
+                    discard pending.Remove(item2)
+                    progressed = true
+                    continue
+                }
+                var key = link.GetStringMember("key") if !link.IsNull() else ""
+                if item2.Kind() == "history" {
+                    if !payload.IsNull() {
+                        const got2 = VaultBridgeText(payload, "url") else fault { return .Err(fault) }
+                        key = strings.Copy(got2)
+                    }
+                    if key != "" {
+                        var chosen String = ""
+                        if !payload.IsNull() {
+                            const got2 = VaultBridgeText(payload, "title") else fault { return .Err(fault) }
+                            chosen = strings.Copy(got2)
+                        } else {
+                            chosen = ""
+                        }
+                        var chosen2 i32 = 0
+                        if !payload.IsNull() {
+                            const got3 = VaultBridgeInteger(payload, "visits") else fault { return .Err(fault) }
+                            chosen2 = values.IntOfI64(got3)
+                        } else {
+                            chosen2 = 0
+                        }
+                        var chosen3 i64 = 0
+                        if !payload.IsNull() {
+                            const got4 = VaultBridgeInteger(payload, "last_visit") else fault { return .Err(fault) }
+                            chosen3 = got4
+                        } else {
+                            chosen3 = 0
+                        }
+                        const done3 = self.Profile().Store().SyncVisit(key, chosen, chosen2, chosen3, payload.IsNull()) else fault { return .Err(fault) }
+                        discard done3
+                    }
+                } else {
+                    if item2.Kind() == "bookmark" {
+                        var id = numeric.ParseInt64(key) if key != "" else 0
+                        var parentId i64 = 0
+                        var holds2 = !payload.IsNull()
+                        if holds2 {
+                            const got2 = VaultBridgeText(payload, "parent") else fault { return .Err(fault) }
+                            holds2 = got2 != ""
+                        }
+                        if holds2 {
+                            const got3 = VaultBridgeText(payload, "parent") else fault { return .Err(fault) }
+                            const parent = values.ValueOr<jsondoc.Object>(self.Links().Get(got3), jsondoc.NoObject())
+                            if parent.IsNull() || parent.GetStringMember("stamp") == "" continue
+                            parentId = numeric.ParseInt64(parent.GetStringMember("key"))
+                        }
+                        if id != 0 || !payload.IsNull() {
+                            const got3 = self.Stamp(payload) else fault { return .Err(fault) }
+                            var holds3 = !payload.IsNull()
+                            if holds3 {
+                                const got4 = VaultBridgeBoolean(payload, "folder") else fault { return .Err(fault) }
+                                holds3 = got4
+                            }
+                            var chosen String = ""
+                            if !payload.IsNull() {
+                                const got5 = VaultBridgeText(payload, "title") else fault { return .Err(fault) }
+                                chosen = strings.Copy(got5)
+                            } else {
+                                chosen = ""
+                            }
+                            var chosen2 String = ""
+                            if !payload.IsNull() {
+                                const got6 = VaultBridgeText(payload, "url") else fault { return .Err(fault) }
+                                chosen2 = strings.Copy(got6)
+                            } else {
+                                chosen2 = ""
+                            }
+                            var chosen3 i32 = 0
+                            if !payload.IsNull() {
+                                const got7 = VaultBridgeInteger(payload, "position") else fault { return .Err(fault) }
+                                chosen3 = values.IntOfI64(got7)
+                            } else {
+                                chosen3 = 0
+                            }
+                            const got8 = self.Profile().Store().SyncBookmarkLink(self.Sync().Keys().Scope(), item2.IdValue(), got3, id, parentId, holds3, chosen, chosen2, chosen3, payload.IsNull()) else fault { return .Err(fault) }
+                            id = got8
+                        }
+                        key = format.I64(id)
+                    } else {
+                        if item2.Kind() == "password" {
+                            const found = payload.Clone()
+                            const login = found.Clone() if !found.IsNull() else values.ValueOr<jsondoc.Object>(self.Local().Get(item2.IdValue()), jsondoc.NoObject())
+                            if login.IsNull() && payload.IsNull() {
+                                discard pending.Remove(item2)
+                                progressed = true
+                                continue
+                            }
+                            const identity = jsondoc.NewObject()
+                            const got2 = VaultBridgeText(login, "origin") else fault { return .Err(fault) }
+                            identity.SetStringMember("origin", got2)
+                            const got3 = VaultBridgeText(login, "username") else fault { return .Err(fault) }
+                            identity.SetStringMember("username", got3)
+                            const got4 = self.Stamp(identity) else fault { return .Err(fault) }
+                            key = strings.Copy(got4)
+                            const got5 = VaultBridgeText(login, "origin") else fault { return .Err(fault) }
+                            const got6 = VaultBridgeText(login, "username") else fault { return .Err(fault) }
+                            var chosen String = ""
+                            if !payload.IsNull() {
+                                const got7 = VaultBridgeText(login, "password") else fault { return .Err(fault) }
+                                chosen = strings.Copy(got7)
+                            } else {
+                                chosen = ""
+                            }
+                            const done3 = PasswordsStoreSynced(NewCredential(got5, got6, chosen, self.Profile().IdValue()), payload.IsNull()) else fault { return .Err(fault) }
+                            discard done3
+                            const done4 = self.Sync().CheckScope() else fault { return .Err(fault) }
+                            discard done4
+                        } else {
+                            if item2.Kind() == "session" {
+                                key = strings.Copy(key) if !link.IsNull() else item2.IdValue()
+                                if !payload.IsNull() {
+                                    const dir = values.JoinPath([self.Profile().DataDir(), "sync", self.Sync().Keys().Scope(), "sessions"])
+                                    if values.MakeDirectories(dir) != 0 {
+                                        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't save the synced sessions")))
+                                    }
+                                    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+                                    node.SetObject(payload)
+                                    const generator = jsondoc.NewGenerator()
+                                    generator.SetRoot(node)
+                                    const got2 = values.WriteFile(values.JoinPath([strings.Copy(dir), item2.IdValue() + ".json"]), values.OctetsOfText(generator.ToData())) else fault { return .Err(fault) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if link.IsNull() {
+                    link = jsondoc.NewObject()
+                    link.SetStringMember("id", item2.IdValue())
+                    link.SetStringMember("kind", item2.Kind())
+                    link.SetStringMember("key", key)
+                    self.Links().Set(item2.IdValue(), link.Clone())
+                }
+                const done3 = self.Remember(link, payload) else fault { return .Err(fault) }
+                discard done3
+                count += 1
+                discard pending.Remove(item2)
+                progressed = true
+            }
+            if !progressed {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Couldn't apply the synced bookmarks")))
+            }
+        }
+        return .Ok(count)
+    }
+}
+
+fn NoVaultBridge() VaultBridge { VaultBridge { cell = cells.NullCell<vaultBridgeData>() } }
+
+fn vaultBridgeFields() vaultBridgeData {
+
+    vaultBridgeData {
+        profile = NoProfile()
+        links = cells.TextMap<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() })
+        local = cells.TextMap<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() })
+        sync = NoVaultSync()
+    }
+}
+
+fn freshVaultBridge() VaultBridge {
+
+    VaultBridge { cell = cells.NewCell(vaultBridgeFields()) }
+}
+
+fn NewVaultBridge(sync VaultSync, profile Profile) Result<VaultBridge, values.Fault> {
+    const made = freshVaultBridge()
+    if profile.Ephemeral() || profile.IdValue() == "private" {
+        return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Private browsing cannot sync")))
+    }
+    made.SetSync(sync.Clone())
+    made.SetProfile(profile.Clone())
+    const done = profile.Store().SyncReady() else fault { return .Err(fault) }
+    discard done
+    const got = profile.Store().SyncLinks(sync.Keys().Scope()) else fault { return .Err(fault) }
+    for link in got.Items() {
+        made.Links().Set(link.GetStringMember("id"), link.Clone())
+    }
+    .Ok(made)
+}
+
+fn VaultBridgeOrdered(node jsondoc.Node) jsondoc.Node {
+    if node.GetNodeType() == jsondoc.NodeType.Object {
+        const object = jsondoc.NewObject()
+        const keys = cells.Texts()
+        for key in node.GetObject().GetMembers().Items() {
+            keys.Add(strings.Copy(key))
+        }
+        keys.Sort(strings.Compare)
+        for key2 in keys.Items() {
+            object.SetMember(key2, VaultBridgeOrdered(node.GetObject().GetMember(key2)))
+        }
+        const result = jsondoc.NewNode(jsondoc.NodeType.Object)
+        result.SetObject(object)
+        return result
+    }
+    if node.GetNodeType() == jsondoc.NodeType.Array {
+        const array = jsondoc.NewArray()
+        for valueValue in node.GetArray().GetElements().Items() {
+            array.AddElement(VaultBridgeOrdered(valueValue))
+        }
+        const result = jsondoc.NewNode(jsondoc.NodeType.Array)
+        result.SetArray(array)
+        return result
+    }
+    return node.Clone()
+}
+
+fn VaultBridgeSyncableUrl(url String) bool {
+    const scheme = AddressSchemeOf(url)
+    return cells.IsText(scheme, "http") || cells.IsText(scheme, "https")
+}
+
+fn VaultBridgeText(payload jsondoc.Object, key String) Result<String, values.Fault> {
+    if !payload.HasMember(key) || payload.GetMember(key).GetNodeType() != jsondoc.NodeType.Value || payload.GetMember(key).GetValueKind() != jsondoc.ValueKind.Text {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced browser data contains invalid text")))
+    }
+    const valueValue = payload.GetStringMember(key)
+    if cells.Length(valueValue) > 1048576 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced browser text is too large")))
+    }
+    return .Ok(valueValue)
+}
+
+fn VaultBridgeInteger(payload jsondoc.Object, key String) Result<i64, values.Fault> {
+    if !payload.HasMember(key) || payload.GetMember(key).GetNodeType() != jsondoc.NodeType.Value || payload.GetMember(key).GetValueKind() != jsondoc.ValueKind.Int {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced browser data contains an invalid number")))
+    }
+    return .Ok(payload.GetIntMember(key))
+}
+
+fn VaultBridgeBoolean(payload jsondoc.Object, key String) Result<bool, values.Fault> {
+    if !payload.HasMember(key) || payload.GetMember(key).GetNodeType() != jsondoc.NodeType.Value || payload.GetMember(key).GetValueKind() != jsondoc.ValueKind.Bool {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced browser data contains an invalid flag")))
+    }
+    return .Ok(payload.GetBooleanMember(key))
+}
+
+fn VaultBridgeValidateSession(payload jsondoc.Object) Result<bool, values.Fault> {
+    const got = VaultBridgeInteger(payload, "version") else fault { return .Err(fault) }
+    if got != 1 || !payload.HasMember("windows") || payload.GetMember("windows").GetNodeType() != jsondoc.NodeType.Array {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced session is invalid")))
+    }
+    const windows = payload.GetArrayMember("windows")
+    if windows.GetLength() > 100 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced session has too many windows")))
+    }
+    for node in windows.GetElements().Items() {
+        if node.GetNodeType() != jsondoc.NodeType.Object {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced session window is invalid")))
+        }
+        const window = node.GetObject()
+        if !window.HasMember("tiles") || window.GetMember("tiles").GetNodeType() != jsondoc.NodeType.Array {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced session tiles are invalid")))
+        }
+        for tileNode in window.GetArrayMember("tiles").GetElements().Items() {
+            if tileNode.GetNodeType() != jsondoc.NodeType.Object {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced session tile is invalid")))
+            }
+            const tile = tileNode.GetObject()
+            if !tile.HasMember("tabs") || tile.GetMember("tabs").GetNodeType() != jsondoc.NodeType.Array || tile.GetArrayMember("tabs").GetLength() > 1000 {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced session tabs are invalid")))
+            }
+            for tabNode in tile.GetArrayMember("tabs").GetElements().Items() {
+                if tabNode.GetNodeType() != jsondoc.NodeType.Object {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The synced session tab is invalid")))
+                }
+                const got2 = VaultBridgeText(tabNode.GetObject(), "url") else fault { return .Err(fault) }
+                const url = strings.Copy(got2)
+                if url != "" && url != AddressNewTab() && !VaultBridgeSyncableUrl(url) {
+                    return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Local files and internal pages cannot be synced")))
+                }
+            }
+        }
+    }
+    .Ok(true)
+}

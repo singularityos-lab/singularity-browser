@@ -1,0 +1,400 @@
+package browser
+
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit.gio
+import std.format
+import std.text as strings
+
+struct extensionManagerData {
+    installed cells.Map<String, Extension>
+    disabled cells.Set<String>
+    http appcore.HttpSession
+    root String
+    userAgent String
+    changedEvent cells.Signal<bool>
+}
+
+struct ExtensionManager implements cells.Handle<ExtensionManager> {
+    cell cells.Cell<extensionManagerData>
+
+    fn Clone(self) ExtensionManager { ExtensionManager { cell = self.cell.Clone() } }
+
+    fn Same(self, other ExtensionManager) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Installed(self) cells.Map<String, Extension> { cells.Read(self.cell, fn(data extensionManagerData) cells.Map<String, Extension> { data.installed.Clone() }) }
+
+    fn SetInstalled(self, value cells.Map<String, Extension>) void { self.cell.Edit(fn(&data extensionManagerData) void capture(value) { data.installed = value.Clone() }) }
+
+    fn Disabled(self) cells.Set<String> { cells.Read(self.cell, fn(data extensionManagerData) cells.Set<String> { data.disabled.Clone() }) }
+
+    fn SetDisabled(self, value cells.Set<String>) void { self.cell.Edit(fn(&data extensionManagerData) void capture(value) { data.disabled = value.Clone() }) }
+
+    fn Http(self) appcore.HttpSession { cells.Read(self.cell, fn(data extensionManagerData) appcore.HttpSession { data.http.Clone() }) }
+
+    fn SetHttp(self, value appcore.HttpSession) void { self.cell.Edit(fn(&data extensionManagerData) void capture(value) { data.http = value.Clone() }) }
+
+    fn Root(self) String { cells.Read(self.cell, fn(data extensionManagerData) String { strings.Copy(data.root) }) }
+
+    fn SetRoot(self, value String) void { self.cell.Edit(fn(&data extensionManagerData) void capture(value) { data.root = strings.Copy(value) }) }
+
+    fn UserAgent(self) String { cells.Read(self.cell, fn(data extensionManagerData) String { strings.Copy(data.userAgent) }) }
+
+    fn SetUserAgent(self, value String) void { self.cell.Edit(fn(&data extensionManagerData) void capture(value) { data.userAgent = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data extensionManagerData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data extensionManagerData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data extensionManagerData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data extensionManagerData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Extensions(self) cells.List<Extension> {
+        return self.Installed().Values()
+    }
+
+    fn GetExtension(self, id String) Extension {
+        return values.ValueOr<Extension>(self.Installed().Get(id), NoExtension())
+    }
+
+    fn IsEnabled(self, id String) bool {
+        return self.Installed().Has(id) && !self.Disabled().Has(id)
+    }
+
+    fn SetEnabled(self, id String, enabled bool) void {
+        if enabled {
+            discard self.Disabled().Remove(id)
+        } else {
+            discard self.Disabled().Add(strings.Copy(id))
+        }
+        self.SaveState()
+        self.EmitChanged()
+    }
+
+    fn Download(self, id String, cancellable streams.Cancellable) Result<values.Octets, values.Fault> {
+        if !CrxIsValidId(id) {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ExtensionError.INVALID", "Invalid extension identifier"))
+        }
+        if self.Http().IsNull() {
+            self.SetHttp(appcore.NewHttpSession())
+            self.Http().SetTimeout(120)
+            self.Http().SetUserAgent(self.UserAgent())
+        }
+        const message = appcore.NewHttpMessage("GET", ExtensionManagerUpdateUrl(id))
+        const got = self.Http().Send(message, cancellable) else fault { return .Err(fault) }
+        const stream = got.Clone()
+        if message.StatusCode() == 204 || message.StatusCode() == 404 {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ExtensionError.NOT_FOUND", "The Chrome Web Store no longer offers this extension"))
+        }
+        if message.StatusCode() != 200 {
+            return .Err(values.NewFault("GLib.IOError.FAILED", "The Chrome Web Store answered " + format.U32(message.StatusCode())))
+        }
+        const output = streams.NewMemoryOutput()
+        const buffer = values.NewOctets(65536)
+        var total i64 = 0
+        var count i64 = 0
+        while true {
+            const got2 = stream.Read(buffer, cancellable) else fault { return .Err(fault) }
+            count = got2
+            if !(count > 0) break
+            total += count
+            if total > ExtensionManagerMaxPackage() {
+                return .Err(values.NewFault("Singularity.Apps.Browser.ExtensionError.INVALID", "The extension package is too large"))
+            }
+            const got3 = output.Write(buffer.Slice(0, values.IntOfI64(count)), streams.NoCancellable()) else fault { return .Err(fault) }
+        }
+        const got3 = output.Close(streams.NoCancellable()) else fault { return .Err(fault) }
+        return .Ok(output.StealData())
+    }
+
+    fn Install(self, packageValue values.Octets, expectedId Option<String>) Result<Extension, values.Fault> {
+        const got = CrxParse(packageValue, expectedId) else fault { return .Err(fault) }
+        const crx = got.Clone()
+        const staging = values.JoinPath([self.Root(), ".staging-" + crx.IdValue() + "-" + format.U32(values.RandomUint())])
+        discard values.MakeDirectories(staging)
+        var left Option<values.Fault> = .None
+        while true {
+            const got2 = ZipArchiveExtract(crx.Archive(), platform.FileForPath(staging)) else fault {
+                left = .Some(fault)
+                break
+            }
+            const got3 = ExtensionLoad(crx.IdValue(), staging) else fault {
+                left = .Some(fault)
+                break
+            }
+            const extension = got3.Clone()
+            const current = values.ValueOr<Extension>(self.Installed().Get(crx.IdValue()), NoExtension())
+            if !current.IsNull() && ExtensionCompareVersions(extension.Version(), current.Version()) < 0 {
+                left = .Some(values.NewFault("Singularity.Apps.Browser.ExtensionError.INVALID", "A newer version of " + current.Name() + " is already installed"))
+                break
+            }
+            const target = values.JoinPath([self.Root(), crx.IdValue()])
+            const old = values.JoinPath([self.Root(), ".old-" + crx.IdValue() + "-" + format.U32(values.RandomUint())])
+            if values.FileExists(target) && values.RenameFile(target, old) != 0 {
+                left = .Some(values.NewFault("GLib.IOError.FAILED", "Could not replace the installed version"))
+                break
+            }
+            if values.RenameFile(staging, target) != 0 {
+                discard values.RenameFile(old, target)
+                left = .Some(values.NewFault("GLib.IOError.FAILED", "Could not install the extension"))
+                break
+            }
+            ExtensionManagerRemoveTree(old)
+            const got4 = ExtensionLoad(crx.IdValue(), target) else fault {
+                left = .Some(fault)
+                break
+            }
+            const loaded = got4.Clone()
+            self.Installed().Set(crx.IdValue(), loaded.Clone())
+            self.EmitChanged()
+            const result = loaded.Clone()
+            ExtensionManagerRemoveTree(staging)
+            return .Ok(result)
+        }
+        ExtensionManagerRemoveTree(staging)
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn InstallFromStore(self, id String, cancellable streams.Cancellable) Result<Extension, values.Fault> {
+        const got = self.Download(id, cancellable) else fault { return .Err(fault) }
+        const packageValue = got.Clone()
+        const got2 = self.Install(packageValue, .Some(strings.Copy(id))) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+
+    fn Inspect(self, packageValue values.Octets, expectedId Option<String>, &staging String) Result<Extension, values.Fault> {
+        const got = CrxParse(packageValue, expectedId) else fault { return .Err(fault) }
+        const crx = got.Clone()
+        staging = values.JoinPath([self.Root(), ".inspect-" + crx.IdValue() + "-" + format.U32(values.RandomUint())])
+        discard values.MakeDirectories(staging)
+        const got2 = ZipArchiveExtract(crx.Archive(), platform.FileForPath(staging)) else fault { return .Err(fault) }
+        const got3 = ExtensionLoad(crx.IdValue(), staging) else fault { return .Err(fault) }
+        return .Ok(got3.Clone())
+    }
+
+    fn Uninstall(self, id String) Result<bool, values.Fault> {
+        if !self.Installed().Has(id) {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ExtensionError.NOT_FOUND", "The extension is not installed"))
+        }
+        discard self.Installed().Unset(id)
+        discard self.Disabled().Remove(id)
+        self.SaveState()
+        ExtensionManagerRemoveTree(values.JoinPath([self.Root(), strings.Copy(id)]))
+        self.EmitChanged()
+        .Ok(true)
+    }
+
+    fn Reload(self) void {
+        self.Installed().Clear()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.OpenFolder(self.Root()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const dir = got.Clone()
+            var name Option<String> = .None
+            while true {
+                name = dir.ReadName()
+                if !(!name.IsNone()) break
+                const full = values.JoinPath([self.Root(), cells.OrEmpty(name)])
+                if strings.StartsWith(cells.OrEmpty(name), ".staging-") || strings.StartsWith(cells.OrEmpty(name), ".old-") || strings.StartsWith(cells.OrEmpty(name), ".inspect-") {
+                    ExtensionManagerRemoveTree(full)
+                    continue
+                }
+                if !CrxIsValidId(cells.OrEmpty(name)) continue
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const got2 = ExtensionLoad(cells.OrEmpty(name), full) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    self.Installed().Set(cells.OrEmpty(name), got2.Clone())
+                    break
+                }
+                match failure2 {
+                    Some(e): {
+                        values.Warn("Extension " + cells.OrEmpty(name) + " could not be loaded: " + e.Message)
+                    }
+                    None: {}
+                }
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+
+    fn StatePath(self) String {
+        return values.JoinPath([self.Root(), "state.json"])
+    }
+
+    fn LoadState(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const parser = jsondoc.NewParser()
+            const got = parser.LoadFromFile(self.StatePath()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const object = parser.GetRoot().GetObject()
+            for node in object.GetArrayMember("disabled").GetElements().Items() {
+                discard self.Disabled().Add(cells.OrEmpty(node.GetString()))
+            }
+            break
+        }
+    }
+
+    fn SaveState(self) void {
+        const builder = jsondoc.NewBuilder()
+        builder.BeginObject()
+        builder.SetMemberName("disabled")
+        builder.BeginArray()
+        for id in self.Disabled().Keys().Items() {
+            builder.AddStringValue(id)
+        }
+        builder.EndArray()
+        builder.EndObject()
+        const generator = jsondoc.NewGenerator()
+        generator.SetRoot(builder.GetRoot())
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = values.WriteFile(self.StatePath(), values.OctetsOfText(generator.ToData())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                    const e = raised.Clone()
+                    values.Warn("Extension state could not be saved: " + e.Message)
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+}
+
+fn NoExtensionManager() ExtensionManager { ExtensionManager { cell = cells.NullCell<extensionManagerData>() } }
+
+fn extensionManagerFields() extensionManagerData {
+
+    extensionManagerData {
+        installed = cells.TextMap<Extension>(fn(value Extension) Extension { value.Clone() }).Ordered(cells.CompareTexts)
+        disabled = cells.TextSet()
+        http = appcore.NoHttpSession()
+        root = ""
+        userAgent = "Singularity-Browser"
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshExtensionManager() ExtensionManager {
+
+    ExtensionManager { cell = cells.NewCell(extensionManagerFields()) }
+}
+
+fn NewExtensionManager(root String) ExtensionManager {
+    const made = freshExtensionManager()
+    made.SetRoot(strings.Copy(root))
+    discard values.MakeDirectories(made.Root())
+    made.LoadState()
+    made.Reload()
+    made
+}
+
+fn ExtensionManagerStoreHost() String { "chromewebstore.google.com" }
+
+fn ExtensionManagerChromeVersion() String { "141.0.7390.65" }
+
+fn ExtensionManagerMaxPackage() i64 { i64.From(64 * 1024 * 1024) }
+
+fn ExtensionManagerIdFromStoreUrl(uri String) Option<String> {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = appcore.ParseUri(uri) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const parsed = got.Clone()
+        const host = parsed.GetHost()
+        if !cells.IsText(host, ExtensionManagerStoreHost()) && !cells.IsText(host, "chrome.google.com") return .None
+        for part in cells.Split(parsed.GetPath(), "/", 0).Items() {
+            if CrxIsValidId(part) return .Some(strings.Copy(part))
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.UriError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    return .None
+}
+
+fn ExtensionManagerUpdateUrl(id String) String {
+    return i18n.Fill2(ExtensionManagerUpdateAddress(), ExtensionManagerChromeVersion(), id)
+}
+
+fn ExtensionManagerRemoveTree(path String) void {
+    if !values.FileExists(path) return
+    if values.IsDirectory(path) && !gio.FileTest(path, gio.FileTestIsSymlink()) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.OpenFolder(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const dir = got.Clone()
+            var name Option<String> = .None
+            while true {
+                name = dir.ReadName()
+                if !(!name.IsNone()) break
+                ExtensionManagerRemoveTree(values.JoinPath([strings.Copy(path), cells.OrEmpty(name)]))
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.FileError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+        discard values.RemoveFile(path)
+    } else {
+        discard values.RemoveFile(path)
+    }
+}

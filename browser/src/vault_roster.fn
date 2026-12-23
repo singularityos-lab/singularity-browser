@@ -1,0 +1,267 @@
+package browser
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.platform
+import sinty.values
+import sit.gio
+import std.text as strings
+
+struct vaultRosterData {
+    dataset String
+    epoch String
+    scope String
+    rootCommitment String
+    revision i64
+    devices cells.Map<String, values.Octets>
+    retiredEpochs cells.Set<String>
+    document values.Octets
+    signature values.Octets
+}
+
+struct VaultRoster implements cells.Handle<VaultRoster> {
+    cell cells.Cell<vaultRosterData>
+
+    fn Clone(self) VaultRoster { VaultRoster { cell = self.cell.Clone() } }
+
+    fn Same(self, other VaultRoster) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Dataset(self) String { cells.Read(self.cell, fn(data vaultRosterData) String { strings.Copy(data.dataset) }) }
+
+    fn SetDataset(self, value String) void { self.cell.Edit(fn(&data vaultRosterData) void capture(value) { data.dataset = strings.Copy(value) }) }
+
+    fn Epoch(self) String { cells.Read(self.cell, fn(data vaultRosterData) String { strings.Copy(data.epoch) }) }
+
+    fn SetEpoch(self, value String) void { self.cell.Edit(fn(&data vaultRosterData) void capture(value) { data.epoch = strings.Copy(value) }) }
+
+    fn Scope(self) String { cells.Read(self.cell, fn(data vaultRosterData) String { strings.Copy(data.scope) }) }
+
+    fn SetScope(self, value String) void { self.cell.Edit(fn(&data vaultRosterData) void capture(value) { data.scope = strings.Copy(value) }) }
+
+    fn RootCommitment(self) String { cells.Read(self.cell, fn(data vaultRosterData) String { strings.Copy(data.rootCommitment) }) }
+
+    fn SetRootCommitment(self, value String) void { self.cell.Edit(fn(&data vaultRosterData) void capture(value) { data.rootCommitment = strings.Copy(value) }) }
+
+    fn Revision(self) i64 { cells.Read(self.cell, fn(data vaultRosterData) i64 { data.revision }) }
+
+    fn SetRevision(self, value i64) void { self.cell.Edit(fn(&data vaultRosterData) void capture(value) { data.revision = value }) }
+
+    fn Devices(self) cells.Map<String, values.Octets> { cells.Read(self.cell, fn(data vaultRosterData) cells.Map<String, values.Octets> { data.devices.Clone() }) }
+
+    fn SetDevices(self, value cells.Map<String, values.Octets>) void { self.cell.Edit(fn(&data vaultRosterData) void capture(value) { data.devices = value.Clone() }) }
+
+    fn RetiredEpochs(self) cells.Set<String> { cells.Read(self.cell, fn(data vaultRosterData) cells.Set<String> { data.retiredEpochs.Clone() }) }
+
+    fn SetRetiredEpochs(self, value cells.Set<String>) void { self.cell.Edit(fn(&data vaultRosterData) void capture(value) { data.retiredEpochs = value.Clone() }) }
+
+    fn Document(self) values.Octets { cells.Read(self.cell, fn(data vaultRosterData) values.Octets { data.document.Clone() }) }
+
+    fn SetDocument(self, value values.Octets) void { self.cell.Edit(fn(&data vaultRosterData) void capture(value) { data.document = value.Clone() }) }
+
+    fn Signature(self) values.Octets { cells.Read(self.cell, fn(data vaultRosterData) values.Octets { data.signature.Clone() }) }
+
+    fn SetSignature(self, value values.Octets) void { self.cell.Edit(fn(&data vaultRosterData) void capture(value) { data.signature = value.Clone() }) }
+}
+
+fn NoVaultRoster() VaultRoster { VaultRoster { cell = cells.NullCell<vaultRosterData>() } }
+
+fn vaultRosterFields() vaultRosterData {
+
+    vaultRosterData {
+        dataset = ""
+        epoch = ""
+        scope = ""
+        rootCommitment = ""
+        revision = 0
+        devices = cells.NullMap<String, values.Octets>()
+        retiredEpochs = cells.NullSet<String>()
+        document = values.NoOctets()
+        signature = values.NoOctets()
+    }
+}
+
+fn freshVaultRoster() VaultRoster {
+
+    VaultRoster { cell = cells.NewCell(vaultRosterFields()) }
+}
+
+fn NewVaultRoster() VaultRoster {
+    const made = freshVaultRoster()
+    made
+}
+
+fn VaultRosterValidId(id String) bool {
+    return gio.UuidStringIsValid(id) && id == values.Down(id)
+}
+
+fn VaultRosterValidScope(scope String) bool {
+    if cells.Length(scope) != 64 return false
+    for c in values.OctetsOfText(scope).Items() {
+        if !(i32.From(c) >= 48 && i32.From(c) <= 57 || i32.From(c) >= 97 && i32.From(c) <= 102) return false
+    }
+    return true
+}
+
+fn VaultRosterValidPublicKey(key values.Octets) bool {
+    const prefix = values.OctetsOfInts([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00])
+    return key.Size() == 44 && key.Slice(0, 12).Compare(prefix.Copy()) == 0
+}
+
+fn VaultRosterText(object jsondoc.Object, member String) Result<String, values.Fault> {
+    if !object.HasMember(member) {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Incomplete device roster")))
+    }
+    const node = object.GetMember(member)
+    if node.GetNodeType() != jsondoc.NodeType.Value || node.GetValueKind() != jsondoc.ValueKind.Text {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device roster field")))
+    }
+    return .Ok(cells.OrEmpty(node.GetString()))
+}
+
+fn VaultRosterCommitment(dataset String, scope String, root values.Octets) Result<String, values.Fault> {
+    if !VaultRosterValidId(dataset) || !VaultRosterValidScope(scope) || root.Size() != 32 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("Invalid encryption root")))
+    }
+    const derived = VaultDerive(root, values.OctetsOfText(dataset), values.OctetsOfText("browser-roster-root\n" + scope))
+    if derived.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The encryption root could not be bound to the device roster")))
+    }
+    return .Ok(platform.ComputeForOctets(platform.ChecksumType.Sha256, derived))
+}
+
+fn VaultRosterIssue(administrator values.Octets, dataset String, epoch String, scope String, revision i64, devices cells.Map<String, values.Octets>, root values.Octets, retiredEpochs cells.Set<String>) Result<VaultRoster, values.Fault> {
+    if !VaultRosterValidId(dataset) || !VaultRosterValidId(epoch) || !VaultRosterValidScope(scope) || revision <= 0 || devices.Size() == 0 || devices.Size() > 256 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("Invalid device roster")))
+    }
+    const object = jsondoc.NewObject()
+    object.SetIntMember("format", 2)
+    object.SetStringMember("dataset", dataset)
+    object.SetStringMember("epoch", epoch)
+    object.SetStringMember("scope", scope)
+    const got = VaultRosterCommitment(dataset, scope, root) else fault { return .Err(fault) }
+    object.SetStringMember("root", got)
+    object.SetIntMember("revision", revision)
+    const retired = jsondoc.NewArray()
+    if !retiredEpochs.IsNull() {
+        const retiredIds = cells.Texts()
+        retiredIds.AddAll(retiredEpochs.Keys())
+        retiredIds.Sort(strings.Compare)
+        for id in retiredIds.Items() {
+            retired.AddStringElement(id)
+        }
+    }
+    object.SetArrayMember("retired", retired)
+    const array = jsondoc.NewArray()
+    const ids = cells.Texts()
+    ids.AddAll(devices.Keys())
+    ids.Sort(strings.Compare)
+    for id in ids.Items() {
+        const key = values.ValueOr<values.Octets>(devices.Get(id), values.NoOctets())
+        if !VaultRosterValidId(id) || !VaultRosterValidPublicKey(key) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("Invalid enrolled device")))
+        }
+        const device = jsondoc.NewObject()
+        device.SetStringMember("id", id)
+        device.SetStringMember("key", values.EncodeBase64(key))
+        array.AddObjectElement(device)
+    }
+    object.SetArrayMember("devices", array)
+    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    node.SetObject(object)
+    const generator = jsondoc.NewGenerator()
+    generator.SetRoot(node)
+    const bytes = values.OctetsOfText(generator.ToData())
+    const signature = VaultSign(administrator, bytes)
+    const publicKey = VaultPublicKey(administrator)
+    if signature.IsNull() || publicKey.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't sign the device roster")))
+    }
+    const got2 = VaultRosterParse(bytes, signature, publicKey) else fault { return .Err(fault) }
+    return .Ok(got2.Clone())
+}
+
+fn VaultRosterParse(document values.Octets, signature values.Octets, administrator values.Octets) Result<VaultRoster, values.Fault> {
+    if document.Size() == 0 || document.Size() > 65536 || !VaultRosterValidPublicKey(administrator) || !VaultVerify(administrator, document, signature) {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device roster could not be authenticated")))
+    }
+    const raw = document.Clone()
+    for c in raw.Items() {
+        if i32.From(c) == 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device roster encoding")))
+        }
+    }
+    const parser = jsondoc.NewParser()
+    const got = parser.LoadFromData(raw.Text()) else fault { return .Err(fault) }
+    const node = parser.GetRoot()
+    if node.IsNull() || node.GetNodeType() != jsondoc.NodeType.Object {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device roster")))
+    }
+    const object = node.GetObject()
+    for member in cells.TextsOf(["format", "revision"]).Items() {
+        if !object.HasMember(member) || object.GetMember(member).GetNodeType() != jsondoc.NodeType.Value || object.GetMember(member).GetValueKind() != jsondoc.ValueKind.Int {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device roster version")))
+        }
+    }
+    const roster = NewVaultRoster()
+    const got2 = VaultRosterText(object, "dataset") else fault { return .Err(fault) }
+    roster.SetDataset(strings.Copy(got2))
+    const got3 = VaultRosterText(object, "epoch") else fault { return .Err(fault) }
+    roster.SetEpoch(strings.Copy(got3))
+    const got4 = VaultRosterText(object, "scope") else fault { return .Err(fault) }
+    roster.SetScope(strings.Copy(got4))
+    const got5 = VaultRosterText(object, "root") else fault { return .Err(fault) }
+    roster.SetRootCommitment(strings.Copy(got5))
+    roster.SetRevision(object.GetIntMember("revision"))
+    if object.GetIntMember("format") != 2 || roster.Revision() <= 0 || !VaultRosterValidId(roster.Dataset()) || !VaultRosterValidId(roster.Epoch()) || !VaultRosterValidScope(roster.Scope()) || !VaultRosterValidScope(roster.RootCommitment()) {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device roster identity")))
+    }
+    if !object.HasMember("retired") || object.GetMember("retired").GetNodeType() != jsondoc.NodeType.Array {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device roster has no encryption epoch policy")))
+    }
+    const retired = object.GetArrayMember("retired")
+    if retired.GetLength() > 1024 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The encryption epoch policy is too large")))
+    }
+    roster.SetRetiredEpochs(cells.TextSet())
+    for member2 in retired.GetElements().Items() {
+        if member2.GetNodeType() != jsondoc.NodeType.Value || member2.GetValueKind() != jsondoc.ValueKind.Text {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid retired encryption epoch")))
+        }
+        const id = member2.GetString()
+        if !VaultRosterValidId(cells.OrEmpty(id)) || cells.IsText(id, roster.Epoch()) || !roster.RetiredEpochs().Add(cells.OrEmpty(id)) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid or repeated retired encryption epoch")))
+        }
+    }
+    roster.SetRetiredEpochs(roster.RetiredEpochs())
+    if !object.HasMember("devices") || object.GetMember("devices").GetNodeType() != jsondoc.NodeType.Array {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The roster has no enrolled devices")))
+    }
+    const array = object.GetArrayMember("devices")
+    if array.GetLength() == 0 || array.GetLength() > 256 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid enrolled device count")))
+    }
+    roster.SetDevices(cells.TextMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() }))
+    for member3 in array.GetElements().Items() {
+        if member3.GetNodeType() != jsondoc.NodeType.Object {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid enrolled device")))
+        }
+        const device = member3.GetObject()
+        const got6 = VaultRosterText(device, "id") else fault { return .Err(fault) }
+        const id = strings.Copy(got6)
+        const got7 = VaultRosterText(device, "key") else fault { return .Err(fault) }
+        const encoded = strings.Copy(got7)
+        const key = values.DecodeBase64(encoded)
+        if !VaultRosterValidId(id) || !VaultRosterValidPublicKey(key) || values.EncodeBase64(key) != encoded || roster.Devices().Has(id) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid or repeated enrolled device")))
+        }
+        roster.Devices().Set(strings.Copy(id), key.Clone())
+    }
+    roster.SetDocument(document.Clone())
+    roster.SetSignature(signature.Clone())
+    roster.SetDevices(roster.Devices())
+    return .Ok(roster)
+}

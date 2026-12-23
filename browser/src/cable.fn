@@ -1,0 +1,683 @@
+package browser
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+struct cableData {
+    made bool
+}
+
+struct Cable implements cells.Handle<Cable> {
+    cell cells.Cell<cableData>
+
+    fn Clone(self) Cable { Cable { cell = self.cell.Clone() } }
+
+    fn Same(self, other Cable) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCable() Cable { Cable { cell = cells.NullCell<cableData>() } }
+
+fn cableFields() cableData {
+
+    cableData {
+        made = true
+    }
+}
+
+fn freshCable() Cable {
+
+    Cable { cell = cells.NewCell(cableFields()) }
+}
+
+fn NewCable() Cable {
+    const made = freshCable()
+    made
+}
+
+fn CableEidKey() u32 { 1 }
+
+fn CableTunnelId() u32 { 2 }
+
+fn CablePsk() u32 { 3 }
+
+fn CableFidoUuid() String { "0000fff9-0000-1000-8000-00805f9b34fb" }
+
+fn CableGoogleUuid() String { "0000fde2-0000-1000-8000-00805f9b34fb" }
+
+fn CableMsgShutdown() u8 { 0 }
+
+fn CableMsgCtap() u8 { 1 }
+
+fn CableCtapMakeCredential() u8 { 0x01 }
+
+fn CableCtapGetAssertion() u8 { 0x02 }
+
+@threadlocal
+var cableAssignedDomainsKept cells.List<String> = cells.TextsOf(["cable.ua5v.com", "cable.auth.com"])
+
+fn CableAssignedDomains() cells.List<String> { cableAssignedDomainsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var cableWidthsKept cells.List<i32> = cells.IntsOf([0, 3, 5, 8, 10, 13, 15, 17])
+
+fn CableWidths() cells.List<i32> { cableWidthsKept.With(fn(value cells.List<i32>) cells.List<i32> { value.Clone() }) }
+
+fn CableBytesOf(b values.Octets) Result<values.Octets, values.Fault> {
+    if b.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CableError.PROTOCOL", "cryptographic operation failed"))
+    }
+    return .Ok(b.Copy())
+}
+
+fn CableDerive(secret values.Octets, salt values.Octets, typeValue u32, length u32) Result<values.Octets, values.Fault> {
+    const info = values.OctetsOfInts([i32.From(values.ByteOfU32(typeValue)), i32.From(values.ByteOfU32(typeValue >> 8)), i32.From(values.ByteOfU32(typeValue >> 16)), i32.From(values.ByteOfU32(typeValue >> 24))])
+    const got = CableBytesOf(CableHkdf(secret.Copy(), salt.Copy(), info.Copy(), length)) else fault { return .Err(fault) }
+    return .Ok(got.Clone())
+}
+
+fn CableDigits(data values.Octets) String {
+    const sb = cells.NewWriter()
+    for at in range(0, data.Size(), 7) {
+        const n = numeric.MinInt(7, data.Size() - at)
+        var v u64 = 0
+        for i in range(n - 1, 0 - 1, -1) {
+            v = values.ShlU64(v, 8) | u64.From(data.At(at + i))
+        }
+        const s = format.U64(v)
+        var pad = cells.Length(s)
+        while pad < CableWidths().At(n) {
+            sb.AppendChar(48)
+            pad += 1
+        }
+        sb.Append(s)
+    }
+    return sb.Text()
+}
+
+fn CableFromDigits(text String) values.Octets {
+    const outBytes = values.NewOctets(0)
+    var at = 0
+    while at < cells.Length(text) {
+        const remaining = cells.Length(text) - at
+        const width = 17 if remaining >= 17 else remaining
+        var count = -1
+        for i in range(1, CableWidths().Size(), 1) {
+            if CableWidths().At(i) == width {
+                count = i
+            }
+        }
+        if count < 0 return values.NoOctets()
+        var v u64 = 0
+        for i in range(at, at + width, 1) {
+            const c = cells.ByteAt(text, i)
+            if i32.From(values.SmallOfU8(c)) < 48 || i32.From(values.SmallOfU8(c)) > 57 return values.NoOctets()
+            if v > values.SubU64(18446744073709551615, values.UlongOfI32(i32.From(values.SmallOfU8(c)) - 48)) / 10 return values.NoOctets()
+            v = values.AddU64(values.MulU64(v, 10), values.UlongOfI32(i32.From(values.SmallOfU8(c)) - 48))
+        }
+        if count < 8 && v >> values.UlongOfI32(count * 8) != 0 return values.NoOctets()
+        for i in range(0, count, 1) {
+            outBytes.AddAll(values.OctetsOfInts([i32.From(values.ByteOfU64(v >> values.UlongOfI32(i * 8)))]))
+        }
+        at += width
+    }
+    return outBytes.Copy()
+}
+
+fn CableCompress(point values.Octets) values.Octets {
+    const buf = values.NewOctets(0)
+    buf.AddAll(values.OctetsOfInts([i32.From(3 if (i32.From(point.At(63)) & 1) == 1 else 2)]))
+    buf.AddAll(point.Slice(0, 32))
+    return buf.Copy()
+}
+
+fn CableX962(point values.Octets) values.Octets {
+    const buf = values.NewOctets(0)
+    buf.AddAll(values.OctetsOfInts([4]))
+    buf.AddAll(point)
+    return buf.Copy()
+}
+
+fn CableQrUrl(identityPoint values.Octets, secret values.Octets, create bool, now i64) String {
+    const cbor = NewCborWriter().Map(6).Integer(0).Bytes(CableCompress(identityPoint)).Integer(1).Bytes(secret).Integer(2).Integer(i64.From(CableAssignedDomains().Size())).Integer(3).Integer(now).Integer(4).Boolean(false).Integer(5).Text("mc" if create else "ga").Finish()
+    return "FIDO:/" + CableDigits(cbor)
+}
+
+fn CableDomain(id u16) Option<String> {
+    if i32.From(id) < 256 {
+        return .Some(CableAssignedDomains().At(i32.From(id))) if i32.From(id) < CableAssignedDomains().Size() else .None
+    }
+    const templ = values.NewOctets(31)
+    const prefix = values.OctetsOfText("caBLEv2 tunnel server domain")
+    for i in range(0, prefix.Size(), 1) {
+        templ.Set(i, prefix.At(i))
+    }
+    templ.Set(28, values.ByteOfU16(id))
+    templ.Set(29, values.ByteOfU16(id >> 8))
+    const digest = WebAuthnCoreDigest(templ)
+    var result u64 = 0
+    for i in range(7, 0 - 1, -1) {
+        result = values.ShlU64(result, 8) | u64.From(digest.At(i))
+    }
+    const chars = "abcdefghijklmnopqrstuvwxyz234567"
+    const tlds = cells.TextsOf(["com", "org", "net", "info"])
+    const tld = values.IntOfU64(result & 3)
+    result = result >> 2
+    const sb = cells.NewWriterWith("cable.")
+    while result != 0 {
+        sb.Append(values.ByteText(cells.ByteAt(chars, values.IntOfU64(result & 31))))
+        result = result >> 5
+    }
+    sb.AppendChar(46)
+    sb.Append(tlds.At(tld))
+    return .Some(sb.Text())
+}
+
+fn CableDecryptAdvert(advert values.Octets, eidKey values.Octets) values.Octets {
+    if advert.Size() != 20 || eidKey.Size() != 64 return values.NoOctets()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = CableBytesOf(CableHmac(eidKey.Slice(32, 64), advert.Slice(0, 16))) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const mac = got.Clone()
+        var diff = 0
+        for i in range(0, 4, 1) {
+            diff = diff | (i32.From(mac.At(i)) ^ i32.From(advert.At(16 + i)))
+        }
+        if diff != 0 return values.NoOctets()
+        const got2 = CableBytesOf(CableBlockDecrypt(eidKey.Slice(0, 32), advert.Slice(0, 16))) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const plain = got2.Clone()
+        if i32.From(plain.At(0)) != 0 return values.NoOctets()
+        if CableDomain(CableDomainId(plain)).IsNone() return values.NoOctets()
+        return plain.Copy()
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Browser.CableError") {
+                const e = raised.Clone()
+                return values.NoOctets()
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn CableDomainId(plain values.Octets) u16 {
+    return values.UshortOfI32(i32.From(plain.At(14)) | (i32.From(plain.At(15)) << 8))
+}
+
+fn CableHex(data values.Octets) String {
+    const sb = cells.NewWriter()
+    for b in data.Items() {
+        sb.Append(values.HexUpper(u64.From(b), 2))
+    }
+    return sb.Text()
+}
+
+fn CableConnectUrl(plain values.Octets, secret values.Octets) Result<String, values.Fault> {
+    const host = CableDomain(CableDomainId(plain))
+    if host.IsNone() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CableError.PROTOCOL", "unknown tunnel server"))
+    }
+    const got = CableDerive(secret, values.NewOctets(0), CableTunnelId(), 16) else fault { return .Err(fault) }
+    const tunnelId = got.Clone()
+    return .Ok("wss://" + cells.OrEmpty(host) + "/cable/connect/" + CableHex(plain.Slice(11, 14)) + "/" + CableHex(tunnelId))
+}
+
+fn CableMakeCredentialCommand(clientHash values.Octets, rpId String, rpName String, userId values.Octets, userName String, displayName String, exclude cells.List<String>, verify bool) values.Octets {
+    const w = NewCborWriter()
+    discard w.Raw(values.OctetsOfInts([i32.From(CableMsgCtap()), i32.From(CableCtapMakeCredential())]))
+    const entries = 6 if exclude.Size() > 0 else 5
+    discard w.Map(values.UintOfI32(entries))
+    discard w.Integer(1).Bytes(clientHash)
+    discard w.Integer(2).Map(2).Text("id").Text(rpId).Text("name").Text(rpName)
+    discard w.Integer(3).Map(3).Text("id").Bytes(userId).Text("name").Text(userName).Text("displayName").Text(strings.Copy(displayName) if displayName != "" else strings.Copy(userName))
+    discard w.Integer(4).Array(1).Map(2).Text("alg").Integer(WebAuthnCoreEs256()).Text("type").Text("public-key")
+    if exclude.Size() > 0 {
+        const ids = cells.Handles<values.Octets>()
+        for id in exclude.Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = Base64UrlDecode(id) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                ids.Add(got.Copy())
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Browser.WebAuthnError") {
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        }
+        discard w.Integer(5).Array(values.UintOfI32(ids.Size()))
+        for id2 in ids.Items() {
+            discard w.Map(2).Text("id").Bytes(id2).Text("type").Text("public-key")
+        }
+    }
+    discard w.Integer(7).Map(2 if verify else 1).Text("rk").Boolean(true)
+    if verify {
+        discard w.Text("uv").Boolean(true)
+    }
+    return w.Finish()
+}
+
+fn CableGetAssertionCommand(clientHash values.Octets, rpId String, allow cells.List<String>, verify bool) values.Octets {
+    const w = NewCborWriter()
+    discard w.Raw(values.OctetsOfInts([i32.From(CableMsgCtap()), i32.From(CableCtapGetAssertion())]))
+    const ids = cells.Handles<values.Octets>()
+    for id in allow.Items() {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = Base64UrlDecode(id) else fault {
+                failure = .Some(fault)
+                break
+            }
+            ids.Add(got.Copy())
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Browser.WebAuthnError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+    discard w.Map(values.UintOfI32((3 if ids.Size() > 0 else 2) + (1 if verify else 0)))
+    discard w.Integer(1).Text(rpId)
+    discard w.Integer(2).Bytes(clientHash)
+    if ids.Size() > 0 {
+        discard w.Integer(3).Array(values.UintOfI32(ids.Size()))
+        for id2 in ids.Items() {
+            discard w.Map(2).Text("id").Bytes(id2).Text("type").Text("public-key")
+        }
+    }
+    if verify {
+        discard w.Integer(5).Map(1).Text("uv").Boolean(true)
+    }
+    return w.Finish()
+}
+
+fn CableParseCtapResponse(message values.Octets) Result<CborValue, values.Fault> {
+    if message.Size() < 2 || i32.From(message.At(0)) != i32.From(CableMsgCtap()) {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CableError.PROTOCOL", "unexpected message from the phone"))
+    }
+    if i32.From(message.At(1)) != 0 {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CableError.AUTHENTICATOR", format.U8(message.At(1))))
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = NewCborReader(message.Slice(2, message.Size())).Read(0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const valueValue = got.Clone()
+        if valueValue.Kind() != CborType.Map {
+            failure = .Some(values.NewFault("Singularity.Apps.Browser.CableError.PROTOCOL", "unexpected answer from the phone"))
+            break
+        }
+        return .Ok(valueValue)
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Browser.WebAuthnError") {
+                const e = raised.Clone()
+                return .Err(values.NewFault("Singularity.Apps.Browser.CableError.PROTOCOL", e.Message))
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+struct cableNoiseData {
+    ck values.Octets
+    h values.Octets
+    k values.Octets
+    n u32
+}
+
+struct CableNoise implements cells.Handle<CableNoise> {
+    cell cells.Cell<cableNoiseData>
+
+    fn Clone(self) CableNoise { CableNoise { cell = self.cell.Clone() } }
+
+    fn Same(self, other CableNoise) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Ck(self) values.Octets { cells.Read(self.cell, fn(data cableNoiseData) values.Octets { data.ck.Clone() }) }
+
+    fn SetCk(self, value values.Octets) void { self.cell.Edit(fn(&data cableNoiseData) void capture(value) { data.ck = value.Clone() }) }
+
+    fn H(self) values.Octets { cells.Read(self.cell, fn(data cableNoiseData) values.Octets { data.h.Clone() }) }
+
+    fn SetH(self, value values.Octets) void { self.cell.Edit(fn(&data cableNoiseData) void capture(value) { data.h = value.Clone() }) }
+
+    fn K(self) values.Octets { cells.Read(self.cell, fn(data cableNoiseData) values.Octets { data.k.Clone() }) }
+
+    fn SetK(self, value values.Octets) void { self.cell.Edit(fn(&data cableNoiseData) void capture(value) { data.k = value.Clone() }) }
+
+    fn N(self) u32 { cells.Read(self.cell, fn(data cableNoiseData) u32 { data.n }) }
+
+    fn SetN(self, value u32) void { self.cell.Edit(fn(&data cableNoiseData) void capture(value) { data.n = value }) }
+
+    fn HandshakeHash(self) values.Octets {
+        return self.H()
+    }
+
+    fn MixHash(self, data values.Octets) void {
+        const buf = values.NewOctets(0)
+        buf.AddAll(self.H())
+        buf.AddAll(data)
+        self.SetH(WebAuthnCoreDigest(buf))
+    }
+
+    fn MixKey(self, ikm values.Octets) Result<bool, values.Fault> {
+        const got = CableBytesOf(CableHkdf(ikm.Copy(), self.Ck(), values.NewOctets(0), 64)) else fault { return .Err(fault) }
+        const output = got.Clone()
+        self.SetCk(output.Slice(0, 32))
+        self.SetK(output.Slice(32, 64))
+        self.SetN(0)
+        .Ok(true)
+    }
+
+    fn MixKeyAndHash(self, ikm values.Octets) Result<bool, values.Fault> {
+        const got = CableBytesOf(CableHkdf(ikm.Copy(), self.Ck(), values.NewOctets(0), 96)) else fault { return .Err(fault) }
+        const output = got.Clone()
+        self.SetCk(output.Slice(0, 32))
+        self.MixHash(output.Slice(32, 64))
+        self.SetK(output.Slice(64, 96))
+        self.SetN(0)
+        .Ok(true)
+    }
+
+    fn Nonce(self) values.Octets {
+        const nonce = values.NewOctets(12)
+        nonce.Set(0, values.ByteOfU32(self.N() >> 24))
+        nonce.Set(1, values.ByteOfU32(self.N() >> 16))
+        nonce.Set(2, values.ByteOfU32(self.N() >> 8))
+        nonce.Set(3, values.ByteOfU32(self.N()))
+        return nonce.Copy()
+    }
+
+    fn EncryptAndHash(self, plain values.Octets) Result<values.Octets, values.Fault> {
+        const got = CableBytesOf(CableSeal(self.K(), self.Nonce(), self.H(), plain.Copy())) else fault { return .Err(fault) }
+        const ct = got.Clone()
+        self.SetN(values.AddU32(self.N(), 1))
+        self.MixHash(ct)
+        return .Ok(ct.Copy())
+    }
+
+    fn DecryptAndHash(self, ct values.Octets, &plain values.Octets) bool {
+        const opened = CableOpen(self.K(), self.Nonce(), self.H(), ct.Copy())
+        self.SetN(values.AddU32(self.N(), 1))
+        plain = values.NewOctets(0)
+        if opened.IsNull() return false
+        self.MixHash(ct)
+        plain = opened.Copy()
+        return true
+    }
+
+    fn Split(self, &first values.Octets, &second values.Octets) Result<bool, values.Fault> {
+        const got = CableBytesOf(CableHkdf(values.NewOctets(0), self.Ck(), values.NewOctets(0), 64)) else fault { return .Err(fault) }
+        const output = got.Clone()
+        first = output.Slice(0, 32)
+        second = output.Slice(32, 64)
+        .Ok(true)
+    }
+}
+
+fn NoCableNoise() CableNoise { CableNoise { cell = cells.NullCell<cableNoiseData>() } }
+
+fn cableNoiseFields() cableNoiseData {
+
+    cableNoiseData {
+        ck = values.NoOctets()
+        h = values.NoOctets()
+        k = values.NewOctets(32)
+        n = 0
+    }
+}
+
+fn freshCableNoise() CableNoise {
+
+    CableNoise { cell = cells.NewCell(cableNoiseFields()) }
+}
+
+fn NewCableNoise(name String) CableNoise {
+    const made = freshCableNoise()
+    made.SetCk(values.NewOctets(32))
+    const raw = values.OctetsOfText(name)
+    var i = 0
+    while i < raw.Size() && i < 32 {
+        made.Ck().Set(i, raw.At(i))
+        i += 1
+    }
+    made.SetH(made.Ck().Copy())
+    made
+}
+
+struct cableCrypterData {
+    readKey values.Octets
+    writeKey values.Octets
+    readSeq u32
+    writeSeq u32
+}
+
+struct CableCrypter implements cells.Handle<CableCrypter> {
+    cell cells.Cell<cableCrypterData>
+
+    fn Clone(self) CableCrypter { CableCrypter { cell = self.cell.Clone() } }
+
+    fn Same(self, other CableCrypter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn ReadKey(self) values.Octets { cells.Read(self.cell, fn(data cableCrypterData) values.Octets { data.readKey.Clone() }) }
+
+    fn SetReadKey(self, value values.Octets) void { self.cell.Edit(fn(&data cableCrypterData) void capture(value) { data.readKey = value.Clone() }) }
+
+    fn WriteKey(self) values.Octets { cells.Read(self.cell, fn(data cableCrypterData) values.Octets { data.writeKey.Clone() }) }
+
+    fn SetWriteKey(self, value values.Octets) void { self.cell.Edit(fn(&data cableCrypterData) void capture(value) { data.writeKey = value.Clone() }) }
+
+    fn ReadSeq(self) u32 { cells.Read(self.cell, fn(data cableCrypterData) u32 { data.readSeq }) }
+
+    fn SetReadSeq(self, value u32) void { self.cell.Edit(fn(&data cableCrypterData) void capture(value) { data.readSeq = value }) }
+
+    fn WriteSeq(self) u32 { cells.Read(self.cell, fn(data cableCrypterData) u32 { data.writeSeq }) }
+
+    fn SetWriteSeq(self, value u32) void { self.cell.Edit(fn(&data cableCrypterData) void capture(value) { data.writeSeq = value }) }
+
+    fn Encrypt(self, message values.Octets) Result<values.Octets, values.Fault> {
+        const padded = (message.Size() + 1 + 31) & (~31)
+        const buf = values.NewOctets(padded)
+        for i in range(0, message.Size(), 1) {
+            buf.Set(i, message.At(i))
+        }
+        buf.Set(padded - 1, values.ByteOfI32(padded - message.Size() - 1))
+        const before = self.WriteSeq()
+        self.SetWriteSeq(values.AddU32(self.WriteSeq(), 1))
+        const got = CableBytesOf(CableSeal(self.WriteKey(), CableCrypterNonce(before), values.NewOctets(0), buf.Copy())) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Decrypt(self, ciphertext values.Octets) Result<values.Octets, values.Fault> {
+        const plain = CableOpen(self.ReadKey(), CableCrypterNonce(self.ReadSeq()), values.NewOctets(0), ciphertext.Copy())
+        if plain.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Browser.CableError.PROTOCOL", "could not decrypt a message from the phone"))
+        }
+        self.SetReadSeq(values.AddU32(self.ReadSeq(), 1))
+        const data = plain.Copy()
+        if data.Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Browser.CableError.PROTOCOL", "empty message from the phone"))
+        }
+        const pad = i32.From(data.At(data.Size() - 1))
+        if pad + 1 > data.Size() {
+            return .Err(values.NewFault("Singularity.Apps.Browser.CableError.PROTOCOL", "broken message from the phone"))
+        }
+        return .Ok(data.Slice(0, data.Size() - pad - 1))
+    }
+}
+
+fn NoCableCrypter() CableCrypter { CableCrypter { cell = cells.NullCell<cableCrypterData>() } }
+
+fn cableCrypterFields() cableCrypterData {
+
+    cableCrypterData {
+        readKey = values.NoOctets()
+        writeKey = values.NoOctets()
+        readSeq = 0
+        writeSeq = 0
+    }
+}
+
+fn freshCableCrypter() CableCrypter {
+
+    CableCrypter { cell = cells.NewCell(cableCrypterFields()) }
+}
+
+fn NewCableCrypter(readKey values.Octets, writeKey values.Octets) CableCrypter {
+    const made = freshCableCrypter()
+    made.SetReadKey(readKey.Copy())
+    made.SetWriteKey(writeKey.Copy())
+    made
+}
+
+fn CableCrypterNonce(seq u32) values.Octets {
+    const nonce = values.NewOctets(12)
+    nonce.Set(8, values.ByteOfU32(seq >> 24))
+    nonce.Set(9, values.ByteOfU32(seq >> 16))
+    nonce.Set(10, values.ByteOfU32(seq >> 8))
+    nonce.Set(11, values.ByteOfU32(seq))
+    return nonce.Copy()
+}
+
+struct cableHandshakeData {
+    noise CableNoise
+    identityKey values.Octets
+    ephemeralKey values.Octets
+}
+
+struct CableHandshake implements cells.Handle<CableHandshake> {
+    cell cells.Cell<cableHandshakeData>
+
+    fn Clone(self) CableHandshake { CableHandshake { cell = self.cell.Clone() } }
+
+    fn Same(self, other CableHandshake) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Noise(self) CableNoise { cells.Read(self.cell, fn(data cableHandshakeData) CableNoise { data.noise.Clone() }) }
+
+    fn SetNoise(self, value CableNoise) void { self.cell.Edit(fn(&data cableHandshakeData) void capture(value) { data.noise = value.Clone() }) }
+
+    fn IdentityKey(self) values.Octets { cells.Read(self.cell, fn(data cableHandshakeData) values.Octets { data.identityKey.Clone() }) }
+
+    fn SetIdentityKey(self, value values.Octets) void { self.cell.Edit(fn(&data cableHandshakeData) void capture(value) { data.identityKey = value.Clone() }) }
+
+    fn EphemeralKey(self) values.Octets { cells.Read(self.cell, fn(data cableHandshakeData) values.Octets { data.ephemeralKey.Clone() }) }
+
+    fn SetEphemeralKey(self, value values.Octets) void { self.cell.Edit(fn(&data cableHandshakeData) void capture(value) { data.ephemeralKey = value.Clone() }) }
+
+    fn InitialMessage(self, psk values.Octets) Result<values.Octets, values.Fault> {
+        self.SetNoise(NewCableNoise(CableHandshakeProtocol()))
+        self.Noise().MixHash(values.OctetsOfInts([1]))
+        const got = CableBytesOf(PasskeyPublicPoint(self.IdentityKey())) else fault { return .Err(fault) }
+        self.Noise().MixHash(CableX962(got))
+        const done = self.Noise().MixKeyAndHash(psk) else fault { return .Err(fault) }
+        discard done
+        const got2 = CableBytesOf(PasskeyGenerate()) else fault { return .Err(fault) }
+        self.SetEphemeralKey(got2.Clone())
+        const got3 = CableBytesOf(PasskeyPublicPoint(self.EphemeralKey())) else fault { return .Err(fault) }
+        const ePub = CableX962(got3)
+        self.Noise().MixHash(ePub)
+        const done2 = self.Noise().MixKey(ePub) else fault { return .Err(fault) }
+        discard done2
+        const got4 = self.Noise().EncryptAndHash(values.NewOctets(0)) else fault { return .Err(fault) }
+        const ct = got4.Clone()
+        const buf = values.NewOctets(0)
+        buf.AddAll(ePub)
+        buf.AddAll(ct)
+        return .Ok(buf.Copy())
+    }
+
+    fn ProcessResponse(self, response values.Octets) Result<CableCrypter, values.Fault> {
+        if response.Size() != 65 + 16 || i32.From(response.At(0)) != 4 {
+            return .Err(values.NewFault("Singularity.Apps.Browser.CableError.HANDSHAKE", "unexpected handshake answer"))
+        }
+        const peer = response.Slice(0, 65)
+        const got = CableBytesOf(CableEcdh(self.EphemeralKey(), peer.Slice(1, 65))) else fault { return .Err(fault) }
+        const ee = got.Clone()
+        self.Noise().MixHash(peer)
+        const done = self.Noise().MixKey(peer) else fault { return .Err(fault) }
+        discard done
+        const done2 = self.Noise().MixKey(ee) else fault { return .Err(fault) }
+        discard done2
+        const got2 = CableBytesOf(CableEcdh(self.IdentityKey(), peer.Slice(1, 65))) else fault { return .Err(fault) }
+        const se = got2.Clone()
+        const done3 = self.Noise().MixKey(se) else fault { return .Err(fault) }
+        discard done3
+        var plain = values.NoOctets()
+        if !self.Noise().DecryptAndHash(response.Slice(65, 81), &plain) || plain.Size() != 0 {
+            return .Err(values.NewFault("Singularity.Apps.Browser.CableError.HANDSHAKE", "the phone failed the handshake"))
+        }
+        var writeKey = values.NoOctets()
+        var readKey = values.NoOctets()
+        const done4 = self.Noise().Split(&writeKey, &readKey) else fault { return .Err(fault) }
+        discard done4
+        return .Ok(NewCableCrypter(readKey, writeKey))
+    }
+}
+
+fn NoCableHandshake() CableHandshake { CableHandshake { cell = cells.NullCell<cableHandshakeData>() } }
+
+fn cableHandshakeFields() cableHandshakeData {
+
+    cableHandshakeData {
+        noise = NoCableNoise()
+        identityKey = values.NoOctets()
+        ephemeralKey = values.NoOctets()
+    }
+}
+
+fn freshCableHandshake() CableHandshake {
+
+    CableHandshake { cell = cells.NewCell(cableHandshakeFields()) }
+}
+
+fn NewCableHandshake(identityKey values.Octets) CableHandshake {
+    const made = freshCableHandshake()
+    made.SetIdentityKey(identityKey.Copy())
+    made
+}
+
+fn CableHandshakeProtocol() String { "Noise_KNpsk0_P256_AESGCM_SHA256" }

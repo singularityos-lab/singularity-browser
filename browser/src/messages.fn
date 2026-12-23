@@ -1,0 +1,12 @@
+package browser
+
+import sinty.i18n
+
+/// The translation domain of the app.
+fn TextDomain() String { "singularity-browser" }
+
+/// Translates a message of the app.
+fn Tr(message String) String { i18n.TrIn(TextDomain(), message) }
+
+/// Translates a message of the app whose form depends on a count.
+fn TrN(singular String, plural String, count i32) String { i18n.TrNIn(TextDomain(), singular, plural, count) }

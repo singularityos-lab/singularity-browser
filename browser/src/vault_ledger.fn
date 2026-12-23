@@ -1,0 +1,1264 @@
+package browser
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.sqlite
+import sinty.values
+import sit.gio
+import std.format
+import std.text as strings
+
+struct vaultRecordData {
+    id String
+    bytes values.Octets
+    remoteId String
+}
+
+struct VaultRecord implements cells.Handle<VaultRecord> {
+    cell cells.Cell<vaultRecordData>
+
+    fn Clone(self) VaultRecord { VaultRecord { cell = self.cell.Clone() } }
+
+    fn Same(self, other VaultRecord) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data vaultRecordData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data vaultRecordData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Bytes(self) values.Octets { cells.Read(self.cell, fn(data vaultRecordData) values.Octets { data.bytes.Clone() }) }
+
+    fn SetBytes(self, value values.Octets) void { self.cell.Edit(fn(&data vaultRecordData) void capture(value) { data.bytes = value.Clone() }) }
+
+    fn RemoteId(self) String { cells.Read(self.cell, fn(data vaultRecordData) String { strings.Copy(data.remoteId) }) }
+
+    fn SetRemoteId(self, value String) void { self.cell.Edit(fn(&data vaultRecordData) void capture(value) { data.remoteId = strings.Copy(value) }) }
+}
+
+fn NoVaultRecord() VaultRecord { VaultRecord { cell = cells.NullCell<vaultRecordData>() } }
+
+fn vaultRecordFields() vaultRecordData {
+
+    vaultRecordData {
+        id = ""
+        bytes = values.NoOctets()
+        remoteId = ""
+    }
+}
+
+fn freshVaultRecord() VaultRecord {
+
+    VaultRecord { cell = cells.NewCell(vaultRecordFields()) }
+}
+
+fn NewVaultRecord(id String, bytes values.Octets, remoteId String) VaultRecord {
+    const made = freshVaultRecord()
+    made.SetIdValue(strings.Copy(id))
+    made.SetBytes(bytes.Clone())
+    made.SetRemoteId(strings.Copy(remoteId))
+    made
+}
+
+struct vaultLedgerData {
+    db sqlite.Database
+    administrator values.Octets
+    mutex i32
+    dataset String
+    writer String
+    scope String
+}
+
+struct VaultLedger implements cells.Handle<VaultLedger> {
+    cell cells.Cell<vaultLedgerData>
+
+    fn Clone(self) VaultLedger { VaultLedger { cell = self.cell.Clone() } }
+
+    fn Same(self, other VaultLedger) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Db(self) sqlite.Database { cells.Read(self.cell, fn(data vaultLedgerData) sqlite.Database { data.db.Clone() }) }
+
+    fn SetDb(self, value sqlite.Database) void { self.cell.Edit(fn(&data vaultLedgerData) void capture(value) { data.db = value.Clone() }) }
+
+    fn Administrator(self) values.Octets { cells.Read(self.cell, fn(data vaultLedgerData) values.Octets { data.administrator.Clone() }) }
+
+    fn SetAdministrator(self, value values.Octets) void { self.cell.Edit(fn(&data vaultLedgerData) void capture(value) { data.administrator = value.Clone() }) }
+
+    fn Mutex(self) i32 { cells.Read(self.cell, fn(data vaultLedgerData) i32 { data.mutex }) }
+
+    fn SetMutex(self, value i32) void { self.cell.Edit(fn(&data vaultLedgerData) void capture(value) { data.mutex = value }) }
+
+    fn Dataset(self) String { cells.Read(self.cell, fn(data vaultLedgerData) String { strings.Copy(data.dataset) }) }
+
+    fn SetDataset(self, value String) void { self.cell.Edit(fn(&data vaultLedgerData) void capture(value) { data.dataset = strings.Copy(value) }) }
+
+    fn Writer(self) String { cells.Read(self.cell, fn(data vaultLedgerData) String { strings.Copy(data.writer) }) }
+
+    fn SetWriter(self, value String) void { self.cell.Edit(fn(&data vaultLedgerData) void capture(value) { data.writer = strings.Copy(value) }) }
+
+    fn Scope(self) String { cells.Read(self.cell, fn(data vaultLedgerData) String { strings.Copy(data.scope) }) }
+
+    fn SetScope(self, value String) void { self.cell.Edit(fn(&data vaultLedgerData) void capture(value) { data.scope = strings.Copy(value) }) }
+
+    fn Epoch(self) String {
+        return self.Metadata("epoch")
+    }
+
+    fn Execute(self, sql String) Result<bool, values.Fault> {
+        if self.Db().Exec(sql) != sqlite.Ok() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Fill1(Tr("Encrypted journal: %s"), self.Db().Errmsg())))
+        }
+        .Ok(true)
+    }
+
+    fn Statement(self, sql String) Result<sqlite.Statement, values.Fault> {
+        var stmt = sqlite.NilStatement()
+        var made = sqlite.NilStatement()
+        const code = self.Db().PrepareV2(sql, &made)
+        stmt = made.Clone()
+        if code != sqlite.Ok() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Fill1(Tr("Encrypted journal: %s"), self.Db().Errmsg())))
+        }
+        return .Ok(stmt)
+    }
+
+    fn Done(self, stmt sqlite.Statement) Result<bool, values.Fault> {
+        if stmt.Step() != sqlite.Done() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Fill1(Tr("Encrypted journal: %s"), self.Db().Errmsg())))
+        }
+        .Ok(true)
+    }
+
+    fn Metadata(self, key String) String {
+        var stmt = sqlite.NilStatement()
+        var made = sqlite.NilStatement()
+        const code = self.Db().PrepareV2("SELECT value FROM metadata WHERE key=?1", &made)
+        stmt = made.Clone()
+        if code != sqlite.Ok() return ""
+        discard stmt.BindText(1, key)
+        return cells.OrEmpty(stmt.ColumnText(0) if stmt.Step() == sqlite.Row() else .Some(""))
+    }
+
+    fn SetMetadata(self, key String, valueValue String) Result<bool, values.Fault> {
+        const got = self.Statement("INSERT INTO metadata VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value") else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        discard stmt.BindText(1, key)
+        discard stmt.BindText(2, valueValue)
+        const done = self.Done(stmt) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn InstallRoster(self, signedRoster VaultRoster) Result<bool, values.Fault> {
+        const got = self.Install(signedRoster, values.NoOctets(), values.NoOctets(), values.NoOctets(), NoVaultRecord()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Rotate(self, roster VaultRoster, root values.Octets, signingKey values.Octets, snapshot values.Octets) Result<VaultRecord, values.Fault> {
+        if self.Epoch() == "" || self.Epoch() == roster.Epoch() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("Rotation requires a new encryption epoch")))
+        }
+        const got = self.Install(roster, root, signingKey, snapshot, NoVaultRecord()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn CommitPrepared(self, roster VaultRoster, root values.Octets, signingKey values.Octets, snapshot values.Octets, record VaultRecord) Result<bool, values.Fault> {
+        if self.Epoch() == roster.Epoch() || record.Bytes().Size() < 68 + VaultEnvelopeHeaderSize() + 16 || record.Bytes().Size() > 68 + VaultEnvelopeMaxSize() || record.Bytes().Slice(0, 4).Compare(values.OctetsOfText("SBS1")) != 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid prepared encryption epoch")))
+        }
+        const bytes = record.Bytes().Slice(68, 68 + (record.Bytes().Size() - 68))
+        const got = VaultEnvelopeParse(bytes) else fault { return .Err(fault) }
+        const envelope = got.Clone()
+        var holds = envelope.Writer() != self.Writer() || (envelope.Sequence() == 0 || envelope.Sequence() > values.UlongOfI64(9223372036854775807)) || record.IdValue() != VaultLedgerRecordId(envelope) || !VaultVerify(VaultPublicKey(signingKey), bytes, record.Bytes().Slice(4, 4 + (64)))
+        if !holds {
+            const got2 = envelope.Open(root, self.Dataset(), roster.Epoch(), self.Scope(), 0) else fault { return .Err(fault) }
+            holds = got2.Compare(snapshot) != 0
+        }
+        if holds {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The prepared encrypted snapshot does not match this device")))
+        }
+        const got3 = self.Install(roster, root, signingKey, snapshot, record) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Roster(self) Result<VaultRoster, values.Fault> {
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const got = VaultRosterParse(values.DecodeBase64(self.Metadata("roster")), values.DecodeBase64(self.Metadata("roster-signature")), self.Administrator()) else fault {
+                left = .Some(fault)
+                break
+            }
+            const roster = got.Clone()
+            if roster.Dataset() != self.Dataset() || roster.Scope() != self.Scope() || roster.Epoch() != self.Epoch() || roster.RootCommitment() != self.Metadata("root") || format.I64(roster.Revision()) != self.Metadata("revision") {
+                left = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The journal's device roster is inconsistent")))
+                break
+            }
+            const result = roster.Clone()
+            discard 0
+            return .Ok(result)
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Install(self, signedRoster VaultRoster, root values.Octets, signingKey values.Octets, snapshot values.Octets, prepared VaultRecord) Result<VaultRecord, values.Fault> {
+        const got = VaultRosterParse(signedRoster.Document(), signedRoster.Signature(), self.Administrator()) else fault { return .Err(fault) }
+        const roster = got.Clone()
+        if roster.Dataset() != self.Dataset() || roster.Scope() != self.Scope() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device roster belongs to another dataset")))
+        }
+        var staged = NoVaultRecord()
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const done = self.Execute("BEGIN IMMEDIATE") else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            var failure Option<values.Fault> = .None
+            while true {
+                const revision = numeric.ParseInt64(self.Metadata("revision"))
+                if roster.Revision() <= revision {
+                    failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The device roster has already been received")))
+                    break
+                }
+                const got2 = self.Statement("SELECT id FROM retired_epochs") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const retired = got2.Clone()
+                var retiredRc = 0
+                while true {
+                    retiredRc = retired.Step()
+                    if !(retiredRc == sqlite.Row()) break
+                    if !roster.RetiredEpochs().Has(cells.OrEmpty(retired.ColumnText(0))) {
+                        failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Can't remove the retired encryption epoch policy")))
+                        break
+                    }
+                }
+                if !failure.IsNone() break
+                if retiredRc != sqlite.Done() {
+                    failure = .Some(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't read the encryption epoch policy")))
+                    break
+                }
+                const got3 = self.RetiredEpoch(roster.Epoch()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                if got3 {
+                    failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("A retired encryption epoch cannot be reused")))
+                    break
+                }
+                if self.Epoch() != "" && self.Epoch() != roster.Epoch() && !roster.RetiredEpochs().Has(self.Epoch()) {
+                    failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Rotation must retire the previous encryption epoch")))
+                    break
+                }
+                if self.Epoch() == roster.Epoch() {
+                    if self.Metadata("root") != roster.RootCommitment() {
+                        failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("A changed root key requires a new encryption epoch")))
+                        break
+                    }
+                    const got4 = self.Statement("SELECT writer,key FROM devices WHERE epoch=?1") else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const members = got4.Clone()
+                    discard members.BindText(1, self.Epoch())
+                    var count = 0
+                    var rc = 0
+                    while true {
+                        rc = members.Step()
+                        if !(rc == sqlite.Row()) break
+                        const writer = members.ColumnText(0)
+                        const key = values.ValueOr<values.Octets>(roster.Devices().Get(cells.OrEmpty(writer)), values.NoOctets())
+                        if key.IsNull() || key.Compare(VaultLedgerBlob(members, 1)) != 0 {
+                            failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Device changes require a new encryption epoch and root key")))
+                            break
+                        }
+                        count += 1
+                    }
+                    if !failure.IsNone() break
+                    if rc != sqlite.Done() {
+                        failure = .Some(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't read the enrolled devices")))
+                        break
+                    }
+                    if count != roster.Devices().Size() {
+                        failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Device changes require a new encryption epoch and root key")))
+                        break
+                    }
+                }
+                if self.Epoch() != roster.Epoch() {
+                    const got4 = self.Statement("SELECT id FROM epochs WHERE id=?1") else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const known = got4.Clone()
+                    discard known.BindText(1, roster.Epoch())
+                    if known.Step() == sqlite.Row() {
+                        failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("An old encryption epoch cannot be reused")))
+                        break
+                    }
+                    const got5 = self.Statement("SELECT epoch FROM roots WHERE commitment=?1") else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const previousRoot = got5.Clone()
+                    discard previousRoot.BindText(1, roster.RootCommitment())
+                    if previousRoot.Step() == sqlite.Row() {
+                        failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("A new encryption epoch requires a new root key")))
+                        break
+                    }
+                    const got6 = self.Statement("INSERT INTO roots VALUES(?1,?2)") else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const addedRoot = got6.Clone()
+                    discard addedRoot.BindText(1, roster.Epoch())
+                    discard addedRoot.BindText(2, roster.RootCommitment())
+                    const done2 = self.Done(addedRoot) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done2
+                    const got7 = self.Statement("INSERT INTO epochs VALUES(?1)") else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const added = got7.Clone()
+                    discard added.BindText(1, roster.Epoch())
+                    const done3 = self.Done(added) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done3
+                }
+                const got4 = self.Statement("DELETE FROM devices WHERE epoch=?1") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const removed = got4.Clone()
+                discard removed.BindText(1, roster.Epoch())
+                const done2 = self.Done(removed) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+                const table = roster.Devices()
+                for key in table.Keys().Items() {
+                    const entry = table.At(key)
+                    const got5 = self.Statement("INSERT INTO devices VALUES(?1,?2,?3)") else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const added = got5.Clone()
+                    discard added.BindText(1, roster.Epoch())
+                    discard added.BindText(2, key)
+                    discard added.BindBlob(3, entry.ToBytes())
+                    const done3 = self.Done(added) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done3
+                }
+                if !failure.IsNone() break
+                for id in roster.RetiredEpochs().Keys().Items() {
+                    const got5 = self.Statement("INSERT OR IGNORE INTO retired_epochs VALUES(?1)") else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const added = got5.Clone()
+                    discard added.BindText(1, id)
+                    const done3 = self.Done(added) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done3
+                }
+                if !failure.IsNone() break
+                const done3 = self.SetMetadata("epoch", roster.Epoch()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done3
+                const done4 = self.SetMetadata("revision", format.I64(roster.Revision())) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done4
+                const done5 = self.SetMetadata("root", roster.RootCommitment()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done5
+                const done6 = self.SetMetadata("roster", values.EncodeBase64(roster.Document())) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done6
+                const done7 = self.SetMetadata("roster-signature", values.EncodeBase64(roster.Signature())) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done7
+                if !snapshot.IsNull() {
+                    const done8 = self.CheckRoot(root, roster.Epoch()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done8
+                    const publicKey = VaultPublicKey(signingKey)
+                    var holds = publicKey.IsNull()
+                    if !holds {
+                        const got5 = self.EnrolledKey(self.Writer(), roster.Epoch()) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        holds = publicKey.Compare(got5) != 0
+                    }
+                    if holds {
+                        failure = .Some(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("This device has no enrolled signing key")))
+                        break
+                    }
+                    const got6 = self.Counter(self.Writer(), roster.Epoch(), true) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const sequence = got6
+                    if sequence == 9223372036854775807 {
+                        failure = .Some(values.NewFault("GLib.IOError.NO_SPACE", Tr("The encrypted sequence is exhausted")))
+                        break
+                    }
+                    if !prepared.IsNull() && sequence != 0 {
+                        failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The prepared encryption epoch was already used")))
+                        break
+                    }
+                    const found = prepared.Clone()
+                    const got7 = self.Seal(root, signingKey, snapshot, roster.Epoch(), values.AddU64(values.UlongOfI64(sequence), 1)) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    staged = found.Clone() if !found.IsNull() else got7.Clone()
+                    const done9 = self.Insert(staged.IdValue(), 0, staged.Bytes(), values.NoOctets()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done9
+                    var chosen i64 = 0
+                    if prepared.IsNull() {
+                        chosen = sequence + 1
+                    } else {
+                        const got8 = VaultEnvelopeParse(prepared.Bytes().Slice(68, 68 + (prepared.Bytes().Size() - 68))) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        chosen = values.LongOfU64(got8.Sequence())
+                    }
+                    const done10 = self.SetCounter(self.Writer(), roster.Epoch(), chosen, true) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done10
+                }
+                const done8 = self.Execute("COMMIT") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done8
+                break
+            }
+            match failure {
+                Some(e): {
+                    discard self.Db().Exec("ROLLBACK")
+                    left = .Some(e.Clone())
+                    break
+                }
+                None: {}
+            }
+            break
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        return .Ok(staged)
+    }
+
+    fn EnrolledKey(self, writer String, epoch String) Result<values.Octets, values.Fault> {
+        if epoch == "" || epoch != self.Epoch() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The encryption epoch is no longer active")))
+        }
+        const got = self.Statement("SELECT key FROM devices WHERE epoch=?1 AND writer=?2") else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        discard stmt.BindText(1, epoch)
+        discard stmt.BindText(2, writer)
+        if stmt.Step() != sqlite.Row() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("This device is not enrolled in the encrypted dataset")))
+        }
+        return .Ok(VaultLedgerBlob(stmt, 0))
+    }
+
+    fn RetiredEpoch(self, epoch String) Result<bool, values.Fault> {
+        const got = self.Statement("SELECT id FROM retired_epochs WHERE id=?1") else fault { return .Err(fault) }
+        const known = got.Clone()
+        discard known.BindText(1, epoch)
+        const rc = known.Step()
+        if rc != sqlite.Row() && rc != sqlite.Done() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't read the encryption epoch policy")))
+        }
+        return .Ok(rc == sqlite.Row())
+    }
+
+    fn IsRetired(self, epoch String) Result<bool, values.Fault> {
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.RetiredEpoch(epoch) else fault {
+                left = .Some(fault)
+                break
+            }
+            const result = got
+            discard 0
+            return .Ok(result)
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Counter(self, writer String, epoch String, sent bool) Result<i64, values.Fault> {
+        const got = self.Statement("SELECT sent FROM counters WHERE dataset=?1 AND writer=?2 AND epoch=?3" if sent else "SELECT received FROM counters WHERE dataset=?1 AND writer=?2 AND epoch=?3") else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        discard stmt.BindText(1, self.Dataset())
+        discard stmt.BindText(2, writer)
+        discard stmt.BindText(3, epoch)
+        const rc = stmt.Step()
+        if rc == sqlite.Done() return .Ok(0)
+        if rc != sqlite.Row() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't read the encrypted sequence")))
+        }
+        return .Ok(stmt.ColumnInt64(0))
+    }
+
+    fn SetCounter(self, writer String, epoch String, valueValue i64, sent bool) Result<bool, values.Fault> {
+        const got = self.Statement("INSERT INTO counters(dataset,writer,epoch,sent) VALUES(?1,?2,?3,?4) ON CONFLICT(dataset,writer,epoch) DO UPDATE SET sent=excluded.sent" if sent else "INSERT INTO counters(dataset,writer,epoch,received) VALUES(?1,?2,?3,?4) ON CONFLICT(dataset,writer,epoch) DO UPDATE SET received=excluded.received") else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        discard stmt.BindText(1, self.Dataset())
+        discard stmt.BindText(2, writer)
+        discard stmt.BindText(3, epoch)
+        discard stmt.BindInt64(4, valueValue)
+        const done = self.Done(stmt) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Reserve(self, signingKey values.Octets) Result<u64, values.Fault> {
+        var epoch Option<String> = .None
+        var result String = ""
+        const got = self.ReserveEpoch(signingKey, &result, values.NoOctets()) else fault { return .Err(fault) }
+        epoch = .Some(strings.Copy(result))
+        return .Ok(got)
+    }
+
+    fn CheckRoot(self, root values.Octets, epoch String) Result<bool, values.Fault> {
+        const got = self.Statement("SELECT commitment FROM roots WHERE epoch=?1") else fault { return .Err(fault) }
+        const known = got.Clone()
+        discard known.BindText(1, epoch)
+        var holds = known.Step() != sqlite.Row()
+        if !holds {
+            const got2 = VaultRosterCommitment(self.Dataset(), self.Scope(), root) else fault { return .Err(fault) }
+            holds = !cells.IsText(known.ColumnText(0), got2)
+        }
+        if holds {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The root key does not match the signed device roster")))
+        }
+        .Ok(true)
+    }
+
+    fn ReserveEpoch(self, signingKey values.Octets, &epoch String, root values.Octets) Result<u64, values.Fault> {
+        epoch = ""
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const done = self.Execute("BEGIN IMMEDIATE") else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            var failure Option<values.Fault> = .None
+            while true {
+                epoch = self.Epoch()
+                if !root.IsNull() {
+                    const done2 = self.CheckRoot(root, epoch) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done2
+                }
+                const publicKey = VaultPublicKey(signingKey)
+                var holds = publicKey.IsNull()
+                if !holds {
+                    const got = self.EnrolledKey(self.Writer(), epoch) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    holds = publicKey.Compare(got) != 0
+                }
+                if holds {
+                    failure = .Some(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("This device has no enrolled signing key")))
+                    break
+                }
+                const got2 = self.Counter(self.Writer(), epoch, true) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const sequence = got2
+                if sequence == 9223372036854775807 {
+                    failure = .Some(values.NewFault("GLib.IOError.NO_SPACE", Tr("The encrypted sequence is exhausted")))
+                    break
+                }
+                const done2 = self.SetCounter(self.Writer(), epoch, sequence + 1, true) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+                const done3 = self.Execute("COMMIT") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done3
+                const result = values.AddU64(values.UlongOfI64(sequence), 1)
+                discard 0
+                return .Ok(result)
+            }
+            match failure {
+                Some(e): {
+                    discard self.Db().Exec("ROLLBACK")
+                    left = .Some(e.Clone())
+                    break
+                }
+                None: {}
+            }
+            break
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Insert(self, id String, direction i32, bytes values.Octets, signer values.Octets) Result<bool, values.Fault> {
+        const got = self.Statement("INSERT INTO records(id,direction,data,signer) VALUES(?1,?2,?3,?4)") else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        discard stmt.BindText(1, id)
+        discard stmt.BindInt(2, direction)
+        discard stmt.BindBlob(3, bytes.ToBytes())
+        if !signer.IsNull() {
+            discard stmt.BindBlob(4, signer.ToBytes())
+        }
+        const done = self.Done(stmt) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Seal(self, root values.Octets, signingKey values.Octets, plain values.Octets, epoch String, sequence u64) Result<VaultRecord, values.Fault> {
+        const got = VaultEnvelopeSeal(root, self.Dataset(), self.Writer(), epoch, self.Scope(), sequence, plain) else fault { return .Err(fault) }
+        const envelope = got.Clone()
+        const signature = VaultSign(signingKey, envelope.Bytes())
+        if signature.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't sign the encrypted record")))
+        }
+        const wire = values.NewOctets(0)
+        wire.AddAll(values.OctetsOfText("SBS1"))
+        wire.AddAll(signature)
+        wire.AddAll(envelope.Bytes())
+        const bytes = wire.Copy()
+        const id = VaultLedgerRecordId(envelope)
+        return .Ok(NewVaultRecord(id, bytes, ""))
+    }
+
+    fn Stage(self, root values.Octets, signingKey values.Octets, plain values.Octets) Result<VaultRecord, values.Fault> {
+        var epoch Option<String> = .None
+        var result String = ""
+        const got = self.ReserveEpoch(signingKey, &result, root) else fault { return .Err(fault) }
+        epoch = .Some(strings.Copy(result))
+        const sequence = got
+        const got2 = self.Seal(root, signingKey, plain, cells.OrEmpty(epoch), sequence) else fault { return .Err(fault) }
+        const record = got2.Clone()
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const got3 = self.EnrolledKey(self.Writer(), cells.OrEmpty(epoch)) else fault {
+                left = .Some(fault)
+                break
+            }
+            const done = self.Insert(record.IdValue(), 0, record.Bytes(), values.NoOctets()) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        return .Ok(record)
+    }
+
+    fn Receive(self, wire values.Octets, root values.Octets) Result<values.Octets, values.Fault> {
+        if wire.Size() < 68 + VaultEnvelopeHeaderSize() + 16 || wire.Size() > 68 + VaultEnvelopeMaxSize() || wire.Slice(0, 4).Compare(values.OctetsOfText("SBS1")) != 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid signed encrypted record")))
+        }
+        const bytes = wire.Slice(68, 68 + (wire.Size() - 68))
+        const got = VaultEnvelopeParse(bytes) else fault { return .Err(fault) }
+        const envelope = got.Clone()
+        const signature = wire.Slice(4, 4 + (64))
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const done = self.Execute("BEGIN IMMEDIATE") else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            var failure Option<values.Fault> = .None
+            while true {
+                const got2 = self.EnrolledKey(envelope.Writer(), envelope.Epoch()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const publicKey = got2.Clone()
+                if !VaultVerify(publicKey, bytes, signature) {
+                    failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The encrypted record has no valid enrolled writer signature")))
+                    break
+                }
+                if envelope.Sequence() > values.UlongOfI64(9223372036854775807) {
+                    failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid encrypted sequence")))
+                    break
+                }
+                const done2 = self.CheckRoot(root, envelope.Epoch()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+                const got3 = self.Counter(envelope.Writer(), envelope.Epoch(), false) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const last = got3
+                const got4 = envelope.Open(root, self.Dataset(), self.Epoch(), self.Scope(), values.UlongOfI64(last)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const plain = got4.Clone()
+                const done3 = self.Insert(VaultLedgerRecordId(envelope), 1, wire, publicKey) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done3
+                const done4 = self.SetCounter(envelope.Writer(), envelope.Epoch(), values.LongOfU64(envelope.Sequence()), false) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done4
+                var holds = envelope.Writer() == self.Writer()
+                if holds {
+                    const got5 = self.Counter(self.Writer(), envelope.Epoch(), true) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    holds = got5 < values.LongOfU64(envelope.Sequence())
+                }
+                if holds {
+                    const done5 = self.SetCounter(self.Writer(), envelope.Epoch(), values.LongOfU64(envelope.Sequence()), true) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done5
+                }
+                const done5 = self.Execute("COMMIT") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done5
+                const result = plain.Clone()
+                discard 0
+                return .Ok(result)
+            }
+            match failure {
+                Some(e): {
+                    discard self.Db().Exec("ROLLBACK")
+                    left = .Some(e.Clone())
+                    break
+                }
+                None: {}
+            }
+            break
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Pending(self, incoming bool) Result<cells.List<VaultRecord>, values.Fault> {
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.Statement("SELECT id,data,remote_id FROM records WHERE direction=1 AND applied=0 ORDER BY id" if incoming else "SELECT id,data,remote_id FROM records WHERE direction=0 AND remote_id='' ORDER BY id") else fault {
+                left = .Some(fault)
+                break
+            }
+            const stmt = got.Clone()
+            var result = cells.Handles<VaultRecord>()
+            var rc = 0
+            while true {
+                rc = stmt.Step()
+                if !(rc == sqlite.Row()) break
+                result.Add(NewVaultRecord(cells.OrEmpty(stmt.ColumnText(0)), VaultLedgerBlob(stmt, 1), cells.OrEmpty(stmt.ColumnText(2))))
+            }
+            if rc != sqlite.Done() {
+                left = .Some(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't read the encrypted outbox")))
+                break
+            }
+            const result2 = result.Copy()
+            discard 0
+            return .Ok(result2)
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Saved(self, incoming bool) Result<cells.List<VaultRecord>, values.Fault> {
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.Statement("SELECT id,data,remote_id FROM records WHERE direction=?1 ORDER BY id") else fault {
+                left = .Some(fault)
+                break
+            }
+            const stmt = got.Clone()
+            discard stmt.BindInt(1, 1 if incoming else 0)
+            var result = cells.Handles<VaultRecord>()
+            var rc = 0
+            while true {
+                rc = stmt.Step()
+                if !(rc == sqlite.Row()) break
+                result.Add(NewVaultRecord(cells.OrEmpty(stmt.ColumnText(0)), VaultLedgerBlob(stmt, 1), cells.OrEmpty(stmt.ColumnText(2))))
+            }
+            if rc != sqlite.Done() {
+                left = .Some(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't read the encrypted dataset history")))
+                break
+            }
+            const result2 = result.Copy()
+            discard 0
+            return .Ok(result2)
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn ReopenSaved(self, record VaultRecord, root values.Octets, incoming bool) Result<values.Octets, values.Fault> {
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.Statement("SELECT data FROM records WHERE id=?1 AND direction=?2") else fault {
+                left = .Some(fault)
+                break
+            }
+            const found = got.Clone()
+            discard found.BindText(1, record.IdValue())
+            discard found.BindInt(2, 1 if incoming else 0)
+            if found.Step() != sqlite.Row() || VaultLedgerBlob(found, 0).Compare(record.Bytes()) != 0 {
+                left = .Some(values.NewFault("GLib.IOError.NOT_FOUND", Tr("The encrypted snapshot is not in this journal")))
+                break
+            }
+            if record.Bytes().Size() < 68 + VaultEnvelopeHeaderSize() + 16 || record.Bytes().Size() > 68 + VaultEnvelopeMaxSize() || record.Bytes().Slice(0, 4).Compare(values.OctetsOfText("SBS1")) != 0 {
+                left = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The journal's encrypted snapshot is truncated")))
+                break
+            }
+            const bytes = record.Bytes().Slice(68, 68 + (record.Bytes().Size() - 68))
+            const got2 = VaultEnvelopeParse(bytes) else fault {
+                left = .Some(fault)
+                break
+            }
+            const envelope = got2.Clone()
+            if record.IdValue() != VaultLedgerRecordId(envelope) {
+                left = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The journal's encrypted snapshot has another identity")))
+                break
+            }
+            const got3 = self.Statement("SELECT key FROM devices WHERE epoch=?1 AND writer=?2") else fault {
+                left = .Some(fault)
+                break
+            }
+            const device = got3.Clone()
+            discard device.BindText(1, envelope.Epoch())
+            discard device.BindText(2, envelope.Writer())
+            if device.Step() != sqlite.Row() || !VaultVerify(VaultLedgerBlob(device, 0), bytes, record.Bytes().Slice(4, 4 + (64))) {
+                left = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The journal's encrypted snapshot has no enrolled signature")))
+                break
+            }
+            const done = self.CheckRoot(root, envelope.Epoch()) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            const got4 = envelope.Open(root, self.Dataset(), envelope.Epoch(), self.Scope(), 0) else fault {
+                left = .Some(fault)
+                break
+            }
+            const result = got4.Clone()
+            discard 0
+            return .Ok(result)
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Received(self, id String) Result<bool, values.Fault> {
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.Statement("SELECT id FROM records WHERE id=?1 AND direction=1") else fault {
+                left = .Some(fault)
+                break
+            }
+            const stmt = got.Clone()
+            discard stmt.BindText(1, id)
+            const rc = stmt.Step()
+            if rc != sqlite.Row() && rc != sqlite.Done() {
+                left = .Some(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't read the encrypted receive journal")))
+                break
+            }
+            const result = rc == sqlite.Row()
+            discard 0
+            return .Ok(result)
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn ReopenReceived(self, record VaultRecord, root values.Octets) Result<values.Octets, values.Fault> {
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.Statement("SELECT data,signer FROM records WHERE id=?1 AND direction=1 AND applied=0") else fault {
+                left = .Some(fault)
+                break
+            }
+            const found = got.Clone()
+            discard found.BindText(1, record.IdValue())
+            if found.Step() != sqlite.Row() || VaultLedgerBlob(found, 0).Compare(record.Bytes()) != 0 {
+                left = .Some(values.NewFault("GLib.IOError.NOT_FOUND", Tr("The received encrypted record is not pending")))
+                break
+            }
+            const bytes = record.Bytes().Slice(68, 68 + (record.Bytes().Size() - 68))
+            const signature = record.Bytes().Slice(4, 4 + (64))
+            if !VaultVerify(VaultLedgerBlob(found, 1), bytes, signature) {
+                left = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The journal's received record could not be authenticated")))
+                break
+            }
+            const got2 = VaultEnvelopeParse(bytes) else fault {
+                left = .Some(fault)
+                break
+            }
+            const envelope = got2.Clone()
+            const done = self.CheckRoot(root, envelope.Epoch()) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            const got3 = envelope.Open(root, self.Dataset(), envelope.Epoch(), self.Scope(), 0) else fault {
+                left = .Some(fault)
+                break
+            }
+            const result = got3.Clone()
+            discard 0
+            return .Ok(result)
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Acknowledge(self, id String, remoteId String, observed values.Octets) Result<bool, values.Fault> {
+        if remoteId == "" {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("The remote record has no identifier")))
+        }
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const done = self.Execute("BEGIN IMMEDIATE") else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Statement("SELECT data FROM records WHERE id=?1 AND direction=0") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const found = got.Clone()
+                discard found.BindText(1, id)
+                if found.Step() != sqlite.Row() || VaultLedgerBlob(found, 0).Compare(observed) != 0 {
+                    failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The provider did not acknowledge this encrypted record")))
+                    break
+                }
+                const got2 = self.Statement("UPDATE records SET remote_id=?2 WHERE id=?1 AND direction=0") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const saved = got2.Clone()
+                discard saved.BindText(1, id)
+                discard saved.BindText(2, remoteId)
+                const done2 = self.Done(saved) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+                const done3 = self.Execute("COMMIT") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done3
+                break
+            }
+            match failure {
+                Some(e): {
+                    discard self.Db().Exec("ROLLBACK")
+                    left = .Some(e.Clone())
+                    break
+                }
+                None: {}
+            }
+            break
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Applied(self, id String) Result<bool, values.Fault> {
+        discard 0
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.Statement("UPDATE records SET applied=1 WHERE id=?1 AND direction=1") else fault {
+                left = .Some(fault)
+                break
+            }
+            const stmt = got.Clone()
+            discard stmt.BindText(1, id)
+            const done = self.Done(stmt) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            if self.Db().Changes() != 1 {
+                left = .Some(values.NewFault("GLib.IOError.NOT_FOUND", Tr("The received record was not found")))
+                break
+            }
+            break
+        }
+        discard 0
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+}
+
+fn NoVaultLedger() VaultLedger { VaultLedger { cell = cells.NullCell<vaultLedgerData>() } }
+
+fn vaultLedgerFields() vaultLedgerData {
+
+    vaultLedgerData {
+        db = sqlite.NilDatabase()
+        administrator = values.NoOctets()
+        mutex = 0
+        dataset = ""
+        writer = ""
+        scope = ""
+    }
+}
+
+fn freshVaultLedger() VaultLedger {
+
+    VaultLedger { cell = cells.NewCell(vaultLedgerFields()) }
+}
+
+fn NewVaultLedger(path String, dataset String, writer String, scope String, administrator values.Octets) Result<VaultLedger, values.Fault> {
+    const made = freshVaultLedger()
+    if !VaultRosterValidId(dataset) || !VaultRosterValidId(writer) || !VaultRosterValidScope(scope) || !VaultRosterValidPublicKey(administrator) || path == ":memory:" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("Invalid encrypted dataset identity")))
+    }
+    made.SetDataset(strings.Copy(dataset))
+    made.SetWriter(strings.Copy(writer))
+    made.SetScope(strings.Copy(scope))
+    made.SetAdministrator(administrator.Clone())
+    if values.MakeDirectories(values.DirectoryName(path)) != 0 {
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create the encrypted dataset directory")))
+    }
+    var made2 = sqlite.NilDatabase()
+    const code = sqlite.OpenV2(path, &made2, (sqlite.OpenReadWrite() | sqlite.OpenCreate()) | sqlite.OpenFullMutex(), "")
+    made.SetDb(made2.Clone())
+    if code != sqlite.Ok() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't open the encrypted dataset journal")))
+    }
+    if gio.Chmod(path, 384) != 0 {
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The encrypted dataset journal could not be protected")))
+    }
+    discard made.Db().BusyTimeout(2000)
+    const done = made.Execute("PRAGMA synchronous=FULL") else fault { return .Err(fault) }
+    discard done
+    const done2 = made.Execute("PRAGMA journal_mode=DELETE") else fault { return .Err(fault) }
+    discard done2
+    const done3 = made.Execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)") else fault { return .Err(fault) }
+    discard done3
+    const done4 = made.Execute("CREATE TABLE IF NOT EXISTS epochs (id TEXT PRIMARY KEY)") else fault { return .Err(fault) }
+    discard done4
+    const done5 = made.Execute("CREATE TABLE IF NOT EXISTS roots (epoch TEXT PRIMARY KEY, commitment TEXT NOT NULL UNIQUE)") else fault { return .Err(fault) }
+    discard done5
+    const done6 = made.Execute("CREATE TABLE IF NOT EXISTS retired_epochs (id TEXT PRIMARY KEY)") else fault { return .Err(fault) }
+    discard done6
+    const done7 = made.Execute("CREATE TABLE IF NOT EXISTS devices (epoch TEXT NOT NULL, writer TEXT NOT NULL, key BLOB NOT NULL, PRIMARY KEY(epoch,writer))") else fault { return .Err(fault) }
+    discard done7
+    const done8 = made.Execute("CREATE TABLE IF NOT EXISTS counters (dataset TEXT NOT NULL, writer TEXT NOT NULL, epoch TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0, received INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(dataset,writer,epoch))") else fault { return .Err(fault) }
+    discard done8
+    const done9 = made.Execute("CREATE TABLE IF NOT EXISTS records (id TEXT NOT NULL, direction INTEGER NOT NULL, data BLOB NOT NULL, signer BLOB, remote_id TEXT NOT NULL DEFAULT '', applied INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(id,direction))") else fault { return .Err(fault) }
+    discard done9
+    const done10 = made.Execute("BEGIN IMMEDIATE") else fault { return .Err(fault) }
+    discard done10
+    var failure Option<values.Fault> = .None
+    while true {
+        const fingerprint = values.EncodeBase64(administrator)
+        if made.Metadata("dataset") == "" {
+            const done11 = made.SetMetadata("dataset", dataset) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done11
+            const done12 = made.SetMetadata("writer", writer) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done12
+            const done13 = made.SetMetadata("scope", scope) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done13
+            const done14 = made.SetMetadata("administrator", fingerprint) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done14
+            const done15 = made.SetMetadata("revision", "0") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done15
+        } else {
+            if made.Metadata("dataset") != dataset || made.Metadata("writer") != writer || made.Metadata("scope") != scope || made.Metadata("administrator") != fingerprint {
+                failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("This journal belongs to another encrypted dataset or device")))
+                break
+            }
+        }
+        const done11 = made.Execute("COMMIT") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done11
+        break
+    }
+    match failure {
+        Some(e): {
+            discard made.Db().Exec("ROLLBACK")
+            return .Err(e.Clone())
+        }
+        None: {}
+    }
+    .Ok(made)
+}
+
+fn VaultLedgerBlob(stmt sqlite.Statement, column i32) values.Octets {
+    const length = stmt.ColumnBytes(column)
+    const raw = values.OctetsOfBytes(stmt.ColumnBlob(column))
+    raw.Resize(length)
+    return raw.Copy()
+}
+
+fn VaultLedgerRecordId(envelope VaultEnvelope) String {
+    return envelope.Dataset() + "." + envelope.Epoch() + "." + envelope.Writer() + "." + values.PadZero(format.U64(envelope.Sequence()), 20)
+}

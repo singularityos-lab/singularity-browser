@@ -1,0 +1,214 @@
+package browser
+
+import sinty.values
+
+extern c fn cryptoFree(data *u8, size usize) void as browser_crypto_free
+extern c fn vaultRandom(length usize, size *usize) *u8 as browser_vault_random
+extern c fn vaultAuthenticate(key *const u8, keySize usize, data *const u8, dataSize usize, size *usize) *u8 as browser_vault_authenticate
+extern c fn vaultDerive(key *const u8, keySize usize, salt *const u8, saltSize usize, info *const u8, infoSize usize, size *usize) *u8 as browser_vault_derive
+extern c fn vaultCipher(key *const u8, keySize usize, nonce *const u8, nonceSize usize, header *const u8, headerSize usize, input *const u8, inputSize usize, decrypt i32, size *usize) *u8 as browser_vault_cipher
+extern c fn vaultKey(exchange i32, size *usize) *u8 as browser_vault_key
+extern c fn vaultPublic(key *const u8, keySize usize, exchange i32, size *usize) *u8 as browser_vault_public
+extern c fn vaultExchange(key *const u8, keySize usize, peer *const u8, peerSize usize, size *usize) *u8 as browser_vault_exchange
+extern c fn vaultSign(key *const u8, keySize usize, data *const u8, dataSize usize, size *usize) *u8 as browser_vault_sign
+extern c fn vaultVerify(key *const u8, keySize usize, data *const u8, dataSize usize, signature *const u8, signatureSize usize) i32 as browser_vault_verify
+extern c fn passkeyGenerate(size *usize) *u8 as browser_passkey_generate
+extern c fn passkeyPublicPoint(key *const u8, keySize usize, size *usize) *u8 as browser_passkey_public_point
+extern c fn passkeyPublicDer(key *const u8, keySize usize, size *usize) *u8 as browser_passkey_public_der
+extern c fn passkeySign(key *const u8, keySize usize, data *const u8, dataSize usize, size *usize) *u8 as browser_passkey_sign
+extern c fn passkeyDigest(data *const u8, dataSize usize, size *usize) *u8 as browser_passkey_digest
+extern c fn passkeyVerify(point *const u8, pointSize usize, data *const u8, dataSize usize, signature *const u8, signatureSize usize) i32 as browser_passkey_verify
+extern c fn cableHkdf(key *const u8, keySize usize, salt *const u8, saltSize usize, info *const u8, infoSize usize, length usize, size *usize) *u8 as browser_cable_hkdf
+extern c fn cableHmac(key *const u8, keySize usize, data *const u8, dataSize usize, size *usize) *u8 as browser_cable_hmac
+extern c fn cableBlock(key *const u8, keySize usize, block *const u8, blockSize usize, decrypt i32, size *usize) *u8 as browser_cable_block
+extern c fn cableAead(key *const u8, keySize usize, nonce *const u8, nonceSize usize, aad *const u8, aadSize usize, input *const u8, inputSize usize, decrypt i32, size *usize) *u8 as browser_cable_aead
+extern c fn cableEcdh(key *const u8, keySize usize, point *const u8, pointSize usize, size *usize) *u8 as browser_cable_ecdh
+extern c fn extensionVerify(key *const u8, keySize usize, data *const u8, dataSize usize, signature *const u8, signatureSize usize, ecdsa i32) i32 as browser_extension_verify
+
+fn addressOfOctets(value values.Octets) *const u8 { pointerCast<*const u8>(value.Data()) }
+
+fn sizeOfOctets(value values.Octets) usize {
+    if value.IsNull() return 0
+    usize.From(value.Size()) else { 0 }
+}
+
+/// Copies native bytes, then wipes and frees them. No bytes stand for a failure.
+fn takeCrypto(data *u8, size usize) values.Octets {
+    if isNull(data) return values.NoOctets()
+    // SAFETY: the native side gave size bytes that belong to this call.
+    unsafe {
+        const copied = values.OctetsOfRaw(pointerCast<*const u8>(data), u64.From(size))
+        cryptoFree(data, size)
+        return copied
+    }
+}
+
+fn VaultRandom(length u32) values.Octets {
+    var size usize = 0
+    // SAFETY: the bytes given belong to this call.
+    unsafe { return takeCrypto(vaultRandom(usize.From(length), addressOf(size)), size) }
+}
+
+fn VaultAuthenticate(key values.Octets, data values.Octets) values.Octets {
+    if key.IsNull() || data.IsNull() return values.NoOctets()
+    var size usize = 0
+    // SAFETY: every address is readable for its size during the call.
+    unsafe { return takeCrypto(vaultAuthenticate(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(data), sizeOfOctets(data), addressOf(size)), size) }
+}
+
+fn VaultDerive(key values.Octets, salt values.Octets, info values.Octets) values.Octets {
+    if key.IsNull() || salt.IsNull() || info.IsNull() return values.NoOctets()
+    var size usize = 0
+    // SAFETY: every address is readable for its size during the call.
+    unsafe {
+        return takeCrypto(vaultDerive(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(salt), sizeOfOctets(salt), addressOfOctets(info), sizeOfOctets(info), addressOf(size)), size)
+    }
+}
+
+fn vaultCiphered(key values.Octets, nonce values.Octets, header values.Octets, input values.Octets, decrypt i32) values.Octets {
+    if key.IsNull() || nonce.IsNull() || header.IsNull() || input.IsNull() return values.NoOctets()
+    var size usize = 0
+    // SAFETY: every address is readable for its size during the call.
+    unsafe {
+        return takeCrypto(vaultCipher(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(nonce), sizeOfOctets(nonce),
+            addressOfOctets(header), sizeOfOctets(header), addressOfOctets(input), sizeOfOctets(input), decrypt, addressOf(size)), size)
+    }
+}
+
+fn VaultSeal(key values.Octets, nonce values.Octets, header values.Octets, plain values.Octets) values.Octets { vaultCiphered(key, nonce, header, plain, 0) }
+
+fn VaultOpen(key values.Octets, nonce values.Octets, header values.Octets, sealed values.Octets) values.Octets { vaultCiphered(key, nonce, header, sealed, 1) }
+
+fn vaultGenerated(exchange i32) values.Octets {
+    var size usize = 0
+    // SAFETY: the bytes given belong to this call.
+    unsafe { return takeCrypto(vaultKey(exchange, addressOf(size)), size) }
+}
+
+fn VaultSigningKey() values.Octets { vaultGenerated(0) }
+
+fn VaultExchangeKey() values.Octets { vaultGenerated(1) }
+
+fn vaultPublicOf(key values.Octets, exchange i32) values.Octets {
+    if key.IsNull() return values.NoOctets()
+    var size usize = 0
+    // SAFETY: the key is readable for its size during the call.
+    unsafe { return takeCrypto(vaultPublic(addressOfOctets(key), sizeOfOctets(key), exchange, addressOf(size)), size) }
+}
+
+fn VaultPublicKey(key values.Octets) values.Octets { vaultPublicOf(key, 0) }
+
+fn VaultExchangePublic(key values.Octets) values.Octets { vaultPublicOf(key, 1) }
+
+fn VaultExchange(key values.Octets, peer values.Octets) values.Octets {
+    if key.IsNull() || peer.IsNull() return values.NoOctets()
+    var size usize = 0
+    // SAFETY: every address is readable for its size during the call.
+    unsafe { return takeCrypto(vaultExchange(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(peer), sizeOfOctets(peer), addressOf(size)), size) }
+}
+
+fn VaultSign(key values.Octets, data values.Octets) values.Octets {
+    if key.IsNull() || data.IsNull() return values.NoOctets()
+    var size usize = 0
+    // SAFETY: every address is readable for its size during the call.
+    unsafe { return takeCrypto(vaultSign(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(data), sizeOfOctets(data), addressOf(size)), size) }
+}
+
+fn VaultVerify(key values.Octets, data values.Octets, signature values.Octets) bool {
+    if key.IsNull() || data.IsNull() || signature.IsNull() return false
+    // SAFETY: every address is readable for its size during the call.
+    unsafe { return vaultVerify(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(data), sizeOfOctets(data), addressOfOctets(signature), sizeOfOctets(signature)) != 0 }
+}
+
+fn PasskeyRandom(length u32) values.Octets { VaultRandom(length) }
+
+fn PasskeyGenerate() values.Octets {
+    var size usize = 0
+    // SAFETY: the bytes given belong to this call.
+    unsafe { return takeCrypto(passkeyGenerate(addressOf(size)), size) }
+}
+
+fn PasskeyPublicPoint(key values.Octets) values.Octets {
+    if key.IsNull() return values.NoOctets()
+    var size usize = 0
+    // SAFETY: the key is readable for its size during the call.
+    unsafe { return takeCrypto(passkeyPublicPoint(addressOfOctets(key), sizeOfOctets(key), addressOf(size)), size) }
+}
+
+fn PasskeyPublicDer(key values.Octets) values.Octets {
+    if key.IsNull() return values.NoOctets()
+    var size usize = 0
+    // SAFETY: the key is readable for its size during the call.
+    unsafe { return takeCrypto(passkeyPublicDer(addressOfOctets(key), sizeOfOctets(key), addressOf(size)), size) }
+}
+
+fn PasskeySign(key values.Octets, data values.Octets) values.Octets {
+    if key.IsNull() || data.IsNull() return values.NoOctets()
+    var size usize = 0
+    // SAFETY: every address is readable for its size during the call.
+    unsafe { return takeCrypto(passkeySign(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(data), sizeOfOctets(data), addressOf(size)), size) }
+}
+
+fn PasskeyDigest(data values.Octets) values.Octets {
+    var size usize = 0
+    // SAFETY: the data is readable for its size during the call.
+    unsafe { return takeCrypto(passkeyDigest(addressOfOctets(data), sizeOfOctets(data), addressOf(size)), size) }
+}
+
+fn PasskeyVerify(point values.Octets, data values.Octets, signature values.Octets) bool {
+    if point.IsNull() || data.IsNull() || signature.IsNull() return false
+    // SAFETY: every address is readable for its size during the call.
+    unsafe { return passkeyVerify(addressOfOctets(point), sizeOfOctets(point), addressOfOctets(data), sizeOfOctets(data), addressOfOctets(signature), sizeOfOctets(signature)) != 0 }
+}
+
+fn CableHkdf(ikm values.Octets, salt values.Octets, info values.Octets, length u32) values.Octets {
+    var size usize = 0
+    // SAFETY: every address is readable for its size during the call.
+    unsafe {
+        return takeCrypto(cableHkdf(addressOfOctets(ikm), sizeOfOctets(ikm), addressOfOctets(salt), sizeOfOctets(salt),
+            addressOfOctets(info), sizeOfOctets(info), usize.From(length), addressOf(size)), size)
+    }
+}
+
+fn CableHmac(key values.Octets, data values.Octets) values.Octets {
+    var size usize = 0
+    // SAFETY: every address is readable for its size during the call.
+    unsafe { return takeCrypto(cableHmac(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(data), sizeOfOctets(data), addressOf(size)), size) }
+}
+
+fn cableBlockOf(key values.Octets, block values.Octets, decrypt i32) values.Octets {
+    var size usize = 0
+    // SAFETY: every address is readable for its size during the call.
+    unsafe { return takeCrypto(cableBlock(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(block), sizeOfOctets(block), decrypt, addressOf(size)), size) }
+}
+
+fn CableBlockDecrypt(key values.Octets, block values.Octets) values.Octets { cableBlockOf(key, block, 1) }
+
+fn CableBlockEncrypt(key values.Octets, block values.Octets) values.Octets { cableBlockOf(key, block, 0) }
+
+fn cableCiphered(key values.Octets, nonce values.Octets, aad values.Octets, input values.Octets, decrypt i32) values.Octets {
+    var size usize = 0
+    // SAFETY: every address is readable for its size during the call.
+    unsafe {
+        return takeCrypto(cableAead(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(nonce), sizeOfOctets(nonce),
+            addressOfOctets(aad), sizeOfOctets(aad), addressOfOctets(input), sizeOfOctets(input), decrypt, addressOf(size)), size)
+    }
+}
+
+fn CableSeal(key values.Octets, nonce values.Octets, aad values.Octets, plain values.Octets) values.Octets { cableCiphered(key, nonce, aad, plain, 0) }
+
+fn CableOpen(key values.Octets, nonce values.Octets, aad values.Octets, sealed values.Octets) values.Octets { cableCiphered(key, nonce, aad, sealed, 1) }
+
+fn CableEcdh(key values.Octets, point values.Octets) values.Octets {
+    var size usize = 0
+    // SAFETY: every address is readable for its size during the call.
+    unsafe { return takeCrypto(cableEcdh(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(point), sizeOfOctets(point), addressOf(size)), size) }
+}
+
+fn ExtensionVerify(key values.Octets, data values.Octets, signature values.Octets, ecdsa bool) bool {
+    // SAFETY: every address is readable for its size during the call.
+    unsafe {
+        return extensionVerify(addressOfOctets(key), sizeOfOctets(key), addressOfOctets(data), sizeOfOctets(data),
+            addressOfOctets(signature), sizeOfOctets(signature), if ecdsa { 1 } else { 0 }) != 0
+    }
+}

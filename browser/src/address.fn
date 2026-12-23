@@ -1,0 +1,442 @@
+package browser
+
+import sinty.appcore
+import sinty.cells
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit.gio
+import std.format
+import std.text as strings
+
+enum AddressKind {
+    Empty
+    Url
+    Search
+    Internal
+}
+
+methods AddressKind {
+    fn Value(self) i32 {
+        match self {
+            Empty: 0
+            Url: 1
+            Search: 2
+            Internal: 3
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn AddressKindOf(value i32) AddressKind {
+    if value == 1 return AddressKind.Url
+    if value == 2 return AddressKind.Search
+    if value == 3 return AddressKind.Internal
+    AddressKind.Empty
+}
+
+struct searchEngineData {
+    id String
+    name String
+    queryUrl String
+    suggestUrl String
+}
+
+struct SearchEngine implements cells.Handle<SearchEngine> {
+    cell cells.Cell<searchEngineData>
+
+    fn Clone(self) SearchEngine { SearchEngine { cell = self.cell.Clone() } }
+
+    fn Same(self, other SearchEngine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data searchEngineData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data searchEngineData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data searchEngineData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data searchEngineData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn QueryUrl(self) String { cells.Read(self.cell, fn(data searchEngineData) String { strings.Copy(data.queryUrl) }) }
+
+    fn SetQueryUrl(self, value String) void { self.cell.Edit(fn(&data searchEngineData) void capture(value) { data.queryUrl = strings.Copy(value) }) }
+
+    fn SuggestUrl(self) String { cells.Read(self.cell, fn(data searchEngineData) String { strings.Copy(data.suggestUrl) }) }
+
+    fn SetSuggestUrl(self, value String) void { self.cell.Edit(fn(&data searchEngineData) void capture(value) { data.suggestUrl = strings.Copy(value) }) }
+
+    fn UrlFor(self, query String) String {
+        return values.Replaced(self.QueryUrl(), "%s", platform.UriEscape(cells.Strip(query), .None, true))
+    }
+
+    fn SuggestionsFor(self, query String) Option<String> {
+        if self.SuggestUrl() == "" return .None
+        return .Some(values.Replaced(self.SuggestUrl(), "%s", platform.UriEscape(cells.Strip(query), .None, true)))
+    }
+}
+
+fn NoSearchEngine() SearchEngine { SearchEngine { cell = cells.NullCell<searchEngineData>() } }
+
+fn searchEngineFields() searchEngineData {
+
+    searchEngineData {
+        id = ""
+        name = ""
+        queryUrl = ""
+        suggestUrl = ""
+    }
+}
+
+fn freshSearchEngine() SearchEngine {
+
+    SearchEngine { cell = cells.NewCell(searchEngineFields()) }
+}
+
+fn NewSearchEngine(id String, name String, queryUrl String, suggestUrl String) SearchEngine {
+    const made = freshSearchEngine()
+    made.SetIdValue(strings.Copy(id))
+    made.SetName(strings.Copy(name))
+    made.SetQueryUrl(strings.Copy(queryUrl))
+    made.SetSuggestUrl(strings.Copy(suggestUrl))
+    made
+}
+
+fn SearchEngineBuiltin() cells.List<SearchEngine> {
+    const items = cells.Handles<SearchEngine>()
+    items.Add(NewSearchEngine("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q=%s", "https://duckduckgo.com/ac/?q=%s&type=list"))
+    items.Add(NewSearchEngine("startpage", "Startpage", "https://www.startpage.com/do/search?q=%s", ""))
+    items.Add(NewSearchEngine("ecosia", "Ecosia", "https://www.ecosia.org/search?q=%s", "https://ac.ecosia.org/autocomplete?q=%s&type=list"))
+    items.Add(NewSearchEngine("google", "Google", "https://www.google.com/search?q=%s", "https://suggestqueries.google.com/complete/search?client=firefox&q=%s"))
+    items.Add(NewSearchEngine("bing", "Bing", "https://www.bing.com/search?q=%s", "https://api.bing.com/osjson.aspx?query=%s"))
+    return items.Clone()
+}
+
+fn SearchEngineLookup(id String, customUrl String, customSuggest String) SearchEngine {
+    if id == "custom" && strings.Contains(customUrl, "%s") {
+        return NewSearchEngine("custom", Tr("Custom"), customUrl, strings.Copy(customSuggest) if strings.Contains(customSuggest, "%s") else "")
+    }
+    for engine in SearchEngineBuiltin().Items() {
+        if engine.IdValue() == id return engine
+    }
+    return SearchEngineBuiltin().At(0)
+}
+
+struct addressData {
+    made bool
+}
+
+struct Address implements cells.Handle<Address> {
+    cell cells.Cell<addressData>
+
+    fn Clone(self) Address { Address { cell = self.cell.Clone() } }
+
+    fn Same(self, other Address) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAddress() Address { Address { cell = cells.NullCell<addressData>() } }
+
+fn addressFields() addressData {
+
+    addressData {
+        made = true
+    }
+}
+
+fn freshAddress() Address {
+
+    Address { cell = cells.NewCell(addressFields()) }
+}
+
+fn NewAddress() Address {
+    const made = freshAddress()
+    made
+}
+
+fn AddressNewTab() String { "about:newtab" }
+
+fn AddressHistory() String { "about:history" }
+
+fn AddressBookmarks() String { "about:bookmarks" }
+
+fn AddressDownloads() String { "about:downloads" }
+
+@threadlocal
+var addressKnownSchemesKept cells.List<String> = cells.TextsOf(["http", "https", "file", "about", "data", "view-source", "ftp", "blob", "mailto", "webkit-pdfjs-viewer"])
+
+fn AddressKnownSchemes() cells.List<String> { addressKnownSchemesKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn AddressClassify(input String) AddressKind {
+    const text = cells.Strip(input)
+    if text == "" return AddressKind.Empty
+    if strings.StartsWith(text, "?") return AddressKind.Search
+    const scheme = AddressSchemeOf(text)
+    if !scheme.IsNone() {
+        if cells.IsText(scheme, "about") return AddressKind.Internal
+        if AddressKnownSchemes().Contains(cells.OrEmpty(scheme)) return AddressKind.Url
+        if !strings.Contains(text, " ") && !AddressIsHostPort(text) && SCHEME66 return AddressKind.Url
+    }
+    if strings.StartsWith(text, "/") || strings.StartsWith(text, "~/") return AddressKind.Url
+    if strings.Contains(text, " ") || strings.Contains(text, "\t") return AddressKind.Search
+    return AddressKind.Url if AddressLooksLikeHost(text) else AddressKind.Search
+}
+
+fn AddressNormalize(input String, engine SearchEngine) Option<String> {
+    const text = cells.Strip(input)
+    const subject = AddressClassify(text)
+    match subject {
+        Empty: {
+            return .None
+        }
+        Search: {
+            return .Some(engine.UrlFor(cells.Substring(text, 1, -1) if strings.StartsWith(text, "?") else strings.Copy(text)))
+        }
+        Internal: {
+            return .Some(values.Down(text))
+        }
+        _: {
+        }
+    }
+    if strings.StartsWith(text, "~/") return .Some(platform.FileForPath(values.JoinPath([values.HomeDirectory(), cells.Substring(text, 2, -1)])).GetUri())
+    if strings.StartsWith(text, "/") return .Some(platform.FileForPath(text).GetUri())
+    const scheme = AddressSchemeOf(text)
+    if !scheme.IsNone() && !AddressIsHostPort(text) return .Some(strings.Copy(text))
+    const host = AddressHostPart(text)
+    const plain = host == "localhost" || AddressIsIpv4(host) || strings.StartsWith(host, "[") || strings.EndsWith(host, ".local") || strings.EndsWith(host, ".test") || strings.EndsWith(host, ".localhost")
+    return .Some(("http://" if plain else "https://") + text)
+}
+
+fn AddressSchemeOf(text String) Option<String> {
+    const colon = cells.IndexOfChar(text, 58, 0)
+    if colon <= 0 return .None
+    const scheme = cells.Substring(text, 0, colon)
+    if !cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(scheme, 0)))) return .None
+    for i in range(0, cells.Length(scheme), 1) {
+        const c = cells.ByteAt(scheme, i)
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 43 || c == 45 || c == 46) return .None
+    }
+    return .Some(values.Down(scheme))
+}
+
+fn AddressIsHostPort(text String) bool {
+    const colon = cells.IndexOfChar(text, 58, 0)
+    if colon <= 0 return false
+    const rest = cells.Substring(text, colon + 1, -1)
+    var end = 0
+    while end < cells.Length(rest) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(rest, end)))) {
+        end += 1
+    }
+    if end == 0 || end > 5 return false
+    return end == cells.Length(rest) || cells.ByteAt(rest, end) == 47 || cells.ByteAt(rest, end) == 63 || cells.ByteAt(rest, end) == 35
+}
+
+fn AddressHostPart(text String) String {
+    var host = strings.Copy(text)
+    var cut = -1
+    for i in range(0, cells.Length(host), 1) {
+        const c = cells.ByteAt(host, i)
+        if c == 47 || c == 63 || c == 35 {
+            cut = i
+            break
+        }
+    }
+    if cut >= 0 {
+        host = cells.Substring(host, 0, cut)
+    }
+    const at = values.LastIndexOfChar(host, 64, 0)
+    if at >= 0 {
+        host = cells.Substring(host, at + 1, -1)
+    }
+    if strings.StartsWith(host, "[") {
+        const close = cells.IndexOfChar(host, 93, 0)
+        return cells.Substring(host, 0, close + 1) if close > 0 else strings.Copy(host)
+    }
+    const colon = values.LastIndexOfChar(host, 58, 0)
+    if colon > 0 {
+        host = cells.Substring(host, 0, colon)
+    }
+    return values.Down(host)
+}
+
+fn AddressLooksLikeHost(text String) bool {
+    const host = AddressHostPart(text)
+    if host == "localhost" return true
+    if AddressIsIpv4(host) return true
+    if strings.StartsWith(host, "[") && strings.EndsWith(host, "]") return true
+    const labels = cells.Split(host, ".", 0)
+    if labels.Size() < 2 return false
+    for label in labels.Items() {
+        if cells.Length(label) == 0 || cells.Length(label) > 63 return false
+        if strings.StartsWith(label, "-") || strings.EndsWith(label, "-") return false
+        for i in range(0, cells.Length(label), 1) {
+            const c = cells.ByteAt(label, i)
+            if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 45 || i32.From(values.SmallOfU8(c)) >= 0x80) return false
+        }
+    }
+    const tld = labels.At(labels.Size() - 1)
+    if cells.Length(tld) < 2 return false
+    for i in range(0, cells.Length(tld), 1) {
+        if cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(tld, i)))) return false
+    }
+    return true
+}
+
+fn AddressIsIpv4(host String) bool {
+    const parts = cells.Split(host, ".", 0)
+    if parts.Size() != 4 return false
+    for part in parts.Items() {
+        if cells.Length(part) == 0 || cells.Length(part) > 3 return false
+        for i in range(0, cells.Length(part), 1) {
+            if !cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(part, i)))) return false
+        }
+        if numeric.ParseInt(part) > 255 return false
+    }
+    return true
+}
+
+fn AddressHostOf(uri Option<String>) Option<String> {
+    if uri.IsNone() || cells.IsText(uri, "") return .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = appcore.ParseUri(cells.OrEmpty(uri)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const parsed = got.Clone()
+        const host = parsed.GetHost()
+        return .Some(values.Down(cells.OrEmpty(host))) if !host.IsNone() && !cells.IsText(host, "") else .None
+    }
+    match failure {
+        Some(e): {
+            return .None
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn AddressOriginOf(uri Option<String>) Option<String> {
+    if uri.IsNone() return .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = appcore.ParseUri(cells.OrEmpty(uri)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const parsed = got.Clone()
+        var host = parsed.GetHost()
+        if host.IsNone() || cells.IsText(host, "") return .None
+        const scheme = values.Down(parsed.GetScheme())
+        if strings.Contains(cells.OrEmpty(host), ":") {
+            host = .Some("[" + cells.OrEmpty(host) + "]")
+        }
+        const port = parsed.GetPort()
+        const defaultPort = port < 0 || scheme == "https" && port == 443 || scheme == "http" && port == 80
+        return .Some(scheme + "://" + values.Down(cells.OrEmpty(host))) if defaultPort else .Some(scheme + "://" + values.Down(cells.OrEmpty(host)) + ":" + format.I32(port))
+    }
+    match failure {
+        Some(e): {
+            return .None
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn AddressSiteKey(uri Option<String>) String {
+    const host = AddressHostOf(uri)
+    if host.IsNone() return ""
+    return cells.OrEmpty(.Some(cells.Substring(cells.OrEmpty(host), 4, -1)) if strings.StartsWith(cells.OrEmpty(host), "www.") else cells.CopyOption(host))
+}
+
+fn AddressIsInternal(uri Option<String>) bool {
+    return uri.IsNone() || cells.IsText(uri, "") || strings.StartsWith(cells.OrEmpty(uri), "about:")
+}
+
+fn AddressIsSecure(uri Option<String>) bool {
+    if uri.IsNone() return false
+    const scheme = AddressSchemeOf(cells.OrEmpty(uri))
+    return cells.IsText(scheme, "https") || cells.IsText(scheme, "file") || cells.IsText(scheme, "about") || cells.IsText(scheme, "data") || cells.IsText(scheme, "http") && (cells.IsText(AddressHostOf(uri), "localhost") || cells.IsText(AddressHostOf(uri), "127.0.0.1"))
+}
+
+fn AddressDisplay(uri Option<String>) String {
+    if uri.IsNone() || cells.IsText(uri, "") || cells.IsText(uri, AddressNewTab()) return ""
+    if cells.IsText(uri, AddressHistory()) return Tr("History")
+    if cells.IsText(uri, AddressBookmarks()) return Tr("Bookmarks")
+    if cells.IsText(uri, AddressDownloads()) return Tr("Downloads")
+    const scheme = AddressSchemeOf(cells.OrEmpty(uri))
+    if cells.IsText(scheme, "file") {
+        var failure Option<values.Fault> = .None
+        const local = gio.FilenameFromUri(cells.OrEmpty(uri)) else { return cells.OrEmpty(uri) }
+        return local.Filename
+    }
+    if !cells.IsText(scheme, "http") && !cells.IsText(scheme, "https") return cells.OrEmpty(uri)
+    const host = AddressHostOf(uri)
+    if host.IsNone() return cells.OrEmpty(uri)
+    return cells.OrEmpty(.Some(cells.Substring(cells.OrEmpty(host), 4, -1)) if strings.StartsWith(cells.OrEmpty(host), "www.") else cells.CopyOption(host))
+}
+
+fn AddressFullDisplay(uri Option<String>) String {
+    if uri.IsNone() || AddressIsInternal(uri) return AddressDisplay(uri)
+    var text = cells.CopyOption(uri)
+    if strings.StartsWith(cells.OrEmpty(text), "https://") {
+        text = .Some(cells.Substring(cells.OrEmpty(text), 8, -1))
+    }
+    if strings.StartsWith(cells.OrEmpty(text), "www.") {
+        text = .Some(cells.Substring(cells.OrEmpty(text), 4, -1))
+    }
+    if strings.EndsWith(cells.OrEmpty(text), "/") && cells.IndexOfChar(cells.OrEmpty(text), 47, 0) == cells.Length(cells.OrEmpty(text)) - 1 {
+        text = .Some(cells.Substring(cells.OrEmpty(text), 0, cells.Length(cells.OrEmpty(text)) - 1))
+    }
+    return cells.OrEmpty(values.EitherText(platform.UriUnescape(cells.OrEmpty(text), ""), cells.CopyOption(text)))
+}
+
+fn AddressParseSuggestions(jsonValue String) cells.List<String> {
+    var result = cells.Texts()
+    var failure Option<values.Fault> = .None
+    while true {
+        const parser = jsondoc.NewParser()
+        const got = parser.LoadFromData(jsonValue) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const root = parser.GetRoot()
+        if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return result.Copy()
+        const array = root.GetArray()
+        if array.GetLength() >= 2 && array.GetElement(1).GetNodeType() == jsondoc.NodeType.Array {
+            const list = array.GetArrayElement(1)
+            var i u32 = 0
+            while i < list.GetLength() {
+                const item = list.GetElement(i)
+                if item.GetValueKind() == jsondoc.ValueKind.Text {
+                    result.Add(cells.OrEmpty(item.GetString()))
+                }
+                i = values.AddU32(i, 1)
+            }
+            return result.Copy()
+        }
+        var i u32 = 0
+        while i < array.GetLength() {
+            const item = array.GetElement(i)
+            if item.GetNodeType() != jsondoc.NodeType.Object {
+                i = values.AddU32(i, 1)
+                continue
+            }
+            const obj = item.GetObject()
+            if obj.HasMember("phrase") {
+                result.Add(obj.GetStringMember("phrase"))
+            }
+            i = values.AddU32(i, 1)
+        }
+        break
+    }
+    return result.Copy()
+}

@@ -1,0 +1,184 @@
+package browser
+
+import sinty.cells
+import sinty.values
+import sit.gio
+import std.format
+import std.text as strings
+
+struct vaultEnvelopeData {
+    envelope values.Octets
+    dataset String
+    writer String
+    epoch String
+    scope String
+    sequence u64
+}
+
+struct VaultEnvelope implements cells.Handle<VaultEnvelope> {
+    cell cells.Cell<vaultEnvelopeData>
+
+    fn Clone(self) VaultEnvelope { VaultEnvelope { cell = self.cell.Clone() } }
+
+    fn Same(self, other VaultEnvelope) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Envelope(self) values.Octets { cells.Read(self.cell, fn(data vaultEnvelopeData) values.Octets { data.envelope.Clone() }) }
+
+    fn SetEnvelope(self, value values.Octets) void { self.cell.Edit(fn(&data vaultEnvelopeData) void capture(value) { data.envelope = value.Clone() }) }
+
+    fn Dataset(self) String { cells.Read(self.cell, fn(data vaultEnvelopeData) String { strings.Copy(data.dataset) }) }
+
+    fn SetDataset(self, value String) void { self.cell.Edit(fn(&data vaultEnvelopeData) void capture(value) { data.dataset = strings.Copy(value) }) }
+
+    fn Writer(self) String { cells.Read(self.cell, fn(data vaultEnvelopeData) String { strings.Copy(data.writer) }) }
+
+    fn SetWriter(self, value String) void { self.cell.Edit(fn(&data vaultEnvelopeData) void capture(value) { data.writer = strings.Copy(value) }) }
+
+    fn Epoch(self) String { cells.Read(self.cell, fn(data vaultEnvelopeData) String { strings.Copy(data.epoch) }) }
+
+    fn SetEpoch(self, value String) void { self.cell.Edit(fn(&data vaultEnvelopeData) void capture(value) { data.epoch = strings.Copy(value) }) }
+
+    fn Scope(self) String { cells.Read(self.cell, fn(data vaultEnvelopeData) String { strings.Copy(data.scope) }) }
+
+    fn SetScope(self, value String) void { self.cell.Edit(fn(&data vaultEnvelopeData) void capture(value) { data.scope = strings.Copy(value) }) }
+
+    fn Sequence(self) u64 { cells.Read(self.cell, fn(data vaultEnvelopeData) u64 { data.sequence }) }
+
+    fn SetSequence(self, value u64) void { self.cell.Edit(fn(&data vaultEnvelopeData) void capture(value) { data.sequence = value }) }
+
+    fn Open(self, root values.Octets, expectedDataset String, expectedEpoch String, expectedScope String, lastSequence u64) Result<values.Octets, values.Fault> {
+        if self.Dataset() != expectedDataset || self.Epoch() != expectedEpoch || self.Scope() != expectedScope || self.Sequence() <= lastSequence {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The snapshot belongs to another dataset or has already been received")))
+        }
+        const got = VaultEnvelopeRecordKey(root, self.Dataset(), self.Writer(), self.Epoch(), self.Scope(), self.Sequence()) else fault { return .Err(fault) }
+        const key = got.Clone()
+        const plain = VaultOpen(key, self.Envelope().Slice(184, 184 + (12)), self.Envelope().Slice(0, VaultEnvelopeHeaderSize()), self.Envelope().Slice(VaultEnvelopeHeaderSize(), VaultEnvelopeHeaderSize() + (self.Envelope().Size() - VaultEnvelopeHeaderSize())))
+        if plain.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The encrypted snapshot could not be authenticated")))
+        }
+        return .Ok(plain)
+    }
+
+    fn Bytes(self) values.Octets {
+        return self.Envelope()
+    }
+}
+
+fn NoVaultEnvelope() VaultEnvelope { VaultEnvelope { cell = cells.NullCell<vaultEnvelopeData>() } }
+
+fn vaultEnvelopeFields() vaultEnvelopeData {
+
+    vaultEnvelopeData {
+        envelope = values.NoOctets()
+        dataset = ""
+        writer = ""
+        epoch = ""
+        scope = ""
+        sequence = 0
+    }
+}
+
+fn freshVaultEnvelope() VaultEnvelope {
+
+    VaultEnvelope { cell = cells.NewCell(vaultEnvelopeFields()) }
+}
+
+fn NewVaultEnvelope() VaultEnvelope {
+    const made = freshVaultEnvelope()
+    made
+}
+
+fn VaultEnvelopeHeaderSize() i32 { 196 }
+
+fn VaultEnvelopeMaxSize() i32 { 32 * 1024 * 1024 }
+
+fn VaultEnvelopeValidId(id String) bool {
+    return gio.UuidStringIsValid(id) && id == values.Down(id)
+}
+
+fn VaultEnvelopeValidScope(scope String) bool {
+    if cells.Length(scope) != 64 return false
+    for c in values.OctetsOfText(scope).Items() {
+        if !(i32.From(c) >= 48 && i32.From(c) <= 57 || i32.From(c) >= 97 && i32.From(c) <= 102) return false
+    }
+    return true
+}
+
+fn VaultEnvelopeRecordKey(root values.Octets, dataset String, writer String, epoch String, scope String, sequence u64) Result<values.Octets, values.Fault> {
+    const key = VaultDerive(root, values.OctetsOfText(dataset + "\n" + epoch), values.OctetsOfText("Singularity Browser snapshot v1\n" + scope + "\n" + writer + "\n" + format.U64(sequence)))
+    if key.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The encryption key could not be derived")))
+    }
+    return .Ok(key)
+}
+
+fn VaultEnvelopeSeal(root values.Octets, dataset String, writer String, epoch String, scope String, sequence u64, plain values.Octets) Result<VaultEnvelope, values.Fault> {
+    if !VaultEnvelopeValidId(dataset) || !VaultEnvelopeValidId(writer) || !VaultEnvelopeValidId(epoch) || !VaultEnvelopeValidScope(scope) || sequence == 0 || plain.Size() > VaultEnvelopeMaxSize() - VaultEnvelopeHeaderSize() - 16 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("Invalid encrypted snapshot metadata")))
+    }
+    const nonce = VaultRandom(12)
+    if nonce.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't generate a secure nonce")))
+    }
+    const header = values.NewOctets(0)
+    header.AddAll(values.OctetsOfText("SBV1"))
+    header.AddAll(values.OctetsOfText(dataset))
+    header.AddAll(values.OctetsOfText(writer))
+    header.AddAll(values.OctetsOfText(epoch))
+    header.AddAll(values.OctetsOfText(scope))
+    for shift in range(56, 0 - 1, -8) {
+        const octet = values.OctetsOfInts([i32.From(values.ByteOfU64(sequence >> values.UlongOfI32(shift)))])
+        header.AddAll(octet)
+    }
+    header.AddAll(nonce)
+    values.Assert(header.Size() == VaultEnvelopeHeaderSize())
+    const authenticated = header.Copy()
+    const got = VaultEnvelopeRecordKey(root, dataset, writer, epoch, scope, sequence) else fault { return .Err(fault) }
+    const key = got.Clone()
+    const cipher = VaultSeal(key, nonce, authenticated, plain)
+    if cipher.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't encrypt the snapshot")))
+    }
+    const result = values.NewOctets(0)
+    result.AddAll(authenticated)
+    result.AddAll(cipher)
+    const got2 = VaultEnvelopeParse(result.Copy()) else fault { return .Err(fault) }
+    return .Ok(got2.Clone())
+}
+
+fn VaultEnvelopeTextAt(data values.Octets, offset i32, length i32) String {
+    const text = values.NewOctets(length + 1)
+    text.Write(0, data, offset, length)
+    return strings.Copy(text.Text())
+}
+
+fn VaultEnvelopeParse(bytes values.Octets) Result<VaultEnvelope, values.Fault> {
+    if bytes.Size() < VaultEnvelopeHeaderSize() + 16 || bytes.Size() > VaultEnvelopeMaxSize() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid encrypted snapshot size")))
+    }
+    const data = bytes.Clone()
+    if VaultEnvelopeTextAt(data, 0, 4) != "SBV1" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Unsupported encrypted snapshot version")))
+    }
+    const result = NewVaultEnvelope()
+    result.SetDataset(VaultEnvelopeTextAt(data, 4, 36))
+    result.SetWriter(VaultEnvelopeTextAt(data, 40, 36))
+    result.SetEpoch(VaultEnvelopeTextAt(data, 76, 36))
+    result.SetScope(VaultEnvelopeTextAt(data, 112, 64))
+    if !VaultEnvelopeValidId(result.Dataset()) || !VaultEnvelopeValidId(result.Writer()) || !VaultEnvelopeValidId(result.Epoch()) || !VaultEnvelopeValidScope(result.Scope()) {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid encrypted snapshot identity")))
+    }
+    result.SetSequence(0)
+    for i in range(176, 184, 1) {
+        result.SetSequence(values.ShlU64(result.Sequence(), 8) | u64.From(data.At(i)))
+    }
+    if result.Sequence() == 0 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid encrypted snapshot sequence")))
+    }
+    result.SetEnvelope(bytes.Clone())
+    return .Ok(result)
+}

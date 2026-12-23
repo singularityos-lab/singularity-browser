@@ -1,0 +1,35 @@
+format foundation.package/v1
+name browser
+version 0.1.0
+language 1
+fcs strict
+target linux
+source src
+test_source tests
+native_source native/crypto.c target linux
+native_source native/fido.c target linux
+native_link gnutls target linux
+native_link fido2 target linux
+native_link pthread target linux
+foreign c singularity-browser-native 0.1.0 path native abi c/v1
+dependency gvariant ^0.1.0 registry foundation
+dependency reals ^0.1.5 registry foundation
+dependency sinty 0.1.62 path ../../libsinty-own/repo/sinty
+dependency sinty.appcore 0.1.0 path ../../libsinty-own/repo/appcore
+dependency sinty.cells 0.1.0 path ../../libsinty-own/repo/cells
+dependency sinty.fibers 0.1.0 path ../../libsinty-own/repo/fibers
+dependency sinty.i18n 0.1.6 path ../../libsinty-own/repo/i18n
+dependency sinty.jsondoc 0.1.0 path ../../libsinty-own/repo/jsondoc
+dependency sinty.keychain 0.2.0 path ../../libsinty-own/repo/keychain
+dependency sinty.numeric 0.1.4 path ../../libsinty-own/repo/numeric
+dependency sinty.platform 0.1.0 path ../../libsinty-own/repo/platform
+dependency sinty.services 0.1.23 path ../../libsinty-own/repo/services
+dependency sinty.sqlite 0.1.0 path ../../libsinty-own/repo/sqlite
+dependency sinty.streams 0.1.0 path ../../libsinty-own/repo/streams
+dependency sinty.values 0.1.0 path ../../libsinty-own/repo/values
+dependency sinty.webview 0.1.0 path ../../libsinty-own/repo/webview
+dependency sinty.xmldoc 0.1.0 path ../../libsinty-own/repo/xmldoc
+dependency sinty.collections ^0.1.2 registry foundation
+dependency sit 1.0.0 path ../../libsinty-own/sit/foundation/sit
+dependency sit.gio 1.0.0 path ../../libsinty-own/sit/foundation/gio
+dependency texts ^0.1.15 registry foundation

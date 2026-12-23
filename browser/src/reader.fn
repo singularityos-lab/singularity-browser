@@ -1,0 +1,433 @@
+package browser
+
+import sinty.appcore
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.text as strings
+
+struct readerArticleData {
+    title String
+    byline String
+    site String
+    content String
+    textLength i32
+}
+
+struct ReaderArticle implements cells.Handle<ReaderArticle> {
+    cell cells.Cell<readerArticleData>
+
+    fn Clone(self) ReaderArticle { ReaderArticle { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReaderArticle) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data readerArticleData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data readerArticleData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Byline(self) String { cells.Read(self.cell, fn(data readerArticleData) String { strings.Copy(data.byline) }) }
+
+    fn SetByline(self, value String) void { self.cell.Edit(fn(&data readerArticleData) void capture(value) { data.byline = strings.Copy(value) }) }
+
+    fn Site(self) String { cells.Read(self.cell, fn(data readerArticleData) String { strings.Copy(data.site) }) }
+
+    fn SetSite(self, value String) void { self.cell.Edit(fn(&data readerArticleData) void capture(value) { data.site = strings.Copy(value) }) }
+
+    fn Content(self) String { cells.Read(self.cell, fn(data readerArticleData) String { strings.Copy(data.content) }) }
+
+    fn SetContent(self, value String) void { self.cell.Edit(fn(&data readerArticleData) void capture(value) { data.content = strings.Copy(value) }) }
+
+    fn TextLength(self) i32 { cells.Read(self.cell, fn(data readerArticleData) i32 { data.textLength }) }
+
+    fn SetTextLength(self, value i32) void { self.cell.Edit(fn(&data readerArticleData) void capture(value) { data.textLength = value }) }
+}
+
+fn NoReaderArticle() ReaderArticle { ReaderArticle { cell = cells.NullCell<readerArticleData>() } }
+
+fn readerArticleFields() readerArticleData {
+
+    readerArticleData {
+        title = ""
+        byline = ""
+        site = ""
+        content = ""
+        textLength = 0
+    }
+}
+
+fn freshReaderArticle() ReaderArticle {
+
+    ReaderArticle { cell = cells.NewCell(readerArticleFields()) }
+}
+
+fn NewReaderArticle() ReaderArticle {
+    const made = freshReaderArticle()
+    made
+}
+
+struct readerData {
+    baseUri String
+    scores cells.Map<xmldoc.Node, f64>
+}
+
+struct Reader implements cells.Handle<Reader> {
+    cell cells.Cell<readerData>
+
+    fn Clone(self) Reader { Reader { cell = self.cell.Clone() } }
+
+    fn Same(self, other Reader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn BaseUri(self) String { cells.Read(self.cell, fn(data readerData) String { strings.Copy(data.baseUri) }) }
+
+    fn SetBaseUri(self, value String) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.baseUri = strings.Copy(value) }) }
+
+    fn Scores(self) cells.Map<xmldoc.Node, f64> { cells.Read(self.cell, fn(data readerData) cells.Map<xmldoc.Node, f64> { data.scores.Clone() }) }
+
+    fn SetScores(self, value cells.Map<xmldoc.Node, f64>) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.scores = value.Clone() }) }
+
+    fn Run(self, doc xmldoc.Document) ReaderArticle {
+        const root = doc.GetRootElement()
+        if root.IsNull() return NoReaderArticle()
+        const article = NewReaderArticle()
+        article.SetTitle(cells.Or(ReaderFindMeta(root, "og:title"), cells.Or(ReaderFindTitle(root), "")))
+        article.SetByline(cells.Or(ReaderFindMeta(root, "author"), ""))
+        article.SetSite(cells.Or(ReaderFindMeta(root, "og:site_name"), AddressDisplay(.Some(self.BaseUri()))))
+        self.ScoreTree(root)
+        var best = xmldoc.NoNode()
+        var bestScore = 0.0
+        const table = self.Scores()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const node = key
+            const score = entry * (1.0 - ReaderLinkDensity(node))
+            if score > bestScore {
+                bestScore = score
+                best = node
+            }
+        }
+        if best.IsNull() return NoReaderArticle()
+        const outHtml = cells.NewWriter()
+        var text = 0
+        self.WriteChildren(best, outHtml, &text, article.Title())
+        article.SetContent(outHtml.Text())
+        article.SetTextLength(text)
+        return article.Clone() if text >= ReaderMinText() else NoReaderArticle()
+    }
+
+    fn ScoreTree(self, node xmldoc.Node) void {
+        var n = node
+        while !n.IsNull() {
+            if n.Kind() != xmldoc.ElementNode() {
+                n = n.Next()
+                continue
+            }
+            const name = values.Down(n.Name())
+            if ReaderSkip().Contains(name) {
+                n = n.Next()
+                continue
+            }
+            if name == "p" || name == "pre" || name == "blockquote" {
+                const text = ReaderCollapse(.Some(n.Content()))
+                if cells.Length(text) >= 25 {
+                    const valueValue = f64.From(1 + cells.Split(text, ",", 0).Size()) + numeric.Min(f64.From(cells.Length(text)) / 100.0, 3.0)
+                    self.AddScore(n.Parent(), valueValue)
+                    if !n.Parent().IsNull() {
+                        self.AddScore(n.Parent().Parent(), valueValue / 2.0)
+                    }
+                }
+                n = n.Next()
+                continue
+            }
+            self.ScoreTree(n.Children())
+            n = n.Next()
+        }
+    }
+
+    fn AddScore(self, node xmldoc.Node, valueValue f64) void {
+        if node.IsNull() || node.Kind() != xmldoc.ElementNode() return
+        if !self.Scores().Has(node) {
+            var initial = ReaderClassWeight(node)
+            const name = values.Down(node.Name())
+            if name == "article" || name == "main" {
+                initial = initial + 10.0
+            } else {
+                if name == "div" {
+                    initial = initial + 5.0
+                }
+            }
+            self.Scores().Set(node, initial)
+        }
+        self.Scores().Set(node, values.ValueOr<f64>(self.Scores().Get(node), values.Gap()) + valueValue)
+    }
+
+    fn Absolute(self, href Option<String>) Option<String> {
+        if href.IsNone() || cells.IsText(href, "") return .None
+        const h = cells.Strip(cells.OrEmpty(href))
+        if strings.StartsWith(values.Down(h), "javascript:") || strings.StartsWith(values.Down(h), "data:text") return .None
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = appcore.ResolveUri(.Some(self.BaseUri()), h) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return .Some(strings.Copy(got))
+        }
+        match failure {
+            Some(e): {
+                return .None
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn WriteChildren(self, node xmldoc.Node, sb cells.Writer, &text i32, title String) void {
+        var n = node.Children()
+        while !n.IsNull() {
+            self.WriteNode(n, sb, &text, title)
+            n = n.Next()
+        }
+    }
+
+    fn WriteNode(self, n xmldoc.Node, sb cells.Writer, &text i32, title String) void {
+        if n.Kind() == xmldoc.TextNode() || n.Kind() == xmldoc.CDataNode() {
+            const content = cells.Or(n.Text(), "")
+            const trimmed = values.Replaced(values.Replaced(content, "\n", " "), "\t", " ")
+            if cells.Strip(trimmed) == "" && cells.Length(trimmed) > 0 {
+                sb.Append(" ")
+                return
+            }
+            text += cells.Length(cells.Strip(trimmed))
+            sb.Append(cells.EscapeMarkup(trimmed))
+            return
+        }
+        if n.Kind() != xmldoc.ElementNode() return
+        var name = values.Down(n.Name())
+        if ReaderSkip().Contains(name) return
+        if ReaderClassWeight(n) <= -25.0 && name != "p" return
+        if name == "h1" {
+            const heading = ReaderCollapse(.Some(n.Content()))
+            if heading == title return
+            name = "h2"
+        }
+        if name == "img" {
+            const src = self.Absolute(values.EitherText(ReaderAttr(n, "src"), ReaderAttr(n, "data-src")))
+            if src.IsNone() return
+            sb.Append("<img src=\"" + cells.EscapeMarkup(cells.OrEmpty(src)) + "\" alt=\"" + cells.EscapeMarkup(cells.Or(ReaderAttr(n, "alt"), "")) + "\">")
+            return
+        }
+        if name == "br" || name == "hr" {
+            sb.Append("<" + name + ">")
+            return
+        }
+        if name == "a" {
+            const href = self.Absolute(ReaderAttr(n, "href"))
+            if !href.IsNone() {
+                sb.Append("<a href=\"" + cells.EscapeMarkup(cells.OrEmpty(href)) + "\">")
+            }
+            self.WriteChildren(n, sb, &text, title)
+            if !href.IsNone() {
+                sb.Append("</a>")
+            }
+            return
+        }
+        if ReaderBlocks().Contains(name) || ReaderInlines().Contains(name) && name != "span" {
+            if ReaderBlocks().Contains(name) && ReaderLinkDensity(n) > 0.6 && cells.Length(ReaderCollapse(.Some(n.Content()))) < 200 && name != "li" return
+            sb.Append("<" + name + ">")
+            self.WriteChildren(n, sb, &text, title)
+            sb.Append("</" + name + ">")
+            if ReaderBlocks().Contains(name) {
+                sb.Append("\n")
+            }
+            return
+        }
+        if name == "div" || name == "section" || name == "article" || name == "main" {
+            self.WriteChildren(n, sb, &text, title)
+            sb.Append("\n")
+            return
+        }
+        self.WriteChildren(n, sb, &text, title)
+    }
+}
+
+fn NoReader() Reader { Reader { cell = cells.NullCell<readerData>() } }
+
+fn readerFields() readerData {
+
+    readerData {
+        baseUri = ""
+        scores = cells.NewMap<xmldoc.Node, f64>(fn(value xmldoc.Node) xmldoc.Node { value }, fn(left xmldoc.Node, right xmldoc.Node) bool { left.Same(right) }, fn(value xmldoc.Node) u64 { value.Id() }, fn(value f64) f64 { value })
+    }
+}
+
+fn freshReader() Reader {
+
+    Reader { cell = cells.NewCell(readerFields()) }
+}
+
+fn NewReader(baseUri String) Reader {
+    const made = freshReader()
+    made.SetBaseUri(strings.Copy(baseUri))
+    made
+}
+
+fn ReaderMinText() i32 { 500 }
+
+@threadlocal
+var readerSkipKept cells.List<String> = cells.TextsOf(["script", "style", "noscript", "nav", "header", "footer", "aside", "form", "iframe", "svg", "button", "input", "select", "textarea", "template", "canvas", "object", "embed", "dialog", "menu"])
+
+fn ReaderSkip() cells.List<String> { readerSkipKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var readerBlocksKept cells.List<String> = cells.TextsOf(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "pre", "figure", "figcaption", "table", "thead", "tbody", "tr", "td", "th", "hr", "dl", "dt", "dd"])
+
+fn ReaderBlocks() cells.List<String> { readerBlocksKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var readerInlinesKept cells.List<String> = cells.TextsOf(["a", "em", "strong", "b", "i", "code", "br", "img", "sup", "sub", "small", "mark", "q", "abbr", "span"])
+
+fn ReaderInlines() cells.List<String> { readerInlinesKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn ReaderExtract(html String, baseUri String) ReaderArticle {
+    if cells.Length(html) == 0 return NoReaderArticle()
+    const doc = xmldoc.ParseHtml(values.OctetsOfText(html).Text(), ((32 | 64) | 2048) | 1)
+    if doc.IsNull() return NoReaderArticle()
+    const reader = NewReader(baseUri)
+    const article = reader.Run(doc)
+    doc.Free()
+    return article
+}
+
+fn ReaderAttr(node xmldoc.Node, name String) Option<String> {
+    const valueValue = node.Prop(name)
+    return .Some(cells.Strip(cells.OrEmpty(valueValue))) if !valueValue.IsNone() else .None
+}
+
+fn ReaderFindMeta(node xmldoc.Node, key String) Option<String> {
+    var n = node
+    while !n.IsNull() {
+        if n.Kind() != xmldoc.ElementNode() {
+            n = n.Next()
+            continue
+        }
+        if values.Down(n.Name()) == "meta" {
+            const p = values.EitherText(ReaderAttr(n, "property"), ReaderAttr(n, "name"))
+            if !p.IsNone() && values.Down(cells.OrEmpty(p)) == key {
+                const content = ReaderAttr(n, "content")
+                if !content.IsNone() && !cells.IsText(content, "") return content
+            }
+        }
+        if values.Down(n.Name()) == "body" {
+            n = n.Next()
+            continue
+        }
+        const found = ReaderFindMeta(n.Children(), key)
+        if !found.IsNone() return found
+        n = n.Next()
+    }
+    return .None
+}
+
+fn ReaderFindTitle(node xmldoc.Node) Option<String> {
+    var n = node
+    while !n.IsNull() {
+        if n.Kind() != xmldoc.ElementNode() {
+            n = n.Next()
+            continue
+        }
+        const name = values.Down(n.Name())
+        if name == "title" || name == "h1" {
+            const text = ReaderCollapse(.Some(n.Content()))
+            if text != "" return .Some(strings.Copy(text))
+        }
+        const found = ReaderFindTitle(n.Children())
+        if !found.IsNone() return found
+        n = n.Next()
+    }
+    return .None
+}
+
+fn ReaderCollapse(text Option<String>) String {
+    if text.IsNone() return ""
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("\\s+", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const got2 = got.Replace(cells.OrEmpty(text), 0, " ") else fault {
+            failure = .Some(fault)
+            break
+        }
+        return cells.Strip(got2)
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const e = raised.Clone()
+                return cells.Strip(cells.OrEmpty(text))
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn ReaderClassWeight(node xmldoc.Node) f64 {
+    const hint = values.Down(cells.Or(ReaderAttr(node, "class"), "") + " " + cells.Or(ReaderAttr(node, "id"), ""))
+    var weight = 0.0
+    const bad = cells.TextsOf(["comment", "footer", "sidebar", "nav", "menu", "share", "social", "related", "promo", "advert", "banner", "cookie", "popup", "newsletter", "subscribe"])
+    const good = cells.TextsOf(["article", "content", "post", "entry", "main", "story", "text", "body", "prose"])
+    for b in bad.Items() {
+        if strings.Contains(hint, b) {
+            weight = weight - 25.0
+        }
+    }
+    for g in good.Items() {
+        if strings.Contains(hint, g) {
+            weight = weight + 25.0
+        }
+    }
+    return weight
+}
+
+fn ReaderLinkDensity(node xmldoc.Node) f64 {
+    const total = cells.Length(ReaderCollapse(.Some(node.Content())))
+    if total == 0 return 1.0
+    const links = ReaderLinkText(node.Children())
+    return numeric.Min(1.0, f64.From(links) / f64.From(total))
+}
+
+fn ReaderLinkText(node xmldoc.Node) i32 {
+    var count = 0
+    var n = node
+    while !n.IsNull() {
+        if n.Kind() != xmldoc.ElementNode() {
+            n = n.Next()
+            continue
+        }
+        if values.Down(n.Name()) == "a" {
+            count += cells.Length(ReaderCollapse(.Some(n.Content())))
+        } else {
+            count += ReaderLinkText(n.Children())
+        }
+        n = n.Next()
+    }
+    return count
+}
+
+fn ReaderRender(article ReaderArticle, accent String) String {
+    const byline = "<span>" + cells.EscapeMarkup(article.Byline()) + "</span>" if article.Byline() != "" else ""
+    return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src * data:; style-src 'unsafe-inline'\">\n<title>" + cells.EscapeMarkup(article.Title()) + "</title><style>\n:root { color-scheme: light dark; --fg: #1c1c1e; --muted: #6e6e73; --bg: #fbfbfa; --accent: " + accent + "; }\n@media (prefers-color-scheme: dark) { :root { --fg: #ececec; --muted: #9a9aa0; --bg: #1c1c1e; } }\nhtml { background: var(--bg); }\nbody { max-width: 42rem; margin: 0 auto; padding: 3.5rem 1.5rem 6rem; color: var(--fg);\n  font: 1.18rem/1.7 \"Iowan Old Style\", \"Source Serif 4\", \"Noto Serif\", Georgia, serif; }\nheader { margin-bottom: 2.2rem; font-family: system-ui, sans-serif; }\n.site { color: var(--accent); font-weight: 600; font-size: .85rem; letter-spacing: .04em; text-transform: uppercase; }\nh1 { font: 700 2.1rem/1.2 system-ui, sans-serif; margin: .4rem 0 .6rem; }\n.byline { color: var(--muted); font-size: .95rem; }\nh2, h3, h4 { font-family: system-ui, sans-serif; line-height: 1.3; margin-top: 2rem; }\na { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }\nimg { max-width: 100%; height: auto; border-radius: 10px; display: block; margin: 1.5rem auto; }\nblockquote { margin: 1.5rem 0; padding-left: 1.2rem; border-left: 3px solid var(--accent); color: var(--muted); }\npre, code { font-family: ui-monospace, \"Source Code Pro\", monospace; font-size: .9em; }\npre { overflow-x: auto; padding: 1rem; border-radius: 10px; background: color-mix(in srgb, var(--fg) 6%, transparent); }\nfigcaption { color: var(--muted); font-size: .9rem; text-align: center; }\ntable { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent); padding: .4rem; }\n</style></head><body><header><div class=\"site\">" + cells.EscapeMarkup(article.Site()) + "</div><h1>" + cells.EscapeMarkup(article.Title()) + "</h1><div class=\"byline\">" + byline + "</div></header>\n<article>" + article.Content() + "</article></body></html>"
+}

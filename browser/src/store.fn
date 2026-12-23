@@ -1,0 +1,869 @@
+package browser
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.sqlite
+import sinty.values
+import sit.gio
+import std.format
+import std.text as strings
+
+struct storeSiteChanged {
+    site String
+    key String
+}
+
+struct historyEntryData {
+    url String
+    title String
+    visits i32
+    lastVisit i64
+}
+
+struct HistoryEntry implements cells.Handle<HistoryEntry> {
+    cell cells.Cell<historyEntryData>
+
+    fn Clone(self) HistoryEntry { HistoryEntry { cell = self.cell.Clone() } }
+
+    fn Same(self, other HistoryEntry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Url(self) String { cells.Read(self.cell, fn(data historyEntryData) String { strings.Copy(data.url) }) }
+
+    fn SetUrl(self, value String) void { self.cell.Edit(fn(&data historyEntryData) void capture(value) { data.url = strings.Copy(value) }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data historyEntryData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data historyEntryData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Visits(self) i32 { cells.Read(self.cell, fn(data historyEntryData) i32 { data.visits }) }
+
+    fn SetVisits(self, value i32) void { self.cell.Edit(fn(&data historyEntryData) void capture(value) { data.visits = value }) }
+
+    fn LastVisit(self) i64 { cells.Read(self.cell, fn(data historyEntryData) i64 { data.lastVisit }) }
+
+    fn SetLastVisit(self, value i64) void { self.cell.Edit(fn(&data historyEntryData) void capture(value) { data.lastVisit = value }) }
+}
+
+fn NoHistoryEntry() HistoryEntry { HistoryEntry { cell = cells.NullCell<historyEntryData>() } }
+
+fn historyEntryFields() historyEntryData {
+
+    historyEntryData {
+        url = ""
+        title = ""
+        visits = 0
+        lastVisit = 0
+    }
+}
+
+fn freshHistoryEntry() HistoryEntry {
+
+    HistoryEntry { cell = cells.NewCell(historyEntryFields()) }
+}
+
+fn NewHistoryEntry(url String, title String, visits i32, lastVisit i64) HistoryEntry {
+    const made = freshHistoryEntry()
+    made.SetUrl(strings.Copy(url))
+    made.SetTitle(strings.Copy(title))
+    made.SetVisits(visits)
+    made.SetLastVisit(lastVisit)
+    made
+}
+
+struct bookmarkData {
+    id i64
+    parent i64
+    isFolder bool
+    title String
+    url String
+    position i32
+}
+
+struct Bookmark implements cells.Handle<Bookmark> {
+    cell cells.Cell<bookmarkData>
+
+    fn Clone(self) Bookmark { Bookmark { cell = self.cell.Clone() } }
+
+    fn Same(self, other Bookmark) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) i64 { cells.Read(self.cell, fn(data bookmarkData) i64 { data.id }) }
+
+    fn SetIdValue(self, value i64) void { self.cell.Edit(fn(&data bookmarkData) void capture(value) { data.id = value }) }
+
+    fn Parent(self) i64 { cells.Read(self.cell, fn(data bookmarkData) i64 { data.parent }) }
+
+    fn SetParent(self, value i64) void { self.cell.Edit(fn(&data bookmarkData) void capture(value) { data.parent = value }) }
+
+    fn IsFolder(self) bool { cells.Read(self.cell, fn(data bookmarkData) bool { data.isFolder }) }
+
+    fn SetIsFolder(self, value bool) void { self.cell.Edit(fn(&data bookmarkData) void capture(value) { data.isFolder = value }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data bookmarkData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data bookmarkData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Url(self) String { cells.Read(self.cell, fn(data bookmarkData) String { strings.Copy(data.url) }) }
+
+    fn SetUrl(self, value String) void { self.cell.Edit(fn(&data bookmarkData) void capture(value) { data.url = strings.Copy(value) }) }
+
+    fn Position(self) i32 { cells.Read(self.cell, fn(data bookmarkData) i32 { data.position }) }
+
+    fn SetPosition(self, value i32) void { self.cell.Edit(fn(&data bookmarkData) void capture(value) { data.position = value }) }
+}
+
+fn NoBookmark() Bookmark { Bookmark { cell = cells.NullCell<bookmarkData>() } }
+
+fn bookmarkFields() bookmarkData {
+
+    bookmarkData {
+        id = 0
+        parent = 0
+        isFolder = false
+        title = ""
+        url = ""
+        position = 0
+    }
+}
+
+fn freshBookmark() Bookmark {
+
+    Bookmark { cell = cells.NewCell(bookmarkFields()) }
+}
+
+fn NewBookmark(id i64, parent i64, isFolder bool, title String, url String, position i32) Bookmark {
+    const made = freshBookmark()
+    made.SetIdValue(id)
+    made.SetParent(parent)
+    made.SetIsFolder(isFolder)
+    made.SetTitle(strings.Copy(title))
+    made.SetUrl(strings.Copy(url))
+    made.SetPosition(position)
+    made
+}
+
+struct storedDownloadData {
+    id i64
+    name String
+    destination String
+    source String
+    size i64
+    stateValue String
+    error String
+    finished i64
+}
+
+struct StoredDownload implements cells.Handle<StoredDownload> {
+    cell cells.Cell<storedDownloadData>
+
+    fn Clone(self) StoredDownload { StoredDownload { cell = self.cell.Clone() } }
+
+    fn Same(self, other StoredDownload) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) i64 { cells.Read(self.cell, fn(data storedDownloadData) i64 { data.id }) }
+
+    fn SetIdValue(self, value i64) void { self.cell.Edit(fn(&data storedDownloadData) void capture(value) { data.id = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data storedDownloadData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data storedDownloadData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Destination(self) String { cells.Read(self.cell, fn(data storedDownloadData) String { strings.Copy(data.destination) }) }
+
+    fn SetDestination(self, value String) void { self.cell.Edit(fn(&data storedDownloadData) void capture(value) { data.destination = strings.Copy(value) }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data storedDownloadData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data storedDownloadData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn Size(self) i64 { cells.Read(self.cell, fn(data storedDownloadData) i64 { data.size }) }
+
+    fn SetSize(self, value i64) void { self.cell.Edit(fn(&data storedDownloadData) void capture(value) { data.size = value }) }
+
+    fn State(self) String { cells.Read(self.cell, fn(data storedDownloadData) String { strings.Copy(data.stateValue) }) }
+
+    fn SetState(self, value String) void { self.cell.Edit(fn(&data storedDownloadData) void capture(value) { data.stateValue = strings.Copy(value) }) }
+
+    fn Error(self) String { cells.Read(self.cell, fn(data storedDownloadData) String { strings.Copy(data.error) }) }
+
+    fn SetError(self, value String) void { self.cell.Edit(fn(&data storedDownloadData) void capture(value) { data.error = strings.Copy(value) }) }
+
+    fn Finished(self) i64 { cells.Read(self.cell, fn(data storedDownloadData) i64 { data.finished }) }
+
+    fn SetFinished(self, value i64) void { self.cell.Edit(fn(&data storedDownloadData) void capture(value) { data.finished = value }) }
+}
+
+fn NoStoredDownload() StoredDownload { StoredDownload { cell = cells.NullCell<storedDownloadData>() } }
+
+fn storedDownloadFields() storedDownloadData {
+
+    storedDownloadData {
+        id = 0
+        name = ""
+        destination = ""
+        source = ""
+        size = 0
+        stateValue = ""
+        error = ""
+        finished = 0
+    }
+}
+
+fn freshStoredDownload() StoredDownload {
+
+    StoredDownload { cell = cells.NewCell(storedDownloadFields()) }
+}
+
+fn NewStoredDownload(id i64, name String, destination String, source String, size i64, stateValue String, error String, finished i64) StoredDownload {
+    const made = freshStoredDownload()
+    made.SetIdValue(id)
+    made.SetName(strings.Copy(name))
+    made.SetDestination(strings.Copy(destination))
+    made.SetSource(strings.Copy(source))
+    made.SetSize(size)
+    made.SetState(strings.Copy(stateValue))
+    made.SetError(strings.Copy(error))
+    made.SetFinished(finished)
+    made
+}
+
+struct storeData {
+    db sqlite.Database
+    readOnly bool
+    durable bool
+    historyChangedEvent cells.Signal<bool>
+    bookmarksChangedEvent cells.Signal<bool>
+    siteChangedEvent cells.Signal<storeSiteChanged>
+}
+
+struct Store implements cells.Handle<Store> {
+    cell cells.Cell<storeData>
+
+    fn Clone(self) Store { Store { cell = self.cell.Clone() } }
+
+    fn Same(self, other Store) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Db(self) sqlite.Database { cells.Read(self.cell, fn(data storeData) sqlite.Database { data.db.Clone() }) }
+
+    fn SetDb(self, value sqlite.Database) void { self.cell.Edit(fn(&data storeData) void capture(value) { data.db = value.Clone() }) }
+
+    fn ReadOnly(self) bool { cells.Read(self.cell, fn(data storeData) bool { data.readOnly }) }
+
+    fn SetReadOnly(self, value bool) void { self.cell.Edit(fn(&data storeData) void capture(value) { data.readOnly = value }) }
+
+    fn Durable(self) bool { cells.Read(self.cell, fn(data storeData) bool { data.durable }) }
+
+    fn SetDurable(self, value bool) void { self.cell.Edit(fn(&data storeData) void capture(value) { data.durable = value }) }
+
+    fn OnHistoryChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data storeData) cells.Signal<bool> { data.historyChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitHistoryChanged(self) void { cells.Read(self.cell, fn(data storeData) cells.Signal<bool> { data.historyChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetHistoryChanged(self, id u64) void { cells.Read(self.cell, fn(data storeData) cells.Signal<bool> { data.historyChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnBookmarksChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data storeData) cells.Signal<bool> { data.bookmarksChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitBookmarksChanged(self) void { cells.Read(self.cell, fn(data storeData) cells.Signal<bool> { data.bookmarksChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetBookmarksChanged(self, id u64) void { cells.Read(self.cell, fn(data storeData) cells.Signal<bool> { data.bookmarksChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnSiteChanged(self, $handler fn(String, String) void) u64 { cells.Read(self.cell, fn(data storeData) cells.Signal<storeSiteChanged> { data.siteChangedEvent.Clone() }).Connect(fn(value storeSiteChanged) void capture($handler) { handler(value.site, value.key) }) }
+
+    fn EmitSiteChanged(self, site String, key String) void { cells.Read(self.cell, fn(data storeData) cells.Signal<storeSiteChanged> { data.siteChangedEvent.Clone() }).Emit(storeSiteChanged { site = strings.Copy(site) key = strings.Copy(key) }) }
+
+    fn ForgetSiteChanged(self, id u64) void { cells.Read(self.cell, fn(data storeData) cells.Signal<storeSiteChanged> { data.siteChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data storeData) cells.Signal<bool> { data.historyChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data storeData) cells.Signal<bool> { data.bookmarksChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data storeData) cells.Signal<storeSiteChanged> { data.siteChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Exec(self, sql String) void {
+        var errmsg Option<String> = .None
+        var problem = ""
+        const code = self.Db().ExecMessage(sql, &problem)
+        errmsg = .Some(problem)
+        if code != sqlite.Ok() {
+            values.Warn("Browser store: " + cells.OrEmpty(errmsg))
+        }
+    }
+
+    fn Prepare(self, sql String) sqlite.Statement {
+        var stmt = sqlite.NilStatement()
+        var made = sqlite.NilStatement()
+        const code = self.Db().PrepareV2(sql, &made)
+        stmt = made.Clone()
+        if code != sqlite.Ok() {
+            values.Warn("Browser store: " + self.Db().Errmsg())
+        }
+        return stmt
+    }
+
+    fn SyncPrepare(self, sql String) Result<sqlite.Statement, values.Fault> {
+        if self.ReadOnly() || !self.Durable() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The browser archive is not writable")))
+        }
+        var stmt = sqlite.NilStatement()
+        var made = sqlite.NilStatement()
+        const code = self.Db().PrepareV2(sql, &made)
+        stmt = made.Clone()
+        if code != sqlite.Ok() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", self.Db().Errmsg()))
+        }
+        return .Ok(stmt)
+    }
+
+    fn SyncDone(self, stmt sqlite.Statement) Result<bool, values.Fault> {
+        if stmt.Step() != sqlite.Done() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", self.Db().Errmsg()))
+        }
+        .Ok(true)
+    }
+
+    fn SyncReady(self) Result<bool, values.Fault> {
+        const got = self.SyncPrepare("CREATE TABLE IF NOT EXISTS sync_links (\n                scope TEXT NOT NULL, kind TEXT NOT NULL, local_key TEXT NOT NULL,\n                id TEXT NOT NULL, stamp TEXT NOT NULL DEFAULT '',\n                PRIMARY KEY(scope, kind, local_key), UNIQUE(scope, id))") else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        const done = self.SyncDone(stmt) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn SyncLinks(self, scope String) Result<cells.List<jsondoc.Object>, values.Fault> {
+        const done = self.SyncReady() else fault { return .Err(fault) }
+        discard done
+        const got = self.SyncPrepare("SELECT kind, local_key, id, stamp FROM sync_links WHERE scope = ?1") else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        discard stmt.BindText(1, scope)
+        var result = cells.NewList<jsondoc.Object>(fn(value jsondoc.Object) jsondoc.Object { value.Clone() }, fn(left jsondoc.Object, right jsondoc.Object) bool { false })
+        var status = 0
+        while true {
+            status = stmt.Step()
+            if !(status == sqlite.Row()) break
+            const row = jsondoc.NewObject()
+            row.SetStringMember("kind", cells.OrEmpty(stmt.ColumnText(0)))
+            row.SetStringMember("key", cells.OrEmpty(stmt.ColumnText(1)))
+            row.SetStringMember("id", cells.OrEmpty(stmt.ColumnText(2)))
+            row.SetStringMember("stamp", cells.OrEmpty(stmt.ColumnText(3)))
+            result.Add(row.Clone())
+        }
+        if status != sqlite.Done() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", self.Db().Errmsg()))
+        }
+        return .Ok(result.Copy())
+    }
+
+    fn SyncLink(self, scope String, kind String, key String, id String, stamp String) Result<bool, values.Fault> {
+        const got = self.SyncPrepare("INSERT INTO sync_links VALUES (?1, ?2, ?3, ?4, ?5)\n                ON CONFLICT(scope, kind, local_key) DO UPDATE SET stamp = ?5 WHERE id = ?4") else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        discard stmt.BindText(1, scope)
+        discard stmt.BindText(2, kind)
+        discard stmt.BindText(3, key)
+        discard stmt.BindText(4, id)
+        discard stmt.BindText(5, stamp)
+        const done = self.SyncDone(stmt) else fault { return .Err(fault) }
+        discard done
+        if self.Db().Changes() != 1 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The browser sync identifier changed")))
+        }
+        .Ok(true)
+    }
+
+    fn SyncHistory(self) Result<cells.List<HistoryEntry>, values.Fault> {
+        const got = self.SyncPrepare("SELECT url, title, visits, last_visit FROM history ORDER BY url") else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        var result = cells.Handles<HistoryEntry>()
+        var status = 0
+        while true {
+            status = stmt.Step()
+            if !(status == sqlite.Row()) break
+            result.Add(NewHistoryEntry(cells.OrEmpty(stmt.ColumnText(0)), cells.OrEmpty(stmt.ColumnText(1)), stmt.ColumnInt(2), stmt.ColumnInt64(3)))
+        }
+        if status != sqlite.Done() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", self.Db().Errmsg()))
+        }
+        return .Ok(result.Copy())
+    }
+
+    fn SyncBookmarks(self) Result<cells.List<Bookmark>, values.Fault> {
+        const got = self.SyncPrepare("SELECT " + StoreBookmarkColumns() + " FROM bookmarks ORDER BY id") else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        var result = cells.Handles<Bookmark>()
+        var status = 0
+        while true {
+            status = stmt.Step()
+            if !(status == sqlite.Row()) break
+            result.Add(NewBookmark(stmt.ColumnInt64(0), stmt.ColumnInt64(1), stmt.ColumnInt(2) != 0, cells.OrEmpty(stmt.ColumnText(3)), cells.OrEmpty(stmt.ColumnText(4)), stmt.ColumnInt(5)))
+        }
+        if status != sqlite.Done() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", self.Db().Errmsg()))
+        }
+        return .Ok(result.Copy())
+    }
+
+    fn SyncVisit(self, url String, title String, visits i32, lastVisit i64, deleted bool) Result<bool, values.Fault> {
+        const got = self.SyncPrepare("DELETE FROM history WHERE url = ?1" if deleted else "INSERT INTO history VALUES (?1, ?2, ?3, ?4) ON CONFLICT(url) DO UPDATE SET title=?2, visits=?3, last_visit=?4") else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        discard stmt.BindText(1, url)
+        if !deleted {
+            discard stmt.BindText(2, title)
+            discard stmt.BindInt(3, visits)
+            discard stmt.BindInt64(4, lastVisit)
+        }
+        const done = self.SyncDone(stmt) else fault { return .Err(fault) }
+        discard done
+        self.EmitHistoryChanged()
+        .Ok(true)
+    }
+
+    fn SyncBookmarkLink(self, scope String, syncId String, stamp String, id i64, parent i64, folder bool, title String, url String, position i32, deleted bool) Result<i64, values.Fault> {
+        var id2 = id
+        const got = self.SyncPrepare("BEGIN IMMEDIATE") else fault { return .Err(fault) }
+        const done = self.SyncDone(got) else fault { return .Err(fault) }
+        discard done
+        var failure Option<values.Fault> = .None
+        while true {
+            const got2 = self.SyncBookmark(id2, parent, folder, title, url, position, deleted, false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            id2 = got2
+            const done2 = self.SyncLink(scope, "bookmark", format.I64(id2), syncId, stamp) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            const got3 = self.SyncPrepare("COMMIT") else fault {
+                failure = .Some(fault)
+                break
+            }
+            const done3 = self.SyncDone(got3) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done3
+            self.EmitBookmarksChanged()
+            return .Ok(id2)
+        }
+        match failure {
+            Some(e): {
+                var error Option<String> = .None
+                var problem = ""
+                const code = self.Db().ExecMessage("ROLLBACK", &problem)
+                error = .Some(problem)
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn SyncBookmark(self, id i64, parent i64, folder bool, title String, url String, position i32, deleted bool, notify bool) Result<i64, values.Fault> {
+        var id2 = id
+        if deleted {
+            const got = self.SyncPrepare("DELETE FROM bookmarks WHERE id = ?1") else fault { return .Err(fault) }
+            const stmt = got.Clone()
+            discard stmt.BindInt64(1, id2)
+            const done = self.SyncDone(stmt) else fault { return .Err(fault) }
+            discard done
+        } else {
+            if id2 == 0 {
+                const got = self.SyncPrepare("INSERT INTO bookmarks(parent,is_folder,title,url,position,added) VALUES (?1,?2,?3,?4,?5,?6)") else fault { return .Err(fault) }
+                const stmt = got.Clone()
+                discard stmt.BindInt64(1, parent)
+                discard stmt.BindInt(2, 1 if folder else 0)
+                discard stmt.BindText(3, title)
+                discard stmt.BindText(4, url)
+                discard stmt.BindInt(5, position)
+                discard stmt.BindInt64(6, values.RealMicros() / 1000000)
+                const done = self.SyncDone(stmt) else fault { return .Err(fault) }
+                discard done
+                id2 = self.Db().LastInsertRowid()
+            } else {
+                const got = self.SyncPrepare("UPDATE bookmarks SET parent=?2,is_folder=?3,title=?4,url=?5,position=?6 WHERE id=?1") else fault { return .Err(fault) }
+                const stmt = got.Clone()
+                discard stmt.BindInt64(1, id2)
+                discard stmt.BindInt64(2, parent)
+                discard stmt.BindInt(3, 1 if folder else 0)
+                discard stmt.BindText(4, title)
+                discard stmt.BindText(5, url)
+                discard stmt.BindInt(6, position)
+                const done = self.SyncDone(stmt) else fault { return .Err(fault) }
+                discard done
+                if self.Db().Changes() != 1 {
+                    return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("The local bookmark disappeared during sync")))
+                }
+            }
+        }
+        if notify {
+            self.EmitBookmarksChanged()
+        }
+        return .Ok(id2)
+    }
+
+    fn AddVisit(self, url String, title String) void {
+        if self.ReadOnly() || !StoreRecordable(.Some(strings.Copy(url))) return
+        const stmt = self.Prepare("INSERT INTO history (url, title, visits, last_visit) VALUES (?1, ?2, 1, ?3)\n                ON CONFLICT(url) DO UPDATE SET visits = visits + 1, last_visit = ?3,\n                title = CASE WHEN ?2 = '' THEN title ELSE ?2 END")
+        discard stmt.BindText(1, url)
+        discard stmt.BindText(2, title)
+        discard stmt.BindInt64(3, values.RealMicros() / 1000000)
+        discard stmt.Step()
+        self.EmitHistoryChanged()
+    }
+
+    fn SetTitle(self, url String, title String) void {
+        if self.ReadOnly() || title == "" return
+        const stmt = self.Prepare("UPDATE history SET title = ?2 WHERE url = ?1")
+        discard stmt.BindText(1, url)
+        discard stmt.BindText(2, title)
+        discard stmt.Step()
+        if self.Db().Changes() > 0 {
+            self.EmitHistoryChanged()
+        }
+    }
+
+    fn ReadHistory(self, stmt sqlite.Statement) cells.List<HistoryEntry> {
+        var result = cells.Handles<HistoryEntry>()
+        while stmt.Step() == sqlite.Row() {
+            result.Add(NewHistoryEntry(cells.OrEmpty(stmt.ColumnText(0)), cells.Or(stmt.ColumnText(1), ""), stmt.ColumnInt(2), stmt.ColumnInt64(3)))
+        }
+        return result.Copy()
+    }
+
+    fn SearchHistory(self, query String, limit i32) cells.List<HistoryEntry> {
+        const stmt = self.Prepare("SELECT url, title, visits, last_visit FROM history\n                WHERE lower(url) LIKE ?1 ESCAPE '\\' OR lower(title) LIKE ?1 ESCAPE '\\'\n                ORDER BY (CASE WHEN lower(url) LIKE ?2 ESCAPE '\\' OR lower(url) LIKE ?3 ESCAPE '\\' THEN 0 ELSE 1 END),\n                visits * 3 + last_visit / 86400 DESC LIMIT ?4")
+        const q = values.Replaced(values.Replaced(values.Replaced(values.Down(cells.Strip(query)), "\\", "\\\\"), "%", "\\%"), "_", "\\_")
+        discard stmt.BindText(1, StoreLikePattern(query))
+        discard stmt.BindText(2, "%://" + q + "%")
+        discard stmt.BindText(3, "%://www." + q + "%")
+        discard stmt.BindInt(4, limit)
+        return self.ReadHistory(stmt)
+    }
+
+    fn RecentHistory(self, limit i32, offset i32) cells.List<HistoryEntry> {
+        const stmt = self.Prepare("SELECT url, title, visits, last_visit FROM history ORDER BY last_visit DESC LIMIT ?1 OFFSET ?2")
+        discard stmt.BindInt(1, limit)
+        discard stmt.BindInt(2, offset)
+        return self.ReadHistory(stmt)
+    }
+
+    fn TopSites(self, limit i32) cells.List<HistoryEntry> {
+        const stmt = self.Prepare("SELECT url, title, visits, last_visit FROM history\n                WHERE url LIKE 'http%' ORDER BY visits DESC, last_visit DESC LIMIT ?1")
+        discard stmt.BindInt(1, limit * 4)
+        var result = cells.Handles<HistoryEntry>()
+        const seen = cells.TextSet()
+        for entry in self.ReadHistory(stmt).Items() {
+            const site = AddressSiteKey(.Some(entry.Url()))
+            if site == "" || seen.Has(site) continue
+            discard seen.Add(strings.Copy(site))
+            result.Add(entry.Clone())
+            if result.Size() >= limit break
+        }
+        return result.Copy()
+    }
+
+    fn RemoveHistory(self, url String) void {
+        if self.ReadOnly() return
+        const stmt = self.Prepare("DELETE FROM history WHERE url = ?1")
+        discard stmt.BindText(1, url)
+        discard stmt.Step()
+        self.EmitHistoryChanged()
+    }
+
+    fn ClearHistory(self, since i64) void {
+        if self.ReadOnly() return
+        const stmt = self.Prepare("DELETE FROM history WHERE last_visit >= ?1")
+        discard stmt.BindInt64(1, since)
+        discard stmt.Step()
+        self.EmitHistoryChanged()
+    }
+
+    fn ReadBookmarks(self, stmt sqlite.Statement) cells.List<Bookmark> {
+        var result = cells.Handles<Bookmark>()
+        while stmt.Step() == sqlite.Row() {
+            result.Add(NewBookmark(stmt.ColumnInt64(0), stmt.ColumnInt64(1), stmt.ColumnInt(2) != 0, cells.Or(stmt.ColumnText(3), ""), cells.Or(stmt.ColumnText(4), ""), stmt.ColumnInt(5)))
+        }
+        return result.Copy()
+    }
+
+    fn Children(self, parent i64) cells.List<Bookmark> {
+        const stmt = self.Prepare("SELECT " + StoreBookmarkColumns() + " FROM bookmarks WHERE parent = ?1 ORDER BY position, id")
+        discard stmt.BindInt64(1, parent)
+        return self.ReadBookmarks(stmt)
+    }
+
+    fn Folders(self) cells.List<Bookmark> {
+        return self.ReadBookmarks(self.Prepare("SELECT " + StoreBookmarkColumns() + " FROM bookmarks WHERE is_folder = 1 ORDER BY parent, position, id"))
+    }
+
+    fn Bookmark(self, id i64) Bookmark {
+        const stmt = self.Prepare("SELECT " + StoreBookmarkColumns() + " FROM bookmarks WHERE id = ?1")
+        discard stmt.BindInt64(1, id)
+        const found = self.ReadBookmarks(stmt)
+        return found.At(0) if found.Size() > 0 else NoBookmark()
+    }
+
+    fn BookmarkForUrl(self, url String) Bookmark {
+        const stmt = self.Prepare("SELECT " + StoreBookmarkColumns() + " FROM bookmarks WHERE is_folder = 0 AND url = ?1 LIMIT 1")
+        discard stmt.BindText(1, url)
+        const found = self.ReadBookmarks(stmt)
+        return found.At(0) if found.Size() > 0 else NoBookmark()
+    }
+
+    fn SearchBookmarks(self, query String, limit i32) cells.List<Bookmark> {
+        const stmt = self.Prepare("SELECT " + StoreBookmarkColumns() + " FROM bookmarks WHERE is_folder = 0\n                AND (lower(url) LIKE ?1 ESCAPE '\\' OR lower(title) LIKE ?1 ESCAPE '\\') ORDER BY title LIMIT ?2")
+        discard stmt.BindText(1, StoreLikePattern(query))
+        discard stmt.BindInt(2, limit)
+        return self.ReadBookmarks(stmt)
+    }
+
+    fn CountBookmarks(self) i32 {
+        const stmt = self.Prepare("SELECT count(*) FROM bookmarks WHERE is_folder = 0")
+        return stmt.ColumnInt(0) if stmt.Step() == sqlite.Row() else 0
+    }
+
+    fn NextPosition(self, parent i64) i32 {
+        const stmt = self.Prepare("SELECT coalesce(max(position), -1) + 1 FROM bookmarks WHERE parent = ?1")
+        discard stmt.BindInt64(1, parent)
+        return stmt.ColumnInt(0) if stmt.Step() == sqlite.Row() else 0
+    }
+
+    fn InsertBookmark(self, parent i64, folder bool, title String, url String, notify bool) i64 {
+        if self.ReadOnly() return -1
+        const stmt = self.Prepare("INSERT INTO bookmarks (parent, is_folder, title, url, position, added) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+        discard stmt.BindInt64(1, parent)
+        discard stmt.BindInt(2, 1 if folder else 0)
+        discard stmt.BindText(3, title)
+        discard stmt.BindText(4, url)
+        discard stmt.BindInt(5, self.NextPosition(parent))
+        discard stmt.BindInt64(6, values.RealMicros() / 1000000)
+        if stmt.Step() != sqlite.Done() return -1
+        const id = self.Db().LastInsertRowid()
+        if notify {
+            self.EmitBookmarksChanged()
+        }
+        return id
+    }
+
+    fn AddBookmark(self, parent i64, title String, url String) i64 {
+        return self.InsertBookmark(parent, false, title, url, true)
+    }
+
+    fn AddFolder(self, parent i64, title String) i64 {
+        return self.InsertBookmark(parent, true, title, "", true)
+    }
+
+    fn UpdateBookmark(self, id i64, title String, url String, parent i64) void {
+        if self.ReadOnly() return
+        const current = self.Bookmark(id)
+        if current.IsNull() return
+        const stmt = self.Prepare("UPDATE bookmarks SET title = ?2, url = ?3, parent = ?4, position = ?5 WHERE id = ?1")
+        discard stmt.BindInt64(1, id)
+        discard stmt.BindText(2, title)
+        discard stmt.BindText(3, url)
+        discard stmt.BindInt64(4, parent)
+        discard stmt.BindInt(5, current.Position() if current.Parent() == parent else self.NextPosition(parent))
+        discard stmt.Step()
+        self.EmitBookmarksChanged()
+    }
+
+    fn RemoveBookmark(self, id i64) void {
+        if self.ReadOnly() return
+        for child in self.Children(id).Items() {
+            self.RemoveBookmarkQuiet(child.IdValue())
+        }
+        self.RemoveBookmarkQuiet(id)
+        self.EmitBookmarksChanged()
+    }
+
+    fn RemoveBookmarkQuiet(self, id i64) void {
+        for child in self.Children(id).Items() {
+            self.RemoveBookmarkQuiet(child.IdValue())
+        }
+        const stmt = self.Prepare("DELETE FROM bookmarks WHERE id = ?1")
+        discard stmt.BindInt64(1, id)
+        discard stmt.Step()
+    }
+
+    fn ImportTree(self, root ImportedBookmark, parent i64) i32 {
+        if self.ReadOnly() return 0
+        self.Exec("BEGIN")
+        const count = self.ImportChildren(root, parent)
+        self.Exec("COMMIT")
+        self.EmitBookmarksChanged()
+        return count
+    }
+
+    fn ImportChildren(self, folder ImportedBookmark, parent i64) i32 {
+        var count = 0
+        for child in folder.Children().Items() {
+            if child.IsFolder() {
+                if child.Children().Size() == 0 continue
+                const id = self.InsertBookmark(parent, true, child.Title(), "", false)
+                count += self.ImportChildren(child, id)
+            } else {
+                if child.Url() != "" {
+                    discard self.InsertBookmark(parent, false, child.Title() if child.Title() != "" else child.Url(), child.Url(), false)
+                    count += 1
+                }
+            }
+        }
+        return count
+    }
+
+    fn GetSite(self, site String, key String) Option<String> {
+        if site == "" return .None
+        const stmt = self.Prepare("SELECT value FROM sites WHERE site = ?1 AND key = ?2")
+        discard stmt.BindText(1, site)
+        discard stmt.BindText(2, key)
+        return stmt.ColumnText(0) if stmt.Step() == sqlite.Row() else .None
+    }
+
+    fn SetSite(self, site String, key String, valueValue Option<String>) void {
+        if site == "" || self.ReadOnly() return
+        if valueValue.IsNone() {
+            const stmt = self.Prepare("DELETE FROM sites WHERE site = ?1 AND key = ?2")
+            discard stmt.BindText(1, site)
+            discard stmt.BindText(2, key)
+            discard stmt.Step()
+        } else {
+            const stmt = self.Prepare("INSERT INTO sites (site, key, value) VALUES (?1, ?2, ?3) ON CONFLICT(site, key) DO UPDATE SET value = ?3")
+            discard stmt.BindText(1, site)
+            discard stmt.BindText(2, key)
+            discard stmt.BindOptionalText(3, valueValue)
+            discard stmt.Step()
+        }
+        self.EmitSiteChanged(site, key)
+    }
+
+    fn AddDownload(self, name String, destination String, source String, size i64, stateValue String, error String) i64 {
+        if self.ReadOnly() return 0
+        const stmt = self.Prepare("INSERT INTO downloads (name, destination, source, size, state, error, finished)\n                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+        discard stmt.BindText(1, name)
+        discard stmt.BindText(2, destination)
+        discard stmt.BindText(3, source)
+        discard stmt.BindInt64(4, size)
+        discard stmt.BindText(5, stateValue)
+        discard stmt.BindText(6, error)
+        discard stmt.BindInt64(7, values.RealMicros() / 1000000)
+        discard stmt.Step()
+        const id = self.Db().LastInsertRowid()
+        const trim = self.Prepare("DELETE FROM downloads WHERE id NOT IN (SELECT id FROM downloads ORDER BY id DESC LIMIT ?1)")
+        discard trim.BindInt(1, StoreDownloadsKept())
+        discard trim.Step()
+        return id
+    }
+
+    fn Downloads(self) cells.List<StoredDownload> {
+        const stmt = self.Prepare("SELECT id, name, destination, source, size, state, error, finished FROM downloads ORDER BY id DESC")
+        var result = cells.Handles<StoredDownload>()
+        while stmt.Step() == sqlite.Row() {
+            result.Add(NewStoredDownload(stmt.ColumnInt64(0), cells.Or(stmt.ColumnText(1), ""), cells.Or(stmt.ColumnText(2), ""), cells.Or(stmt.ColumnText(3), ""), stmt.ColumnInt64(4), cells.Or(stmt.ColumnText(5), "done"), cells.Or(stmt.ColumnText(6), ""), stmt.ColumnInt64(7)))
+        }
+        return result.Copy()
+    }
+
+    fn RemoveDownload(self, id i64) void {
+        if self.ReadOnly() || id <= 0 return
+        const stmt = self.Prepare("DELETE FROM downloads WHERE id = ?1")
+        discard stmt.BindInt64(1, id)
+        discard stmt.Step()
+    }
+
+    fn SitesWith(self, key String, valueValue String) cells.List<String> {
+        const stmt = self.Prepare("SELECT site FROM sites WHERE key = ?1 AND value = ?2")
+        discard stmt.BindText(1, key)
+        discard stmt.BindText(2, valueValue)
+        var result = cells.Texts()
+        while stmt.Step() == sqlite.Row() {
+            result.Add(cells.OrEmpty(stmt.ColumnText(0)))
+        }
+        return result.Copy()
+    }
+}
+
+fn NoStore() Store { Store { cell = cells.NullCell<storeData>() } }
+
+fn storeFields() storeData {
+
+    storeData {
+        db = sqlite.NilDatabase()
+        readOnly = false
+        durable = true
+        historyChangedEvent = cells.NewSignal<bool>()
+        bookmarksChangedEvent = cells.NewSignal<bool>()
+        siteChangedEvent = cells.NewSignal<storeSiteChanged>()
+    }
+}
+
+fn freshStore() Store {
+
+    Store { cell = cells.NewCell(storeFields()) }
+}
+
+fn NewStore(path Option<String>, readOnly bool) Store {
+    const made = freshStore()
+    made.SetReadOnly(readOnly)
+    const flags = sqlite.OpenReadOnly() if readOnly else sqlite.OpenReadWrite() | sqlite.OpenCreate()
+    const target = cells.Or(path, ":memory:")
+    if !path.IsNone() && !readOnly {
+        discard values.MakeDirectories(values.DirectoryName(cells.OrEmpty(path)))
+    }
+    var made2 = sqlite.NilDatabase()
+    const code = sqlite.OpenV2(target, &made2, flags, "")
+    made.SetDb(made2.Clone())
+    if code != sqlite.Ok() {
+        values.Warn("Browser store " + target + ": " + (made.Db().Errmsg() if !made.Db().IsNull() else "open failed"))
+        var made3 = sqlite.NilDatabase()
+        const code2 = sqlite.OpenV2(":memory:", &made3, sqlite.OpenReadWrite() | sqlite.OpenCreate(), "")
+        made.SetDb(made3.Clone())
+        made.SetReadOnly(false)
+        made.SetDurable(false)
+    }
+    discard made.Db().BusyTimeout(2000)
+    if !made.ReadOnly() {
+        made.Exec("PRAGMA journal_mode=WAL")
+        made.Exec("PRAGMA synchronous=NORMAL")
+        made.Exec("CREATE TABLE IF NOT EXISTS history (\n                    url TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', visits INTEGER NOT NULL DEFAULT 0,\n                    last_visit INTEGER NOT NULL DEFAULT 0)")
+        made.Exec("CREATE TABLE IF NOT EXISTS bookmarks (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT, parent INTEGER NOT NULL DEFAULT 0,\n                    is_folder INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',\n                    position INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL DEFAULT 0)")
+        made.Exec("CREATE TABLE IF NOT EXISTS sites (\n                    site TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (site, key))")
+        made.Exec("CREATE TABLE IF NOT EXISTS downloads (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '', destination TEXT NOT NULL DEFAULT '',\n                    source TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'done',\n                    error TEXT NOT NULL DEFAULT '', finished INTEGER NOT NULL DEFAULT 0)")
+        made.Exec("CREATE INDEX IF NOT EXISTS history_last ON history (last_visit)")
+        made.Exec("CREATE INDEX IF NOT EXISTS bookmarks_parent ON bookmarks (parent, position)")
+        if !path.IsNone() {
+            discard gio.Chmod(cells.OrEmpty(path), 384)
+        }
+    }
+    made
+}
+
+fn StoreDownloadsKept() i32 { 200 }
+
+fn StoreRoot() i64 { 0 }
+
+fn StoreBookmarkColumns() String { "id, parent, is_folder, title, url, position" }
+
+fn StoreLikePattern(query String) String {
+    return "%" + values.Replaced(values.Replaced(values.Replaced(values.Down(cells.Strip(query)), "\\", "\\\\"), "%", "\\%"), "_", "\\_") + "%"
+}
+
+fn StoreRecordable(url Option<String>) bool {
+    if url.IsNone() return false
+    const scheme = AddressSchemeOf(cells.OrEmpty(url))
+    return cells.IsText(scheme, "http") || cells.IsText(scheme, "https") || cells.IsText(scheme, "file")
+}
