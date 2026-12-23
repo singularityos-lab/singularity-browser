@@ -1,0 +1,203 @@
+package browser
+
+import sinty.cells
+import sinty.sqlite
+import sinty.values
+import std.text as strings
+
+fn ledgerOf(path String, dataset String, writer String, scope String, administrator values.Octets) VaultLedger {
+    match NewVaultLedger(path, dataset, writer, scope, administrator) {
+        Ok(made): made.Clone()
+        Err(_): NoVaultLedger()
+    }
+}
+
+fn issued(administrator values.Octets, dataset String, epoch String, scope String, revision i64, devices cells.Map<String, values.Octets>, root values.Octets, retired cells.Set<String>) VaultRoster {
+    match VaultRosterIssue(administrator, dataset, epoch, scope, revision, devices, root, retired) {
+        Ok(made): made.Clone()
+        Err(_): NoVaultRoster()
+    }
+}
+
+fn recordOr(result Result<VaultRecord, values.Fault>) VaultRecord {
+    match result {
+        Ok(record): record.Clone()
+        Err(_): NoVaultRecord()
+    }
+}
+
+fn recordsOr(result Result<cells.List<VaultRecord>, values.Fault>) cells.List<VaultRecord> {
+    match result {
+        Ok(records): records.Clone()
+        Err(_): cells.Handles<VaultRecord>()
+    }
+}
+
+fn wireSequence(wire values.Octets) u64 {
+    const envelope = VaultEnvelopeParse(wire.Slice(68, wire.Size())) else { return 0 }
+    envelope.Sequence()
+}
+
+fn signedWire(root values.Octets, key values.Octets, dataset String, writer String, epoch String, scope String, sequence u64) values.Octets {
+    const envelope = VaultEnvelopeSeal(root, dataset, writer, epoch, scope, sequence, values.OctetsOfText("Synthetic untrusted record")) else { return values.NoOctets() }
+    const wire = values.OctetsOfText("SBS1")
+    wire.AddAll(VaultSign(key, envelope.Bytes()))
+    wire.AddAll(envelope.Bytes())
+    wire
+}
+
+fn holdsOctets(whole values.Octets, part values.Octets) bool {
+    for at in range(0, whole.Size() - part.Size() + 1, 1) {
+        if values.CompareBytes(whole, at, part, 0, part.Size()) == 0 return true
+    }
+    false
+}
+
+fn storeRecord(database sqlite.Database, id String, data values.Octets) bool {
+    var statement = sqlite.NilStatement()
+    if database.PrepareV2("UPDATE records SET data=?1 WHERE id=?2 AND direction=0", &statement) != sqlite.Ok() return false
+    discard statement.BindBlob(1, data.ToBytes())
+    discard statement.BindText(2, id)
+    statement.Step() == sqlite.Done()
+}
+
+test "vault ledger" {
+    const directory = testFolder()
+    const firstPath = testPath(directory, "first.sqlite")
+    const secondPath = testPath(directory, "second.sqlite")
+    const dataset = values.NewUuid()
+    const a = values.NewUuid()
+    const b = values.NewUuid()
+    const epoch = values.NewUuid()
+    const scope = digestText("synthetic account/default profile")
+    const admin = VaultSigningKey()
+    const administrator = VaultPublicKey(admin)
+    const aKey = VaultSigningKey()
+    const bKey = VaultSigningKey()
+    const root = VaultRandom(32)
+    const none = cells.TextSet()
+    const devices = cells.TextMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+    devices.Set(a, VaultPublicKey(aKey))
+    devices.Set(b, VaultPublicKey(bKey))
+    const roster = issued(admin, dataset, epoch, scope, 1, devices, root, none)
+    const first = ledgerOf(firstPath, dataset, a, scope, administrator)
+    const second = ledgerOf(secondPath, dataset, b, scope, administrator)
+    expect(failure(first.InstallRoster(roster)) == "")
+    expect(failure(second.InstallRoster(roster)) == "")
+    expect(failure(second.InstallRoster(roster)) == invalidData())
+    const wrongAdmin = VaultSigningKey()
+    expect(failure(second.InstallRoster(issued(wrongAdmin, dataset, epoch, scope, 2, devices, root, none))) == invalidData())
+    expect(failure(NewVaultLedger(firstPath, dataset, a, digestText("other account"), administrator)) == invalidData())
+    expect(failure(first.Reserve(bKey)) == permissionDenied())
+    const plain = values.OctetsOfText("Synthetic-password-do-not-store-plaintext https://private.example.invalid/history")
+    expect(failure(first.Stage(VaultRandom(32), aKey, plain)) == invalidData())
+    expect(recordsOr(first.Pending(false)).Size() == 0)
+    const staged = recordOr(first.Stage(root, aKey, plain))
+    expect(wireSequence(staged.Bytes()) == 1)
+    expect(recordsOr(first.Pending(false)).Size() == 1)
+    const sameDevice = ledgerOf(testPath(directory, "same-device.sqlite"), dataset, a, scope, administrator)
+    expect(failure(sameDevice.InstallRoster(roster)) == "")
+    expect(octetsOr(sameDevice.Receive(staged.Bytes(), root)).Equal(plain))
+    expect(wireSequence(recordOr(sameDevice.Stage(root, aKey, plain)).Bytes()) == 2)
+    expect(failure(first.Acknowledge(staged.IdValue(), "remote-1", values.OctetsOfText("wrong record"))) == invalidData())
+    expect(recordsOr(first.Pending(false)).Size() == 1)
+    expect(failure(second.Receive(staged.Bytes(), VaultRandom(32))) == invalidData())
+    expect(recordsOr(second.Pending(true)).Size() == 0)
+    expect(octetsOr(second.Receive(staged.Bytes(), root)).Equal(plain))
+    expect(failure(second.Receive(staged.Bytes(), root)) == invalidData())
+    const reopened = ledgerOf(secondPath, dataset, b, scope, administrator)
+    expect(failure(reopened.Receive(staged.Bytes(), root)) == invalidData())
+    expect(recordsOr(reopened.Pending(true)).Size() == 1)
+    const stagedCopy = NewVaultRecord(staged.IdValue(), staged.Bytes(), "")
+    expect(octetsOr(reopened.ReopenReceived(stagedCopy, root)).Equal(plain))
+    expect(failure(reopened.Applied(staged.IdValue())) == "")
+    expect(recordsOr(reopened.Pending(true)).Size() == 0)
+    expect(failure(reopened.ReopenReceived(stagedCopy, root)) == "GLib.IOError.NOT_FOUND")
+    expect(failure(first.Acknowledge(staged.IdValue(), "remote-1", staged.Bytes())) == "")
+    expect(recordsOr(first.Pending(false)).Size() == 0)
+    expect(recordsOr(first.Saved(false)).Size() == 1)
+    expect(recordsOr(reopened.Saved(true)).Size() == 1)
+    expect(octetsOr(first.ReopenSaved(recordsOr(first.Saved(false)).At(0), root, false)).Equal(plain))
+    expect(octetsOr(reopened.ReopenSaved(recordsOr(reopened.Saved(true)).At(0), root, true)).Equal(plain))
+    expect(failure(first.ReopenSaved(recordsOr(first.Saved(false)).At(0), VaultRandom(32), false)) == invalidData())
+
+    var stored = sqlite.NilDatabase()
+    expect(sqlite.Open(firstPath, &stored) == sqlite.Ok())
+    expect(storeRecord(stored, staged.IdValue(), flipped(staged.Bytes(), 0)))
+    expect(failure(first.ReopenSaved(recordsOr(first.Saved(false)).At(0), root, false)) == invalidData())
+    expect(storeRecord(stored, staged.IdValue(), staged.Bytes()))
+    expect(stored.Exec("CREATE TRIGGER reject_ack BEFORE UPDATE OF remote_id ON records BEGIN SELECT RAISE(FAIL,'Synthetic acknowledgement storage failure'); END") == sqlite.Ok())
+    const next = recordOr(first.Stage(root, aKey, plain))
+    expect(failure(first.Acknowledge(next.IdValue(), "remote-2", next.Bytes())) == "GLib.IOError.FAILED")
+    expect(recordsOr(first.Pending(false)).Size() == 1)
+    expect(recordsOr(first.Pending(false)).At(0).IdValue() == next.IdValue())
+    expect(stored.Exec("DROP TRIGGER reject_ack") == sqlite.Ok())
+    var incoming = sqlite.NilDatabase()
+    expect(sqlite.Open(secondPath, &incoming) == sqlite.Ok())
+    expect(incoming.Exec("CREATE TRIGGER reject_inbox BEFORE INSERT ON records WHEN NEW.direction=1 BEGIN SELECT RAISE(FAIL,'Synthetic inbox storage failure'); END") == sqlite.Ok())
+    expect(failure(reopened.Receive(next.Bytes(), root)) == "GLib.IOError.FAILED")
+    expect(recordsOr(reopened.Pending(true)).Size() == 0)
+    expect(incoming.Exec("DROP TRIGGER reject_inbox") == sqlite.Ok())
+    expect(octetsOr(reopened.Receive(next.Bytes(), root)).Equal(plain))
+    expect(failure(reopened.Receive(signedWire(root, bKey, dataset, a, epoch, scope, 900), root)) == invalidData())
+    expect(failure(reopened.Receive(signedWire(root, bKey, dataset, values.NewUuid(), epoch, scope, 900), root)) == permissionDenied())
+    expect(stored.Exec("CREATE TRIGGER reject_sequence BEFORE UPDATE OF sent ON counters BEGIN SELECT RAISE(FAIL,'Synthetic sequence storage failure'); END") == sqlite.Ok())
+    expect(failure(first.Reserve(aKey)) == "GLib.IOError.FAILED")
+    expect(stored.Exec("DROP TRIGGER reject_sequence") == sqlite.Ok())
+
+    const reserving = ledgerOf(firstPath, dataset, a, scope, administrator)
+    const reserved = reserving.Reserve(aKey) else 0
+    expect(reserved == 3)
+    const afterCrash = ledgerOf(firstPath, dataset, a, scope, administrator)
+    const after = recordOr(afterCrash.Stage(root, aKey, plain))
+    expect(wireSequence(after.Bytes()) == 4)
+    expect(octetsOr(reopened.Receive(after.Bytes(), root)).Equal(plain))
+    expect(recordsOr(afterCrash.Pending(false)).Size() == 2)
+
+    discard devices.Unset(a)
+    expect(strings.Contains(failureText(reopened.InstallRoster(issued(admin, dataset, epoch, scope, 2, devices, root, none))), "Device changes require"))
+    expect(reopened.Epoch() == epoch)
+    devices.Set(a, VaultPublicKey(bKey))
+    expect(strings.Contains(failureText(reopened.InstallRoster(issued(admin, dataset, epoch, scope, 2, devices, root, none))), "Device changes require"))
+    devices.Set(a, VaultPublicKey(aKey))
+    expect(strings.Contains(failureText(reopened.InstallRoster(issued(admin, dataset, epoch, scope, 2, devices, VaultRandom(32), none))), "changed root key requires"))
+    devices.Set(values.NewUuid(), VaultPublicKey(wrongAdmin))
+    expect(strings.Contains(failureText(reopened.InstallRoster(issued(admin, dataset, epoch, scope, 2, devices, root, none))), "Device changes require"))
+
+    devices.Clear()
+    devices.Set(b, VaultPublicKey(bKey))
+    const revokedRecord = recordOr(afterCrash.Stage(root, aKey, plain))
+    const rotated = values.NewUuid()
+    const rotatedRoot = VaultRandom(32)
+    const retired = cells.TextSet()
+    discard retired.Add(epoch)
+    expect(strings.Contains(failureText(reopened.InstallRoster(issued(admin, dataset, rotated, scope, 3, devices, root, retired))), "requires a new root key"))
+    expect(reopened.Epoch() == epoch)
+    expect(strings.Contains(failureText(reopened.InstallRoster(issued(admin, dataset, rotated, scope, 3, devices, rotatedRoot, none))), "must retire the previous"))
+    expect(failure(reopened.InstallRoster(issued(admin, dataset, rotated, scope, 3, devices, rotatedRoot, retired))) == "")
+    const isRetired = reopened.IsRetired(epoch) else false
+    expect(isRetired)
+    expect(failure(reopened.Receive(revokedRecord.Bytes(), root)) == invalidData())
+    expect(failure(reopened.Receive(signedWire(rotatedRoot, aKey, dataset, a, rotated, scope, 1), rotatedRoot)) == permissionDenied())
+    expect(failure(reopened.Receive(after.Bytes(), root)) == invalidData())
+    const rotatedRecord = recordOr(reopened.Stage(rotatedRoot, bKey, plain))
+    const rotatedWire = rotatedRecord.Bytes()
+    expect(rejected(rotatedWire.Slice(68, rotatedWire.Size()), root, dataset, rotated, scope, 0))
+    expect(failure(reopened.Receive(rotatedWire, root)) == invalidData())
+    expect(octetsOr(reopened.Receive(rotatedWire, rotatedRoot)).Equal(plain))
+    expect(octetsOr(reopened.ReopenReceived(NewVaultRecord(next.IdValue(), next.Bytes(), ""), root)).Equal(plain))
+    expect(failure(reopened.InstallRoster(issued(admin, dataset, epoch, scope, 4, devices, rotatedRoot, none))) == invalidData())
+    expect(strings.Contains(failureText(reopened.InstallRoster(issued(admin, dataset, rotated, scope, 4, devices, rotatedRoot, none))), "policy cannot be removed"))
+    const persisted = ledgerOf(secondPath, dataset, b, scope, administrator)
+    expect(persisted.Epoch() == rotated)
+    expect(octetsOr(persisted.ReopenSaved(stagedCopy, root, true)).Equal(plain))
+    expect(failure(persisted.Receive(rotatedWire, rotatedRoot)) == invalidData())
+    for path in [firstPath, secondPath] {
+        const raw = octetsOr(values.ReadFile(path))
+        expect(raw.Size() > 0)
+        expect(!holdsOctets(raw, plain))
+        expect(!holdsOctets(raw, values.OctetsOfText("Synthetic-password-do-not-store-plaintext")))
+        expect(!holdsOctets(raw, values.OctetsOfText("https://private.example.invalid/history")))
+    }
+    ExtensionManagerRemoveTree(directory)
+}

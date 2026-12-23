@@ -1,0 +1,9 @@
+format foundation.package/v1
+name singularity-browser
+version 0.1.0
+language 1
+fcs strict
+target linux
+source src
+dependency browser 0.1.0 path ../browser
+dependency sinty.i18n 0.1.6 path ../../libsinty-own/repo/i18n

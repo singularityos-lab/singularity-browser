@@ -1,0 +1,9 @@
+package main
+
+import browser
+import sinty.i18n
+
+fn main(args [String]) i32 {
+    i18n.SetLocale("singularity-browser", i18n.ProgramLocaleDirectory())
+    browser.Main("singularity-browser", args)
+}

@@ -1,2 +1,8 @@
+option('foundation_binary', type: 'string', value: '',
+  description: 'Install this Foundation build of Browser')
+option('foundation_mcp', type: 'string', value: '',
+  description: 'Install this Foundation build of the Browser automation server')
+option('legacy_vala', type: 'boolean', value: false,
+  description: 'Build the legacy Vala implementation for comparison')
 option('iride', type: 'feature', value: 'disabled',
   description: 'Compile the Iride icon next to its SVG')

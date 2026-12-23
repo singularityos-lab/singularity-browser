@@ -1,0 +1,289 @@
+package main
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.numeric
+import sinty.streams
+import sinty.values
+import sit.gio
+import std.format
+import std.text
+
+extern c fn pauseMicros(amount u32) i32 as usleep
+
+/// Waits without doing anything else.
+fn pause(milliseconds u32) void {
+    // SAFETY: usleep takes a number and touches no memory.
+    unsafe { discard pauseMicros(milliseconds * 1000) }
+}
+
+fn driverFault(message String) values.Fault { values.NewFault("Singularity.Apps.Browser.WebDriverError.FAILED", message) }
+
+/// The member that holds the reference of an element in WebDriver.
+fn ElementKey() String { "element-6066-11e4-a52e-4f735466cecf" }
+
+struct httpReply {
+    Status i32
+    Body String
+}
+
+fn headerValue(line String, name String) Option<String> {
+    const at = cells.IndexOf(line, ":", 0)
+    if at < 0 || values.AsciiDown(cells.Substring(line, 0, at)) != name return .None
+    .Some(cells.Strip(cells.Substring(line, at + 1, -1)))
+}
+
+fn readChunks(input streams.InputStream) Result<values.Octets, values.Fault> {
+    const body = values.NewOctets(0)
+    while true {
+        const line = input.ReadLine(streams.NoCancellable()) else fault { return .Err(fault) }
+        const size = hexSize(cells.OrEmpty(line))
+        if size <= 0 return .Ok(body)
+        const piece = input.ReadExactly(size, streams.NoCancellable()) else fault { return .Err(fault) }
+        body.AddAll(piece)
+        const ending = input.ReadLine(streams.NoCancellable()) else fault { return .Err(fault) }
+        discard ending
+    }
+    .Ok(body)
+}
+
+/// Reads the size in front of a chunk, or 0 when there is none.
+fn hexSize(line String) i32 {
+    const given = values.OctetsOfText(line)
+    var total = 0
+    for at in range(0, given.Size(), 1) {
+        const digit = hexDigit(given.At(at))
+        if digit < 0 || total > 100000000 return total
+        total = total * 16 + digit
+    }
+    total
+}
+
+fn hexDigit(byte u8) i32 {
+    if byte >= 48 && byte <= 57 return i32.From(byte) - 48
+    if byte >= 97 && byte <= 102 return i32.From(byte) - 87
+    if byte >= 65 && byte <= 70 return i32.From(byte) - 55
+    -1
+}
+
+/// Sends one request to an http address of this computer and reads the answer.
+fn sendRequest(address String, method String, path String, body String) Result<httpReply, values.Fault> {
+    const plain = cells.Substring(address, 7, -1) if text.StartsWith(address, "http://") else text.Copy(address)
+    const slash = cells.IndexOf(plain, "/", 0)
+    const host = plain if slash < 0 else cells.Substring(plain, 0, slash)
+    const base = "" if slash < 0 else cells.Substring(plain, slash, -1)
+    const colon = cells.LastIndexOf(host, ":")
+    const port = numeric.ParseInt(cells.Substring(host, colon + 1, -1)) if colon > 0 else 80
+    const name = cells.Substring(host, 0, colon) if colon > 0 else text.Copy(host)
+    const client = streams.NewSocketClient()
+    client.SetTimeout(120)
+    const link = client.ConnectToHost(name, values.UshortOfI32(port), streams.NoCancellable()) else fault { return .Err(fault) }
+    const data = values.OctetsOfText(body)
+    var head = method + " " + base + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n"
+    if body != "" { head += "Content-Type: application/json\r\n" }
+    if body != "" || method == "POST" { head += "Content-Length: " + format.I32(data.Size()) + "\r\n" }
+    const asking = values.OctetsOfText(head + "\r\n")
+    asking.AddAll(data)
+    const sent = link.Output().Send(asking, streams.NoCancellable()) else fault { return .Err(fault) }
+    discard sent
+    readReply(link.Input())
+}
+
+fn readReply(input streams.InputStream) Result<httpReply, values.Fault> {
+    const first = input.ReadLine(streams.NoCancellable()) else fault { return .Err(fault) }
+    const words = cells.Split(cells.OrEmpty(first), " ", 0)
+    if words.Size() < 2 return .Err(driverFault("Connection terminated unexpectedly"))
+    const status = numeric.ParseInt(words.At(1))
+    var length = -1
+    var chunked = false
+    while true {
+        const read = input.ReadLine(streams.NoCancellable()) else fault { return .Err(fault) }
+        const line = cells.Strip(cells.OrEmpty(read))
+        if line == "" break
+        match headerValue(line, "content-length") {
+            Some(found): { length = numeric.ParseInt(found) }
+            None: {}
+        }
+        match headerValue(line, "transfer-encoding") {
+            Some(found): { chunked = values.AsciiDown(found) == "chunked" }
+            None: {}
+        }
+    }
+    const body = readBody(input, length, chunked) else fault { return .Err(fault) }
+    .Ok(httpReply { Status = status Body = body.ToText() })
+}
+
+fn readBody(input streams.InputStream, length i32, chunked bool) Result<values.Octets, values.Fault> {
+    if chunked return readChunks(input)
+    if length >= 0 return input.ReadExactly(length, streams.NoCancellable())
+    input.ReadToEnd(streams.NoCancellable())
+}
+
+struct driverState {
+    endpoint String
+    hidden bool
+    driver streams.Subprocess
+    session String
+}
+
+/// Speaks WebDriver with the browser, and starts the driver when no address is given.
+struct WebDriverClient {
+    state cells.Cell<driverState>
+
+    fn Clone(self) WebDriverClient { WebDriverClient { state = self.state.Clone() } }
+
+    fn Endpoint(self) String { cells.Read(self.state, fn(state driverState) String { text.Copy(state.endpoint) }) }
+
+    fn setEndpoint(self, value String) void { self.state.Edit(fn(&state driverState) void capture(value) { state.endpoint = text.Copy(value) }) }
+
+    fn hidden(self) bool { cells.Read(self.state, fn(state driverState) bool { state.hidden }) }
+
+    /// Keeps pages from seeing that they are driven.
+    fn SetHidden(self, value bool) void { self.state.Edit(fn(&state driverState) void capture(value) { state.hidden = value }) }
+
+    fn driver(self) streams.Subprocess { cells.Read(self.state, fn(state driverState) streams.Subprocess { state.driver.Clone() }) }
+
+    fn setDriver(self, value streams.Subprocess) void { self.state.Edit(fn(&state driverState) void capture(value) { state.driver = value.Clone() }) }
+
+    fn sessionId(self) String { cells.Read(self.state, fn(state driverState) String { text.Copy(state.session) }) }
+
+    fn setSession(self, value String) void { self.state.Edit(fn(&state driverState) void capture(value) { state.session = text.Copy(value) }) }
+
+    /// Ends the session and the driver that was started for it.
+    fn Close(self) void {
+        const id = self.sessionId()
+        if id != "" {
+            match self.Request("DELETE", "/session/" + id, "") {
+                Ok(_): {}
+                Err(_): {}
+            }
+            self.setSession("")
+        }
+        const driver = self.driver()
+        if !driver.IsNull() {
+            driver.ForceExit()
+            self.setDriver(streams.NoSubprocess())
+        }
+    }
+
+    fn startDriver(self) Result<bool, values.Fault> {
+        const path = driverPath()
+        if path == "" return .Err(driverFault("singularity-webdriver is not installed"))
+        const port = streams.FreePort() else fault { return .Err(fault) }
+        const launcher = streams.NewSubprocessLauncher(streams.StdoutSilence() + streams.StderrSilence())
+        if self.hidden() { launcher.Setenv("FOTONE_AUTOMATION_HIDDEN", "1", true) }
+        const runtime = cells.OrEmpty(values.EnvironmentText("XDG_RUNTIME_DIR"))
+        if values.EnvironmentText("WAYLAND_DISPLAY").IsNone() && values.FileExists(values.JoinPath([runtime, "wayland-0"])) {
+            launcher.Setenv("WAYLAND_DISPLAY", "wayland-0", true)
+        }
+        const number = format.I32(port)
+        const driver = launcher.Spawnv(cells.TextsOf([path, "--port=" + number])) else fault { return .Err(fault) }
+        self.setDriver(driver)
+        self.setEndpoint("http://127.0.0.1:" + number)
+        for _attempt in range(0, 100, 1) {
+            match self.Request("GET", "/status", "") {
+                Ok(_): { return .Ok(true) }
+                Err(_): pause(100)
+            }
+        }
+        .Err(driverFault("singularity-webdriver did not start"))
+    }
+
+    /// Sends a request to the driver and returns the value it answers.
+    fn Request(self, method String, path String, body String) Result<jsondoc.Node, values.Fault> {
+        const sent = "{}" if body == "" && method == "POST" else text.Copy(body)
+        const reply = sendRequest(self.Endpoint(), method, path, sent) else fault { return .Err(fault) }
+        const root = jsondoc.Parse(reply.Body) else problem { return .Err(driverFault(problem)) }
+        const status = "HTTP " + format.I32(reply.Status)
+        if root.GetNodeType() != jsondoc.NodeType.Object return .Err(driverFault("WebDriver " + method + " " + path + ": " + status))
+        const answer = root.GetObject().GetMember("value") if root.GetObject().HasMember("value") else jsondoc.NoNode()
+        if reply.Status < 400 return .Ok(answer)
+        if answer.GetNodeType() != jsondoc.NodeType.Object return .Err(driverFault(status))
+        const told = answer.GetObject().GetStringMemberWithDefault("message", "")
+        .Err(driverFault(told if told != "" else answer.GetObject().GetStringMemberWithDefault("error", status)))
+    }
+
+    /// Returns the session, opening it the first time.
+    fn Session(self) Result<String, values.Fault> {
+        if self.sessionId() != "" return .Ok(self.sessionId())
+        if self.Endpoint() == "" {
+            const started = self.startDriver() else fault { return .Err(fault) }
+            discard started
+        }
+        const always = jsondoc.NewObject()
+        always.SetStringMember("pageLoadStrategy", "normal")
+        const caps = jsondoc.NewObject()
+        caps.SetObjectMember("alwaysMatch", always)
+        const body = jsondoc.NewObject()
+        body.SetObjectMember("capabilities", caps)
+        const answer = self.Request("POST", "/session", objectText(body)) else fault { return .Err(fault) }
+        if answer.GetNodeType() != jsondoc.NodeType.Object return .Err(driverFault("WebDriver did not open a session"))
+        const id = answer.GetObject().GetStringMemberWithDefault("sessionId", "")
+        self.setSession(id)
+        .Ok(id)
+    }
+
+    /// Sends a request inside the session.
+    fn Call(self, method String, path String, body String) Result<jsondoc.Node, values.Fault> {
+        const id = self.Session() else fault { return .Err(fault) }
+        self.Request(method, "/session/" + id + path, body)
+    }
+
+    /// Runs a script in the page.
+    fn Execute(self, script String, arguments jsondoc.Array) Result<jsondoc.Node, values.Fault> {
+        const body = jsondoc.NewObject()
+        body.SetStringMember("script", script)
+        body.SetArrayMember("args", arguments)
+        self.Call("POST", "/execute/sync", objectText(body))
+    }
+
+    /// Returns the reference of the first element a selector finds.
+    fn Find(self, selector String) Result<String, values.Fault> {
+        const body = jsondoc.NewObject()
+        body.SetStringMember("using", "css selector")
+        body.SetStringMember("value", selector)
+        const found = self.Call("POST", "/element", objectText(body)) else fault { return .Err(fault) }
+        .Ok(found.GetObject().GetStringMember(ElementKey()))
+    }
+
+    /// Performs keyboard or pointer actions.
+    fn Actions(self, sources jsondoc.Array) Result<bool, values.Fault> {
+        const body = jsondoc.NewObject()
+        body.SetArrayMember("actions", sources)
+        const done = self.Call("POST", "/actions", objectText(body)) else fault { return .Err(fault) }
+        discard done
+        const released = self.Call("DELETE", "/actions", "") else fault { return .Err(fault) }
+        discard released
+        .Ok(true)
+    }
+}
+
+fn NewWebDriverClient(endpoint String) WebDriverClient {
+    WebDriverClient { state = cells.NewCell<driverState>(driverState {
+        endpoint = text.Copy(endpoint)
+        hidden = false
+        driver = streams.NoSubprocess()
+        session = ""
+    }) }
+}
+
+/// Returns the object that names an element in a request.
+fn ElementReference(id String) jsondoc.Object {
+    const made = jsondoc.NewObject()
+    made.SetStringMember(ElementKey(), id)
+    made
+}
+
+fn objectText(value jsondoc.Object) String { jsondoc.ToString(jsondoc.ObjectNode(value), false) }
+
+/// Returns the driver next to this program, or the installed one.
+fn driverPath() String {
+    match gio.FileReadLink("/proc/self/exe") {
+        Ok(program): {
+            const beside = values.JoinPath([gio.PathDirname(program), "singularity-webdriver"])
+            if values.IsExecutable(beside) return beside
+        }
+        Err(_): {}
+    }
+    gio.FindProgramInPath("singularity-webdriver")
+}

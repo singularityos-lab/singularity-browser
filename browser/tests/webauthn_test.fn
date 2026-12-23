@@ -1,0 +1,90 @@
+package browser
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.values
+import std.text as strings
+
+fn responseOf(json String) jsondoc.Object { parsedObject(json).GetObjectMember("response") }
+
+fn decoded(owner jsondoc.Object, member String) values.Octets { octetsOr(Base64UrlDecode(owner.GetStringMember(member))) }
+
+test "relying party rules" {
+    expect(WebAuthnCoreRpMatches("https://github.com", "github.com"))
+    expect(WebAuthnCoreRpMatches("https://accounts.google.com", "google.com"))
+    expect(!WebAuthnCoreRpMatches("https://github.com", "evil.com"))
+    expect(!WebAuthnCoreRpMatches("https://notgithub.com", "github.com"))
+    expect(!WebAuthnCoreRpMatches("https://a.com", "com"))
+    expect(WebAuthnCoreOriginAllowed("https://github.com"))
+    expect(WebAuthnCoreOriginAllowed("http://localhost:8080"))
+    expect(!WebAuthnCoreOriginAllowed("http://github.com"))
+}
+
+test "register and sign" {
+    const create = parsedObject("{\"rp\":{\"id\":\"example.test\",\"name\":\"Example\"},\"user\":{\"id\":\"dXNlci0x\",\"name\":\"ann\",\"displayName\":\"Ann\"},\"challenge\":\"Y2hhbGxlbmdl\",\"pubKeyCredParams\":[{\"type\":\"public-key\",\"alg\":-7}]}")
+    expect(WebAuthnCoreSupportsEs256(create))
+    const rp = WebAuthnCoreRpIdForCreate(create, "https://login.example.test")
+    expect(rp == "example.test")
+    const passkey = WebAuthnCoreNewPasskey(create, rp, "default") else {
+        expect(false)
+        return
+    }
+    expect(passkey.UserName() == "ann")
+    expect(passkey.CredentialId().Size() == 32)
+    const registered = responseOf(textOr(WebAuthnCoreRegistration(passkey, "Y2hhbGxlbmdl", "https://login.example.test", true)))
+    const client = parsedObject(decoded(registered, "clientDataJSON").Text())
+    expect(client.GetStringMember("type") == "webauthn.create")
+    expect(client.GetStringMember("challenge") == "Y2hhbGxlbmdl")
+    expect(client.GetStringMember("origin") == "https://login.example.test")
+    const attestation = cborOr(NewCborReader(decoded(registered, "attestationObject")).Read(0))
+    expect(attestation.Lookup("fmt").Str() == "none")
+    const auth = attestation.Lookup("authData").Data()
+    expect(auth.Slice(0, 32).Equal(WebAuthnCoreDigest(values.OctetsOfText("example.test"))))
+    expect((auth.At(32) & WebAuthnCoreFlagAt()) != 0)
+    expect((auth.At(32) & WebAuthnCoreFlagUv()) != 0)
+    expect((auth.At(32) & WebAuthnCoreFlagUp()) != 0)
+    expect(auth.At(53) == 0 && auth.At(54) == 32)
+    expect(auth.Slice(55, 87).Equal(passkey.CredentialId()))
+    const cose = cborOr(NewCborReader(auth.Slice(87, auth.Size())).Read(0))
+    expect(cose.LookupInt(1).Number() == 2)
+    expect(cose.LookupInt(3).Number() == -7)
+    expect(cose.LookupInt(-1).Number() == 1)
+    const point = cose.LookupInt(-2).Data().Copy()
+    point.AddAll(cose.LookupInt(-3).Data())
+    expect(point.Size() == 64)
+    const parsed = octetsOr(WebAuthnCorePointFromAuthData(auth))
+    expect(parsed.Equal(point))
+    const der = PasskeyPublicDer(passkey.PrivateKey())
+    expect(WebAuthnCoreSpkiFromPoint(parsed).Equal(der))
+    expect(Base64UrlEncode(der) == registered.GetStringMember("publicKey"))
+    const ids = cells.Handles<String>()
+    ids.Add(Base64UrlEncode(passkey.CredentialId()))
+    ids.Add("AQID")
+    expect(WebAuthnCorePackIds(ids).Size() == 2 + 32 + 2 + 3)
+
+    const assertion = responseOf(textOr(WebAuthnCoreAssertion(passkey, "bG9naW4", "https://login.example.test", true)))
+    const assertedAuth = decoded(assertion, "authenticatorData")
+    expect(assertedAuth.Size() == 37)
+    expect((assertedAuth.At(32) & WebAuthnCoreFlagAt()) == 0)
+    const assertedClient = decoded(assertion, "clientDataJSON").Text()
+    expect(parsedObject(assertedClient).GetStringMember("type") == "webauthn.get")
+    const signature = decoded(assertion, "signature")
+    const signed = WebAuthnCoreSignedPayload(assertedAuth, assertedClient)
+    expect(PasskeyVerify(point, signed, signature))
+    expect(!PasskeyVerify(point, flipped(signed, 0), signature))
+    expect(Base64UrlEncode(decoded(assertion, "userHandle")) == "dXNlci0x")
+}
+
+test "other algorithms are refused" {
+    expect(!WebAuthnCoreSupportsEs256(parsedObject("{\"pubKeyCredParams\":[{\"type\":\"public-key\",\"alg\":-257}]}")))
+}
+
+test "cbor round trip" {
+    const bytes = NewCborWriter().Map(2).Integer(-300).Text("x").Text("k").Array(2).Integer(70000).Boolean(true).Finish()
+    const read = cborOr(NewCborReader(bytes).Read(0))
+    expect(read.LookupInt(-300).Str() == "x")
+    const items = read.Lookup("k").Items()
+    expect(items.Size() == 2)
+    expect(items.At(0).Number() == 70000)
+    expect(items.At(1).Number() == 21)
+}

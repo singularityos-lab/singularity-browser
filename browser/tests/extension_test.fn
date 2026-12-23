@@ -1,0 +1,96 @@
+package browser
+
+import sinty.cells
+import sinty.values
+import std.text as strings
+
+fn sampleId() String { "fhmbhiijhbomemmnplallbapihljmpaj" }
+
+fn sample() values.Octets { octetsOr(values.ReadFile(fixturePath("sample.crx"))) }
+
+fn crxFault(kind String) String { "Singularity.Apps.Browser.CrxError." + kind }
+
+test "crx package" {
+    const crx = CrxParse(sample(), .None) else {
+        expect(false)
+        return
+    }
+    expect(crx.IdValue() == sampleId())
+    expect(crx.Archive().Size() > 0)
+    expect(failure(CrxParse(sample(), .Some(sampleId()))) == "")
+    expect(failure(CrxParse(sample(), .Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))) == crxFault("MISMATCH"))
+    const whole = sample()
+    expect(failure(CrxParse(flipped(whole, whole.Size() - 30), .None)) == crxFault("UNSIGNED"))
+    const other = values.OctetsOfText("PK")
+    other.Add(3)
+    other.Add(4)
+    other.AddText(" not a crx")
+    expect(failure(CrxParse(other, .None)) == crxFault("INVALID"))
+    expect(CrxIsValidId(sampleId()))
+    expect(!CrxIsValidId("fhmbhiijhbomemmnplallbapihljmpaz"))
+    expect(!CrxIsValidId("short"))
+}
+
+test "safe archive paths" {
+    expect(cells.IsText(ZipArchiveSafePath("a/b.js"), "a/b.js"))
+    expect(cells.IsText(ZipArchiveSafePath("./a//b.js"), "a/b.js"))
+    expect(ZipArchiveSafePath("../evil").IsNone())
+    expect(ZipArchiveSafePath("a/../../evil").IsNone())
+    expect(ZipArchiveSafePath("/etc/passwd").IsNone())
+    expect(ZipArchiveSafePath("a\\..\\evil").IsNone())
+    expect(ZipArchiveSafePath("").IsNone())
+}
+
+test "install an extension" {
+    const root = testFolder()
+    const manager = NewExtensionManager(root)
+    const extension = manager.Install(sample(), .Some(sampleId())) else {
+        expect(false)
+        return
+    }
+    expect(extension.IdValue() == sampleId())
+    expect(extension.Name() == "Sample Extension")
+    expect(extension.Description() == "A sample")
+    expect(extension.Version() == "1.2.0")
+    expect(extension.ManifestVersion() == 3)
+    expect(cells.IsText(extension.BackgroundWorker(), "background.js"))
+    expect(cells.IsText(extension.Popup(), "popup.html"))
+    expect(extension.HasPermission("storage"))
+    expect(extension.HostPermissions().Size() == 1)
+    expect(extension.ContentScripts().Size() == 1)
+    expect(extension.ContentScripts().At(0).RunAt() == "document_end")
+    expect(cells.IsText(extension.IconFor(32), "icon48.png"))
+    expect(cells.IsText(extension.IconFor(256), "icon128.png"))
+    const folder = testPath(root, sampleId())
+    expect(values.IsRegularFile(testPath(folder, "content.js")))
+    expect(textOr(extension.Resolve("/popup.html")) == testPath(folder, "popup.html"))
+    expect(failure(extension.Resolve("../state.json")) != "")
+
+    expect(manager.IsEnabled(sampleId()))
+    manager.SetEnabled(sampleId(), false)
+    const reopened = NewExtensionManager(root)
+    expect(!reopened.GetExtension(sampleId()).IsNull())
+    expect(!reopened.IsEnabled(sampleId()))
+
+    expect(failure(manager.Install(sample(), .Some(sampleId()))) == "")
+    expect(failure(manager.Uninstall(sampleId())) == "")
+    expect(manager.GetExtension(sampleId()).IsNull())
+    expect(!values.FileExists(folder))
+    ExtensionManagerRemoveTree(root)
+}
+
+test "store addresses" {
+    const id = "ddkjiahejlhfcafbddmgiahcphecmpfh"
+    expect(cells.IsText(ExtensionManagerIdFromStoreUrl("https://chromewebstore.google.com/detail/ublock-origin-lite/" + id), id))
+    expect(cells.IsText(ExtensionManagerIdFromStoreUrl("https://chromewebstore.google.com/detail/" + id + "?hl=it"), id))
+    expect(ExtensionManagerIdFromStoreUrl("https://evil.example/detail/" + id).IsNone())
+    expect(strings.Contains(ExtensionManagerUpdateUrl(id), "id%3D" + id + "%26uc"))
+}
+
+test "extension versions" {
+    expect(ExtensionValidVersion("1.2.3.4"))
+    expect(!ExtensionValidVersion("1.2.3.4.5"))
+    expect(!ExtensionValidVersion("1.x"))
+    expect(ExtensionCompareVersions("1.10", "1.9") > 0)
+    expect(ExtensionCompareVersions("2", "2.0.0") == 0)
+}

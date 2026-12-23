@@ -1,0 +1,4 @@
+format foundation.workspace/v1
+member browser browser library
+member singularity-browser singularity-browser
+member singularity-browser-mcp singularity-browser-mcp

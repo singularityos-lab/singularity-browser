@@ -1,221 +1,258 @@
-project('singularity-browser', ['vala', 'c'],
+project('singularity-browser', 'c',
   version: '0.1.0',
-  meson_version: '>= 0.59.0'
+  meson_version: '>= 1.0.0'
 )
 
 i18n = import('i18n')
-gnome = import('gnome')
 add_project_arguments('-DGETTEXT_PACKAGE="singularity-browser"', language: 'c')
 subdir('po')
 
-gtk_dep     = dependency('sit-1')
-gee_dep     = dependency('gee-0.8')
-json_dep    = dependency('json-glib-1.0')
-xml_dep     = dependency('libxml-2.0')
-sqlite_dep  = dependency('sqlite3')
-soup_dep    = dependency('libsoup-3.0')
-webview_dep = dependency('sit-web-view')
-secret_dep  = dependency('libsecret-1')
-gnutls_dep  = dependency('gnutls')
-polkit_dep  = dependency('polkit-gobject-1')
-fido_dep    = dependency('libfido2')
-poppler_dep = dependency('poppler-glib')
-math_dep    = meson.get_compiler('c').find_library('m', required: true)
-gio_unix_dep = dependency('gio-unix-2.0')
-
-libsingularity_dep = dependency('singularity-1.0',
-  fallback: ['libsingularity', 'libsingularity_dep']
-)
-
-if not meson.is_subproject() and libsingularity_dep.type_name() == 'internal'
-  libsingularity_vapi_dir = join_paths(meson.project_build_root(), 'subprojects', 'libsingularity')
-  add_project_arguments(['--vapidir=' + libsingularity_vapi_dir], language: 'vala')
-endif
-
-fido_lib    = static_library('browser-fido', 'src/fido_device.c', dependencies: [dependency('glib-2.0'), fido_dep])
-
 app_id = 'dev.sinty.browser'
 
-resources = gnome.compile_resources(
-  'singularity-browser-resources',
-  'resources/dev.sinty.browser.gresource.xml',
-  source_dir: 'resources'
-)
+if get_option('legacy_vala')
+  add_languages('vala', native: false)
+  gnome = import('gnome')
 
-core = files(
-  'src/address.vala',
-  'src/util.vala',
-  'src/store.vala',
-  'src/bookmark_import.vala',
-  'src/filter_compiler.vala',
-  'src/reader.vala',
-)
+  gtk_dep     = dependency('sit-1')
+  gee_dep     = dependency('gee-0.8')
+  json_dep    = dependency('json-glib-1.0')
+  xml_dep     = dependency('libxml-2.0')
+  sqlite_dep  = dependency('sqlite3')
+  soup_dep    = dependency('libsoup-3.0')
+  webview_dep = dependency('sit-web-view')
+  secret_dep  = dependency('libsecret-1')
+  gnutls_dep  = dependency('gnutls')
+  polkit_dep  = dependency('polkit-gobject-1')
+  fido_dep    = dependency('libfido2')
+  poppler_dep = dependency('poppler-glib')
+  math_dep    = meson.get_compiler('c').find_library('m', required: true)
+  gio_unix_dep = dependency('gio-unix-2.0')
 
-executable('singularity-browser',
-  core + files(
-    'src/main.vala',
-    'src/services.vala',
-    'src/profile.vala',
-    'src/content_blocker.vala',
-    'src/keyring.vala',
-    'src/passwords.vala',
-    'src/passkey_crypto.vapi',
-    'src/passkey_crypto.c',
-    'src/webauthn.vala',
-    'src/webauthn_ui.vala',
-    'src/fido_device.vapi',
-    'src/cable_crypto.vapi',
-    'src/cable_crypto.c',
-    'src/cable.vala',
-    'src/cable_session.vala',
-    'src/vault_crypto.vapi',
-    'src/vault_crypto.c',
-    'src/vault_envelope.vala',
-    'src/vault_roster.vala',
-    'src/vault_ledger.vala',
-    'src/vault_dataset.vala',
-    'src/vault_keys.vala',
-    'src/vault_sync.vala',
-    'src/vault_bridge.vala',
-    'src/vault_enrollment.vala',
-    'src/vault_transport.vala',
-    'src/extension_crypto.vapi',
-    'src/extension_crypto.c',
-    'src/crx.vala',
-    'src/zip_archive.vala',
-    'src/extension.vala',
-    'src/extension_manager.vala',
-    'src/extension_host.vala',
-    'src/extension_ui.vala',
-    'src/downloads.vala',
-    'src/pages.vala',
-      'src/one_time_code.vala',
-    'src/tab.vala',
-    'src/together.vala',
-    'src/collab_bus.vala',
-    'src/sketch.vala',
-    'src/tile.vala',
-    'src/url_bubble.vala',
-    'src/webapps.vala',
-    'src/print.vala',
-    'src/search_provider.vala',
-    'src/window.vala',
-    'src/app.vala',
-    'src/agent_intents.vala',
-    'src/automation.vala',
-  ) + resources,
-  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, soup_dep, webview_dep,
-                 secret_dep, poppler_dep, math_dep, gio_unix_dep, libsingularity_dep, gnutls_dep, polkit_dep],
-  link_with: fido_lib,
-  include_directories: include_directories('src'),
-  install: true,
-  install_rpath: get_option('prefix') / get_option('libdir')
-)
+  libsingularity_dep = dependency('singularity-1.0',
+    fallback: ['libsingularity', 'libsingularity_dep']
+  )
 
-browser_test = executable('browser-test',
-  core + files('tests/browser_test.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, math_dep],
-)
-foreach suite : ['address', 'store', 'import', 'filters', 'reader']
-  test(suite, browser_test,
-    args: ['-p', '/' + suite],
-    env: ['TMPDIR=' + meson.current_build_dir(), 'BROWSER_FIXTURES=' + meson.current_source_dir() / 'tests' / 'fixtures'])
-endforeach
+  if not meson.is_subproject() and libsingularity_dep.type_name() == 'internal'
+    libsingularity_vapi_dir = join_paths(meson.project_build_root(), 'subprojects', 'libsingularity')
+    add_project_arguments(['--vapidir=' + libsingularity_vapi_dir], language: 'vala')
+  endif
 
-filter_check = executable('filter-webkit-check',
-  core + files('tests/filter_webkit_check.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, webview_dep, math_dep],
-)
-test('filters-webkit', filter_check,
-  env: ['TMPDIR=' + meson.current_build_dir(), 'BROWSER_FIXTURES=' + meson.current_source_dir() / 'tests' / 'fixtures'],
-  timeout: 120)
+  fido_lib    = static_library('browser-fido', 'legacy/src/fido_device.c', dependencies: [dependency('glib-2.0'), fido_dep])
 
-password_check = executable('password-webkit-check',
-  core + files('src/keyring.vala', 'src/passwords.vala', 'tests/password_webkit_check.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, webview_dep, soup_dep, secret_dep, math_dep],
-)
+  resources = gnome.compile_resources(
+    'singularity-browser-resources',
+    'legacy/resources/dev.sinty.browser.gresource.xml',
+    source_dir: 'legacy/resources'
+  )
 
-secret_check = executable('password-secret-check',
-  core + files('src/keyring.vala', 'src/passwords.vala', 'tests/password_secret_check.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, secret_dep, math_dep],
-)
+  core = files(
+    'legacy/src/address.vala',
+    'legacy/src/util.vala',
+    'legacy/src/store.vala',
+    'legacy/src/bookmark_import.vala',
+    'legacy/src/filter_compiler.vala',
+    'legacy/src/reader.vala',
+  )
 
-webauthn_test = executable('webauthn-test',
-  core + files('src/passkey_crypto.vapi', 'src/passkey_crypto.c', 'src/keyring.vala', 'src/webauthn.vala', 'tests/webauthn_test.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, secret_dep, gnutls_dep, math_dep],
-  include_directories: include_directories('src'),
-)
-test('webauthn', webauthn_test)
+  executable('singularity-browser',
+    core + files(
+      'legacy/src/main.vala',
+      'legacy/src/services.vala',
+      'legacy/src/profile.vala',
+      'legacy/src/content_blocker.vala',
+      'legacy/src/keyring.vala',
+      'legacy/src/passwords.vala',
+      'legacy/src/passkey_crypto.vapi',
+      'legacy/src/passkey_crypto.c',
+      'legacy/src/webauthn.vala',
+      'legacy/src/webauthn_ui.vala',
+      'legacy/src/fido_device.vapi',
+      'legacy/src/cable_crypto.vapi',
+      'legacy/src/cable_crypto.c',
+      'legacy/src/cable.vala',
+      'legacy/src/cable_session.vala',
+      'legacy/src/vault_crypto.vapi',
+      'legacy/src/vault_crypto.c',
+      'legacy/src/vault_envelope.vala',
+      'legacy/src/vault_roster.vala',
+      'legacy/src/vault_ledger.vala',
+      'legacy/src/vault_dataset.vala',
+      'legacy/src/vault_keys.vala',
+      'legacy/src/vault_sync.vala',
+      'legacy/src/vault_bridge.vala',
+      'legacy/src/vault_enrollment.vala',
+      'legacy/src/vault_transport.vala',
+      'legacy/src/extension_crypto.vapi',
+      'legacy/src/extension_crypto.c',
+      'legacy/src/crx.vala',
+      'legacy/src/zip_archive.vala',
+      'legacy/src/extension.vala',
+      'legacy/src/extension_manager.vala',
+      'legacy/src/extension_host.vala',
+      'legacy/src/extension_ui.vala',
+      'legacy/src/downloads.vala',
+      'legacy/src/pages.vala',
+      'legacy/src/one_time_code.vala',
+      'legacy/src/tab.vala',
+      'legacy/src/together.vala',
+      'legacy/src/collab_bus.vala',
+      'legacy/src/sketch.vala',
+      'legacy/src/tile.vala',
+      'legacy/src/url_bubble.vala',
+      'legacy/src/webapps.vala',
+      'legacy/src/print.vala',
+      'legacy/src/search_provider.vala',
+      'legacy/src/window.vala',
+      'legacy/src/app.vala',
+      'legacy/src/agent_intents.vala',
+      'legacy/src/automation.vala',
+    ) + resources,
+    dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, soup_dep, webview_dep,
+                   secret_dep, poppler_dep, math_dep, gio_unix_dep, libsingularity_dep, gnutls_dep, polkit_dep],
+    link_with: fido_lib,
+    include_directories: include_directories('legacy/src'),
+    install: true,
+    install_rpath: get_option('prefix') / get_option('libdir')
+  )
 
-cable_test = executable('cable-test',
-  core + files('src/passkey_crypto.vapi', 'src/passkey_crypto.c', 'src/cable_crypto.vapi', 'src/cable_crypto.c', 'src/keyring.vala', 'src/webauthn.vala', 'src/cable.vala', 'tests/cable_test.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, secret_dep, gnutls_dep, math_dep],
-  include_directories: include_directories('src'),
-)
-test('cable', cable_test, env: ['CABLE_RESPONDER=' + meson.current_source_dir() / 'tests' / 'cable_responder.py'])
+  browser_test = executable('browser-test',
+    core + files('legacy/tests/browser_test.vala'),
+    dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, math_dep],
+  )
+  foreach suite : ['address', 'store', 'import', 'filters', 'reader']
+    test(suite, browser_test,
+      args: ['-p', '/' + suite],
+      env: ['TMPDIR=' + meson.current_build_dir(), 'BROWSER_FIXTURES=' + meson.current_source_dir() / 'browser' / 'tests' / 'fixtures'])
+  endforeach
 
-extension_test = executable('extension-test',
-  files('src/extension_crypto.vapi', 'src/extension_crypto.c', 'src/crx.vala', 'src/zip_archive.vala', 'src/extension.vala', 'src/extension_manager.vala', 'tests/extension_test.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, soup_dep, gnutls_dep],
-  include_directories: include_directories('src'),
-)
-test('extensions', extension_test, env: ['TMPDIR=' + meson.current_build_dir(), 'BROWSER_FIXTURES=' + meson.current_source_dir() / 'tests' / 'fixtures'])
+  filter_check = executable('filter-webkit-check',
+    core + files('legacy/tests/filter_webkit_check.vala'),
+    dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, webview_dep, math_dep],
+  )
+  test('filters-webkit', filter_check,
+    env: ['TMPDIR=' + meson.current_build_dir(), 'BROWSER_FIXTURES=' + meson.current_source_dir() / 'browser' / 'tests' / 'fixtures'],
+    timeout: 120)
 
-executable('singularity-browser-mcp',
-  files('src/mcp/webdriver.vala', 'src/mcp/browser_mcp.vala'),
-  dependencies: [gee_dep, json_dep, soup_dep, gio_unix_dep],
-  install: true,
-)
+  password_check = executable('password-webkit-check',
+    core + files('legacy/src/keyring.vala', 'legacy/src/passwords.vala', 'legacy/tests/password_webkit_check.vala'),
+    dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, webview_dep, soup_dep, secret_dep, math_dep],
+  )
+
+  secret_check = executable('password-secret-check',
+    core + files('legacy/src/keyring.vala', 'legacy/src/passwords.vala', 'legacy/tests/password_secret_check.vala'),
+    dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, secret_dep, math_dep],
+  )
+
+  webauthn_test = executable('webauthn-test',
+    core + files('legacy/src/passkey_crypto.vapi', 'legacy/src/passkey_crypto.c', 'legacy/src/keyring.vala', 'legacy/src/webauthn.vala', 'legacy/tests/webauthn_test.vala'),
+    dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, secret_dep, gnutls_dep, math_dep],
+    include_directories: include_directories('legacy/src'),
+  )
+  test('webauthn', webauthn_test)
+
+  cable_test = executable('cable-test',
+    core + files('legacy/src/passkey_crypto.vapi', 'legacy/src/passkey_crypto.c', 'legacy/src/cable_crypto.vapi', 'legacy/src/cable_crypto.c', 'legacy/src/keyring.vala', 'legacy/src/webauthn.vala', 'legacy/src/cable.vala', 'legacy/tests/cable_test.vala'),
+    dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, secret_dep, gnutls_dep, math_dep],
+    include_directories: include_directories('legacy/src'),
+  )
+  test('cable', cable_test, env: ['CABLE_RESPONDER=' + meson.current_source_dir() / 'browser' / 'tests' / 'fixtures' / 'cable_responder.py'])
+
+  extension_test = executable('extension-test',
+    files('legacy/src/extension_crypto.vapi', 'legacy/src/extension_crypto.c', 'legacy/src/crx.vala', 'legacy/src/zip_archive.vala', 'legacy/src/extension.vala', 'legacy/src/extension_manager.vala', 'legacy/tests/extension_test.vala'),
+    dependencies: [gtk_dep, gee_dep, json_dep, soup_dep, gnutls_dep],
+    include_directories: include_directories('legacy/src'),
+  )
+  test('extensions', extension_test, env: ['TMPDIR=' + meson.current_build_dir(), 'BROWSER_FIXTURES=' + meson.current_source_dir() / 'browser' / 'tests' / 'fixtures'])
+
+  executable('singularity-browser-mcp',
+    files('legacy/src/mcp/webdriver.vala', 'legacy/src/mcp/browser_mcp.vala'),
+    dependencies: [gee_dep, json_dep, soup_dep, gio_unix_dep],
+    install: true,
+  )
+
+  extension_store_check = executable('extension-store-check',
+    files('legacy/src/extension_crypto.vapi', 'legacy/src/extension_crypto.c', 'legacy/src/crx.vala', 'legacy/src/zip_archive.vala', 'legacy/src/extension.vala', 'legacy/src/extension_manager.vala', 'legacy/tests/extension_store_check.vala'),
+    dependencies: [gtk_dep, gee_dep, json_dep, soup_dep, gnutls_dep],
+    include_directories: include_directories('legacy/src'),
+  )
+
+  password_import_test = executable('password-import-test',
+    core + files('legacy/src/keyring.vala', 'legacy/src/passwords.vala', 'legacy/tests/password_import_test.vala'),
+    dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, secret_dep, math_dep],
+  )
+  test('password-import', password_import_test)
+
+  vault_test = executable('vault-test',
+    files('legacy/src/vault_crypto.vapi', 'legacy/src/vault_crypto.c', 'legacy/src/vault_envelope.vala', 'legacy/src/vault_roster.vala', 'legacy/src/vault_ledger.vala', 'legacy/src/vault_dataset.vala', 'legacy/tests/vault_test.vala', 'legacy/tests/vault_ledger_test.vala', 'legacy/tests/vault_dataset_test.vala'),
+    dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep],
+    include_directories: include_directories('legacy/src'),
+  )
+
+  vault_transport_check = executable('vault-transport-check',
+    files('legacy/src/vault_crypto.vapi', 'legacy/src/vault_crypto.c', 'legacy/src/vault_envelope.vala', 'legacy/src/vault_roster.vala', 'legacy/src/vault_ledger.vala', 'legacy/src/vault_transport.vala', 'legacy/tests/vault_transport_check.vala'),
+    dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep],
+    include_directories: include_directories('legacy/src'),
+  )
+
+  vault_keys_check = executable('vault-keys-check',
+    core + files('legacy/src/profile.vala', 'legacy/src/vault_crypto.vapi', 'legacy/src/vault_crypto.c', 'legacy/src/vault_envelope.vala', 'legacy/src/vault_roster.vala', 'legacy/src/vault_ledger.vala', 'legacy/src/vault_transport.vala', 'legacy/src/keyring.vala', 'legacy/src/vault_keys.vala', 'legacy/tests/vault_keys_check.vala'),
+    dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
+    include_directories: include_directories('legacy/src'),
+  )
+
+  vault_sync_check = executable('vault-sync-check',
+    core + files('legacy/src/profile.vala', 'legacy/src/vault_crypto.vapi', 'legacy/src/vault_crypto.c', 'legacy/src/vault_envelope.vala', 'legacy/src/vault_roster.vala', 'legacy/src/vault_ledger.vala', 'legacy/src/vault_dataset.vala', 'legacy/src/vault_transport.vala', 'legacy/src/keyring.vala', 'legacy/src/vault_keys.vala', 'legacy/src/vault_sync.vala', 'legacy/tests/vault_sync_check.vala'),
+    dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
+    include_directories: include_directories('legacy/src'),
+  )
+
+  vault_bridge_check = executable('vault-bridge-check',
+    core + files('legacy/src/profile.vala', 'legacy/src/keyring.vala', 'legacy/src/passwords.vala', 'legacy/src/vault_crypto.vapi', 'legacy/src/vault_crypto.c', 'legacy/src/vault_envelope.vala', 'legacy/src/vault_roster.vala', 'legacy/src/vault_ledger.vala', 'legacy/src/vault_dataset.vala', 'legacy/src/vault_transport.vala', 'legacy/src/vault_keys.vala', 'legacy/src/vault_sync.vala', 'legacy/src/vault_bridge.vala', 'legacy/tests/vault_bridge_check.vala'),
+    dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
+    include_directories: include_directories('legacy/src'),
+  )
+
+  vault_enrollment_check = executable('vault-enrollment-check',
+    core + files('legacy/src/profile.vala', 'legacy/src/keyring.vala', 'legacy/src/passwords.vala', 'legacy/src/vault_crypto.vapi', 'legacy/src/vault_crypto.c', 'legacy/src/vault_envelope.vala', 'legacy/src/vault_roster.vala', 'legacy/src/vault_ledger.vala', 'legacy/src/vault_dataset.vala', 'legacy/src/vault_transport.vala', 'legacy/src/vault_keys.vala', 'legacy/src/vault_sync.vala', 'legacy/src/vault_bridge.vala', 'legacy/src/vault_enrollment.vala', 'legacy/tests/vault_enrollment_check.vala'),
+    dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
+    include_directories: include_directories('legacy/src'),
+  )
+else
+  foundation_programs = {
+    'singularity-browser': get_option('foundation_binary'),
+    'singularity-browser-mcp': get_option('foundation_mcp'),
+  }
+
+  foreach program, built : foundation_programs
+    if built == ''
+      custom_target(program,
+        output: program,
+        command: [find_program('foundationc'), 'build', meson.current_source_dir() / program, '-o', '@OUTPUT@'],
+        build_always_stale: true,
+        build_by_default: true,
+        install: true,
+        install_dir: get_option('bindir')
+      )
+    else
+      install_data(built,
+        rename: program,
+        install_mode: 'rwxr-xr-x',
+        install_dir: get_option('bindir')
+      )
+    endif
+  endforeach
+
+  install_data(
+    'data/icons/symbolic/browser-tile-drag-symbolic.svg',
+    'data/icons/symbolic/browser-tabs-symbolic.svg',
+    'data/icons/symbolic/browser-reader-symbolic.svg',
+    'data/icons/symbolic/browser-private-symbolic.svg',
+    'data/icons/symbolic/browser-download-active-symbolic.svg',
+    install_dir: get_option('datadir') / 'singularity-browser' / 'icons' / 'hicolor' / 'scalable' / 'actions'
+  )
+endif
 
 install_data('data/singularity-webdriver', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
-
-extension_store_check = executable('extension-store-check',
-  files('src/extension_crypto.vapi', 'src/extension_crypto.c', 'src/crx.vala', 'src/zip_archive.vala', 'src/extension.vala', 'src/extension_manager.vala', 'tests/extension_store_check.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, soup_dep, gnutls_dep],
-  include_directories: include_directories('src'),
-)
-
-password_import_test = executable('password-import-test',
-  core + files('src/keyring.vala', 'src/passwords.vala', 'tests/password_import_test.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, xml_dep, sqlite_dep, secret_dep, math_dep],
-)
-test('password-import', password_import_test)
-
-vault_test = executable('vault-test',
-  files('src/vault_crypto.vapi', 'src/vault_crypto.c', 'src/vault_envelope.vala', 'src/vault_roster.vala', 'src/vault_ledger.vala', 'src/vault_dataset.vala', 'tests/vault_test.vala', 'tests/vault_ledger_test.vala', 'tests/vault_dataset_test.vala'),
-  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep],
-  include_directories: include_directories('src'),
-)
-
-vault_transport_check = executable('vault-transport-check',
-  files('src/vault_crypto.vapi', 'src/vault_crypto.c', 'src/vault_envelope.vala', 'src/vault_roster.vala', 'src/vault_ledger.vala', 'src/vault_transport.vala', 'tests/vault_transport_check.vala'),
-  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep],
-  include_directories: include_directories('src'),
-)
-
-vault_keys_check = executable('vault-keys-check',
-  core + files('src/profile.vala', 'src/vault_crypto.vapi', 'src/vault_crypto.c', 'src/vault_envelope.vala', 'src/vault_roster.vala', 'src/vault_ledger.vala', 'src/vault_transport.vala', 'src/keyring.vala', 'src/vault_keys.vala', 'tests/vault_keys_check.vala'),
-  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
-  include_directories: include_directories('src'),
-)
-
-vault_sync_check = executable('vault-sync-check',
-  core + files('src/profile.vala', 'src/vault_crypto.vapi', 'src/vault_crypto.c', 'src/vault_envelope.vala', 'src/vault_roster.vala', 'src/vault_ledger.vala', 'src/vault_dataset.vala', 'src/vault_transport.vala', 'src/keyring.vala', 'src/vault_keys.vala', 'src/vault_sync.vala', 'tests/vault_sync_check.vala'),
-  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
-  include_directories: include_directories('src'),
-)
-
-vault_bridge_check = executable('vault-bridge-check',
-  core + files('src/profile.vala', 'src/keyring.vala', 'src/passwords.vala', 'src/vault_crypto.vapi', 'src/vault_crypto.c', 'src/vault_envelope.vala', 'src/vault_roster.vala', 'src/vault_ledger.vala', 'src/vault_dataset.vala', 'src/vault_transport.vala', 'src/vault_keys.vala', 'src/vault_sync.vala', 'src/vault_bridge.vala', 'tests/vault_bridge_check.vala'),
-  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
-  include_directories: include_directories('src'),
-)
-
-vault_enrollment_check = executable('vault-enrollment-check',
-  core + files('src/profile.vala', 'src/keyring.vala', 'src/passwords.vala', 'src/vault_crypto.vapi', 'src/vault_crypto.c', 'src/vault_envelope.vala', 'src/vault_roster.vala', 'src/vault_ledger.vala', 'src/vault_dataset.vala', 'src/vault_transport.vala', 'src/vault_keys.vala', 'src/vault_sync.vala', 'src/vault_bridge.vala', 'src/vault_enrollment.vala', 'tests/vault_enrollment_check.vala'),
-  dependencies: [gtk_dep, gnutls_dep, gee_dep, json_dep, sqlite_dep, soup_dep, libsingularity_dep, secret_dep, webview_dep, xml_dep, math_dep],
-  include_directories: include_directories('src'),
-)
 
 conf = configuration_data()
 conf.set('APP_ID', app_id)
@@ -320,7 +357,7 @@ if iride.found()
   )
 endif
 
-install_data('resources/icons/browser-private-symbolic.svg',
+install_data('data/icons/symbolic/browser-private-symbolic.svg',
   rename: app_id + '-private-symbolic.svg',
   install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'symbolic' / 'apps'
 )
