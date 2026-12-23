@@ -297,7 +297,7 @@ fn CrxReadVarint(data values.Octets, &position u64) Result<u64, values.Fault> {
         if position >= values.UlongOfI32(data.Size()) {
             return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.INVALID", "The package header is truncated"))
         }
-        const before = position
+        const before = values.AddU64(position, 0)
         position = values.AddU64(position, 1)
         const b = data.At(values.IntOfU64(before))
         valueValue = valueValue | values.ShlU64(values.UlongOfI32(i32.From(b) & 0x7f), values.IntOfU64(values.UlongOfI32(shift)))

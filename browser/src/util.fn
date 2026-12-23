@@ -58,7 +58,7 @@ fn FormatSize(bytes i64) String {
 }
 
 fn Rgba(spec String) sit.Rgba {
-    const color = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    var color = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
     const parsed = sit.ParseRgba(spec)
     match parsed {
         Some(color2): { color = color2 }

@@ -194,7 +194,7 @@ struct VaultKeys implements cells.Handle<VaultKeys> {
             epochs.SetStringMember(id, values.EncodeBase64(values.ValueOr<values.Octets>(self.Roots().Get(id), values.NoOctets())))
         }
         object.SetObjectMember("roots", epochs)
-        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        var node = jsondoc.NewNode(jsondoc.NodeType.Object)
         node.SetObject(object)
         const generator = jsondoc.NewGenerator()
         generator.SetRoot(node)
@@ -364,14 +364,14 @@ fn NewVaultKeys() VaultKeys {
 @threadlocal
 var vaultKeysSchemaValueKept String = ""
 
-fn VaultKeysSchemaValue() String { vaultKeysSchemaValueKept.With(fn(value String) String { value.Clone() }) }
+fn VaultKeysSchemaValue() String { vaultKeysSchemaValueKept.With(fn(value String) String { strings.Copy(value) }) }
 
 fn SetVaultKeysSchemaValue(fresh String) void {
-    vaultKeysSchemaValueKept.Edit(fn(&value String) void capture(fresh) { value = fresh.Clone() })
+    vaultKeysSchemaValueKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
 }
 
 fn VaultKeysSchema() String {
-    if VaultKeysSchemaValue().IsNull() {
+    if VaultKeysSchemaValue() == "" {
         SetVaultKeysSchemaValue("dev.sinty.BrowserSync")
     }
     return VaultKeysSchemaValue()

@@ -100,7 +100,7 @@ struct ContentBlocker implements cells.Handle<ContentBlocker> {
         for url in self.Settings().GetStrv("filter-lists").Items() {
             const id = ContentBlockerIdentifierFor(url)
             match LoadFilter(self.FilterStore(), id) {
-                Ok(filter): { self.Filters().Set(id, filter) }
+                Ok(filter): { self.Filters().Set(strings.Copy(id), $filter) }
                 Err(problem): { discard problem }
             }
         }
@@ -178,7 +178,7 @@ struct ContentBlocker implements cells.Handle<ContentBlocker> {
             values.Warn("Filter list " + url + " could not be compiled: " + problem.Message)
             return 0
         }
-        self.Filters().Set(id, filter)
+        self.Filters().Set(strings.Copy(id), $filter)
         values.Debug("Filter list " + url + ": " + format.I32(compiler.RuleCount()) + " rules, " + format.I32(compiler.Stats().Skipped()) + " skipped")
         compiler.RuleCount()
     }

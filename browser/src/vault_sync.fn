@@ -27,9 +27,9 @@ struct VaultSync implements cells.Handle<VaultSync> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Account(self) sinty.Account { cells.Read(self.cell, fn(data vaultSyncData) sinty.Account { values.Must(data.account) }) }
+    fn Account(self) sinty.Account { cells.Read(self.cell, fn(data vaultSyncData) sinty.Account { keptAccount(data.account) }) }
 
-    fn SetAccount(self, value sinty.Account) void { self.cell.Edit(fn(&data vaultSyncData) void capture(value) { data.account = .Some(value) }) }
+    fn SetAccount(self, value sinty.Account) void { self.cell.Edit(fn(&data vaultSyncData) void capture(value) { data.account = .Some(value.Clone()) }) }
 
     fn Profile(self) Profile { cells.Read(self.cell, fn(data vaultSyncData) Profile { data.profile.Clone() }) }
 

@@ -393,7 +393,7 @@ fn WebAppsSaveIcon(session appcore.HttpSession, uri String, png String) bool {
 fn WebAppsInstallDialog(parent BrowserWindow, tab BrowserTab) void {
     if !StoreRecordable(.Some(tab.Uri())) return
     const dialog = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
-    dialog.Window.SetTransientFor(parent.Clone())
+    dialog.Window.SetTransientFor(parent.base().Window)
     dialog.Window.SetTitle(Tr("Install as Web App"))
     dialog.Window.SetDefaultSize(420, 0)
     const box = sit.NewBox(sit.Orientation.Vertical, 16)

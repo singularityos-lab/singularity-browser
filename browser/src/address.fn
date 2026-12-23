@@ -182,7 +182,7 @@ fn AddressClassify(input String) AddressKind {
     if !scheme.IsNone() {
         if cells.IsText(scheme, "about") return AddressKind.Internal
         if AddressKnownSchemes().Contains(cells.OrEmpty(scheme)) return AddressKind.Url
-        if !strings.Contains(text, " ") && !AddressIsHostPort(text) && SCHEME66 return AddressKind.Url
+        if !strings.Contains(text, " ") && !AddressIsHostPort(text) && isHandledScheme(cells.OrEmpty(scheme)) return AddressKind.Url
     }
     if strings.StartsWith(text, "/") || strings.StartsWith(text, "~/") return AddressKind.Url
     if strings.Contains(text, " ") || strings.Contains(text, "\t") return AddressKind.Search
@@ -376,7 +376,7 @@ fn AddressDisplay(uri Option<String>) String {
     if cells.IsText(scheme, "file") {
         var failure Option<values.Fault> = .None
         const local = gio.FilenameFromUri(cells.OrEmpty(uri)) else { return cells.OrEmpty(uri) }
-        return local.Filename
+        return strings.Copy(local.Filename)
     }
     if !cells.IsText(scheme, "http") && !cells.IsText(scheme, "https") return cells.OrEmpty(uri)
     const host = AddressHostOf(uri)
@@ -439,4 +439,10 @@ fn AddressParseSuggestions(jsonValue String) cells.List<String> {
         break
     }
     return result.Copy()
+}
+
+/// Whether an application opens the addresses of a scheme.
+fn isHandledScheme(scheme String) bool {
+    const found = gio.AppInfoGetDefaultForUriScheme(scheme) else { return false }
+    true
 }

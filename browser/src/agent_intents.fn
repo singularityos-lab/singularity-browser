@@ -53,8 +53,8 @@ fn BrowserIntentsTab(app BrowserApp, args jsondoc.Object) Result<BrowserTab, val
 }
 
 fn intentView(t BrowserTab) Result<webview.WebView, values.Fault> {
-    const view = t.View() else { return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "the tab is asleep")) }
-    .Ok(view)
+    const webPage = t.View() else { return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "the tab is asleep")) }
+    .Ok(webPage)
 }
 
 fn addTabFor(app BrowserApp, address String) Result<jsondoc.Node, values.Fault> {
@@ -66,7 +66,7 @@ fn listTabs(app BrowserApp) Result<jsondoc.Node, values.Fault> {
     const w = BrowserIntentsWindow(app) else fault { return .Err(fault) }
     const list = jsondoc.NewArray()
     for t in w.AllTabs().Items() { list.AddElement(BrowserIntentsBrief(t)) }
-    const node = jsondoc.NewNode(jsondoc.NodeType.Array)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Array)
     node.SetArray(list)
     .Ok(node)
 }
@@ -151,11 +151,11 @@ fn scriptFault(fault values.Fault) values.Fault {
 
 fn BrowserIntentsRunScript(app BrowserApp, args jsondoc.Object, script String, settle bool) Result<jsondoc.Node, values.Fault> {
     const t = BrowserIntentsTab(app, args) else fault { return .Err(fault) }
-    const view = intentView(t) else fault { return .Err(fault) }
-    const a = jsondoc.NewNode(jsondoc.NodeType.Object)
+    const webPage = intentView(t) else fault { return .Err(fault) }
+    var a = jsondoc.NewNode(jsondoc.NodeType.Object)
     a.SetObject(args)
     const before = t.Uri()
-    const v = EvaluateIn(view, script + "(" + jsondoc.ToString(a, false) + ")", .None) else fault { return .Err(scriptFault(fault)) }
+    const v = EvaluateIn(webPage, script + "(" + jsondoc.ToString(a, false) + ")", .None) else fault { return .Err(scriptFault(fault)) }
     if settle { fibers.Sleep(700) }
     const parsed = jsondoc.FromText(v.Text()) else fault { return .Err(fault) }
     const o = parsed.GetObject()
@@ -217,8 +217,8 @@ fn BrowserIntentsDownload(app BrowserApp, args jsondoc.Object) Result<jsondoc.No
         return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "give an http or https address"))
     }
     const t = BrowserIntentsTab(app, args) else fault { return .Err(fault) }
-    const view = intentView(t) else fault { return .Err(fault) }
-    const d = view.Download(url) else { return .Err(values.NewFault("GLib.IOError.FAILED", "the download failed: ")) }
+    const webPage = intentView(t) else fault { return .Err(fault) }
+    const d = webPage.Download(url) else { return .Err(values.NewFault("GLib.IOError.FAILED", "the download failed: ")) }
     const state = awaitDownload(d)
     const failure = cells.Read(state, fn(now intentDownload) String { strings.Copy(now.failure) })
     if failure != "" return .Err(values.NewFault("GLib.IOError.FAILED", "the download failed: " + failure))
@@ -237,15 +237,15 @@ fn BrowserIntentsDownload(app BrowserApp, args jsondoc.Object) Result<jsondoc.No
     } else {
         o.SetStringMember("note", "still downloading, see the Downloads list")
     }
-    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
     node.SetObject(o)
     .Ok(node)
 }
 
 fn BrowserIntentsReadPage(app BrowserApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
     const t = BrowserIntentsTab(app, args) else fault { return .Err(fault) }
-    const view = intentView(t) else fault { return .Err(fault) }
-    const v = EvaluateIn(view, BrowserIntentsReadPageValue(), .None) else fault { return .Err(fault) }
+    const webPage = intentView(t) else fault { return .Err(fault) }
+    const v = EvaluateIn(webPage, BrowserIntentsReadPageValue(), .None) else fault { return .Err(fault) }
     const node = BrowserIntentsBrief(t)
     node.GetObject().SetStringMember("text", v.Text())
     .Ok(node)

@@ -170,7 +170,7 @@ fn VaultRosterIssue(administrator values.Octets, dataset String, epoch String, s
         array.AddObjectElement(device)
     }
     object.SetArrayMember("devices", array)
-    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
     node.SetObject(object)
     const generator = jsondoc.NewGenerator()
     generator.SetRoot(node)

@@ -552,12 +552,16 @@ fn WebAuthnPromptQrView(content String) sit.WidgetRef {
     area.SetDrawFunc(fn(_area sit.DrawingArea, cr sit.Canvas, width i32, height i32) void capture($code) {
         cr.SetSourceRgb(1.0, 1.0, 1.0)
         cr.Paint()
-        match code {
-            Some(shown): drawQrCode(cr, shown, f64.From(width), f64.From(height))
-            None: {}
-        }
+        drawKeptCode(cr, code, f64.From(width), f64.From(height))
     })
     area.AsWidget()
+}
+
+fn drawKeptCode(cr sit.Canvas, code Option<qr.Code>, width f64, height f64) void {
+    match code {
+        Some(shown): drawQrCode(cr, shown, width, height)
+        None: {}
+    }
 }
 
 fn drawQrCode(cr sit.Canvas, code qr.Code, width f64, height f64) void {

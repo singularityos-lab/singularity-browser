@@ -364,7 +364,7 @@ fn ExtensionManagerIdFromStoreUrl(uri String) Option<String> {
 }
 
 fn ExtensionManagerUpdateUrl(id String) String {
-    return i18n.Fill2(ExtensionManagerUpdateAddress(), ExtensionManagerChromeVersion(), id)
+    return "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=" + ExtensionManagerChromeVersion() + "&acceptformat=crx3&x=id%3D" + id + "%26uc"
 }
 
 fn ExtensionManagerRemoveTree(path String) void {

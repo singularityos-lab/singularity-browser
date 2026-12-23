@@ -506,7 +506,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     fn OpenFrom(self, source BrowserTab, uri String, mode TabOpen) void {
         match mode {
             Window: {
-                self.App().NewWindow(.Some(strings.Copy(uri)), self.IsPrivate())
+                discard self.App().NewWindow(.Some(strings.Copy(uri)), self.IsPrivate())
                 return
             }
             Tile: {
@@ -807,7 +807,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             if !tab.IsNull() && !self.FocusedTile().IsNull() && self.FocusedTile().Tabs().Size() > 1 {
                 self.FocusedTile().DetachTab(tab)
                 self.UpdateCounts()
-                self.App().WindowWithTab(tab, self.IsPrivate())
+                discard self.App().WindowWithTab(tab, self.IsPrivate())
             }
             return
         }
@@ -1150,7 +1150,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
 
     fn ExtensionsPopoverForBubble(self) ExtensionsPopover {
         if self.ExtensionsPopover().IsNull() {
-            self.SetExtensionsPopover(NewExtensionsPopover(self.Services(), values.Must(self.ExtensionsBubble())))
+            self.SetExtensionsPopover(NewExtensionsPopover(self.Services(), values.Must(self.ExtensionsBubble()).AsWidget()))
             const owner = self.Clone()
             discard self.ExtensionsPopover().OnOpenUrl(fn(url String) void capture($owner) {
                 owner.Open(url, TabOpen.Foreground)
@@ -1372,7 +1372,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             menu.AddItem(Tr("Move to New Window"), "window-new-symbolic", fn() void capture($tile4, $tab8, $owner6) {
                 tile4.DetachTab(tab8)
                 owner6.UpdateCounts()
-                owner6.App().WindowWithTab(tab8, owner6.IsPrivate())
+                discard owner6.App().WindowWithTab(tab8, owner6.IsPrivate())
             })
         }
         menu.AddSeparator()
@@ -1476,7 +1476,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     fn ShowGroupMenu(self, g TabGroup, anchor sit.WidgetRef) void {
         const host Option<sit.WidgetRef> = .Some(self.PopoverHost(anchor))
         const menu = sinty.NewContextMenu(values.Must(host))
-        self.PointAt(menu, values.Must(host), anchor)
+        self.PointAt(menu.Popover, values.Must(host), anchor)
         const owner = self.Clone()
         const g2 = g.Clone()
         menu.AddItem(Tr("New Tab in Group"), "tab-new-symbolic", fn() void capture($owner, $g2) {
@@ -1494,7 +1494,8 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
     }
 
     fn PopoverHost(self, anchor sit.WidgetRef) sit.WidgetRef {
-        return values.Must(self.TabSidebar() if !self.TabSidebar().IsNone() && anchor.IsAncestor(values.Must(self.TabSidebar()).Root) else .Some(anchor))
+        const sidebar = self.TabSidebar() else { return anchor }
+        return sidebar.Root.AsWidget() if anchor.IsAncestor(sidebar.Root) else anchor
     }
 
     fn PointAt(self, popover sit.Popover, host sit.WidgetRef, anchor sit.WidgetRef) void {
@@ -1546,7 +1547,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             values.Must(self.TabSearch()).Root.AddCssClass("browser-tab-search")
             values.Must(self.TabSearch()).SetPlaceholder(Tr("Search Tabs"))
             values.Must(self.TabSearch()).SetEmptyText(Tr("No open or recently closed tab matches"))
-            const results = self.FindScroll(values.Must(self.TabSearch()))
+            const results = self.FindScroll(values.Must(self.TabSearch()).Root.AsWidget())
             if !results.IsNone() {
                 const place = values.Must(results)
                 place.SetSizeRequest(place.GetSizeRequest()[0], -1)
@@ -1571,7 +1572,8 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             values.Must(self.TabSearch()).Root.AddController(focus)
             self.RootOverlay().AddOverlay(values.Must(self.TabSearch()).Root)
         }
-        var items [sinty.OverlaySearchItem] = []
+        const search = values.Must(self.TabSearch())
+        search.ClearItems()
         const current = self.CurrentTab()
         const ordered = self.TilesInOrder()
         var index = 1
@@ -1587,13 +1589,13 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             const category = strings.Copy(chosen)
             for tab in tile.Tabs().Items() {
                 const icon = "object-select-symbolic" if tab.Same(current) else ("view-pin-symbolic" if tab.Pinned() else ("tab-new-symbolic" if tab.IsNewTab() else "web-browser-symbolic"))
-                items.Append(sinty.OverlaySearchItem { Id = "tab:" + tab.TabId() IconName = strings.Copy(icon) Title = tab.DisplayTitle() Subtitle = AddressFullDisplay(.Some(tab.Uri())) Hotkey = "" Category = strings.Copy(category) })
+                search.AddItem(sinty.OverlaySearchItem { Id = "tab:" + tab.TabId() IconName = strings.Copy(icon) Title = tab.DisplayTitle() Subtitle = AddressFullDisplay(.Some(tab.Uri())) Hotkey = "" Category = strings.Copy(category) })
             }
         }
         if !self.IsPrivate() {
             var shown = 0
             for item in self.Services().Closed().Items() {
-                items.Append(sinty.OverlaySearchItem {
+                search.AddItem(sinty.OverlaySearchItem {
                     Id = "closed:" + format.I32(shown)
                     IconName = "edit-undo-symbolic"
                     Title = item.Title() if item.Title() != "" else AddressDisplay(.Some(item.Url()))
@@ -1606,7 +1608,6 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             }
         }
         values.Must(self.TabSearch()).SetTopOffset((0 if self.base().ForceSsd() || self.base().LegacyTitlebar() else sinty.ViewEdgeInsetHeight()) + 10)
-        values.Must(self.TabSearch()).SetItems(items)
         values.Must(self.TabSearch()).ClearText()
         values.Must(self.TabSearch()).Open("")
         discard sinty.Reveal(values.Must(self.TabSearch()).Root, sinty.Preset.Fade, 0)
@@ -1743,7 +1744,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
                 }
                 picked2.Set(strings.Copy(valueValue2))
                 for other in swatches2.Items() {
-                    if !other.Same(swatch) {
+                    if !sameWidget(other, swatch) {
                         other.SetActive(false)
                     }
                 }
@@ -2016,7 +2017,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         const tab3 = tab.Clone()
         discard click.OnReleased(fn(n i32, x f64, y f64) void capture(row, close, $owner2, $tab3) {
             const picked = row.Pick(x, y, sit.PickFlagsDefault())
-            if !picked.IsNone() && (picked.Same(close) || values.Must(picked).IsAncestor(close)) return
+            if !picked.IsNone() && (sameWidget(values.Must(picked), close) || values.Must(picked).IsAncestor(close)) return
             owner2.FocusTab(tab3)
         })
         row.AddController(click)
@@ -2143,23 +2144,22 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
                 callback2.Call(tab)
             }
         }
-        discard actionValue.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        discard actionValue.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(actionValue)
     }
 
-    fn AddPlain(self, name String, callback BubbleAction) void {
+    fn AddPlain(self, name String, $run fn() void) void {
         const actionValue = sit.NewSimpleAction(name, .None)
-        const callback2 = callback.Clone()
-        const chosen = fn(parameter appcore.Variant) void capture($callback2) {
-            callback2.Call()
-        }
-        discard actionValue.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        discard actionValue.OnActivate(fn(value Option<gvariant.Variant>) void capture($run) {
+            discard value
+            run()
+        })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(actionValue)
     }
 
     fn InstallActions(self) void {
         const owner2 = self.Clone()
-        self.AddPlain("new-tab", NewBubbleAction(fn() void capture($owner2) {
+        self.AddPlain("new-tab", fn() void capture($owner2) {
             if !owner2.Webapp().IsNull() return
             const tab = owner2.AddTab(.Some(AddressNewTab()), NoBrowserTile(), -1, true)
             if !owner2.FocusedTile().IsNull() {
@@ -2170,13 +2170,13 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
                 owner.Url().BeginEditing(.None)
                 return false
             })
-        }))
+        })
         const owner3 = self.Clone()
         self.AddSimple("close-tab", NewTabCallback(fn(t BrowserTab) void capture($owner3) {
             owner3.CloseTab(t)
         }))
         const owner4 = self.Clone()
-        self.AddPlain("reopen-tab", NewBubbleAction(fn() void capture($owner4) {
+        self.AddPlain("reopen-tab", fn() void capture($owner4) {
             if owner4.IsPrivate() return
             const item = owner4.Services().PopClosed()
             if !item.IsNull() {
@@ -2185,7 +2185,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
                     owner4.FocusedTile().SetPinned(tab, true)
                 }
             }
-        }))
+        })
         self.AddSimple("reload", NewTabCallback(fn(t BrowserTab) void {
             t.Reload(false)
         }))
@@ -2202,19 +2202,19 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             t.GoForward()
         }))
         const owner5 = self.Clone()
-        self.AddPlain("focus-address", NewBubbleAction(fn() void capture($owner5) {
+        self.AddPlain("focus-address", fn() void capture($owner5) {
             if owner5.Immersive() {
                 owner5.ApplyImmersive(false)
             }
             owner5.Url().BeginEditing(.None)
-        }))
+        })
         const owner6 = self.Clone()
-        self.AddPlain("search-web", NewBubbleAction(fn() void capture($owner6) {
+        self.AddPlain("search-web", fn() void capture($owner6) {
             if owner6.Immersive() {
                 owner6.ApplyImmersive(false)
             }
             owner6.Url().BeginEditing(.Some("? "))
-        }))
+        })
         self.AddSimple("find", NewTabCallback(fn(t BrowserTab) void {
             t.OpenFind()
         }))
@@ -2234,19 +2234,19 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             t.ZoomStep(0)
         }))
         const owner7 = self.Clone()
-        self.AddPlain("bookmark", NewBubbleAction(fn() void capture($owner7) { owner7.ToggleBookmark() }))
+        self.AddPlain("bookmark", fn() void capture($owner7) { owner7.ToggleBookmark() })
         const owner8 = self.Clone()
-        self.AddPlain("show-bookmarks", NewBubbleAction(fn() void capture($owner8) {
+        self.AddPlain("show-bookmarks", fn() void capture($owner8) {
             owner8.OpenLibrary(AddressBookmarks())
-        }))
+        })
         const owner9 = self.Clone()
-        self.AddPlain("show-history", NewBubbleAction(fn() void capture($owner9) {
+        self.AddPlain("show-history", fn() void capture($owner9) {
             owner9.OpenLibrary(AddressHistory())
-        }))
+        })
         const owner10 = self.Clone()
-        self.AddPlain("show-downloads", NewBubbleAction(fn() void capture($owner10) {
+        self.AddPlain("show-downloads", fn() void capture($owner10) {
             owner10.OpenLibrary(AddressDownloads())
-        }))
+        })
         const owner11 = self.Clone()
         self.AddSimple("reader", NewTabCallback(fn(t BrowserTab) void capture($owner11) {
             t.ToggleReader()
@@ -2259,11 +2259,11 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             }
         }))
         const owner12 = self.Clone()
-        self.AddPlain("reading-mode", NewBubbleAction(fn() void capture($owner12) {
+        self.AddPlain("reading-mode", fn() void capture($owner12) {
             owner12.ApplyImmersive(!owner12.Immersive())
-        }))
+        })
         const filling = self.Clone()
-        self.AddPlain("fullscreen", NewBubbleAction(fn() void capture($filling) { filling.base().ToggleFullscreen() }))
+        self.AddPlain("fullscreen", fn() void capture($filling) { filling.base().ToggleFullscreen() })
         const owner13 = self.Clone()
         self.AddSimple("print", NewTabCallback(fn(t BrowserTab) void capture($owner13) {
             owner13.App().PrintTab(owner13, t)
@@ -2335,65 +2335,65 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             owner17.AddToNewGroup(t)
         }))
         const owner18 = self.Clone()
-        self.AddPlain("rename-group", NewBubbleAction(fn() void capture($owner18) { owner18.RenameCurrentGroup() }))
+        self.AddPlain("rename-group", fn() void capture($owner18) { owner18.RenameCurrentGroup() })
         const owner19 = self.Clone()
-        self.AddPlain("fill-password", NewBubbleAction(fn() void capture($owner19) { owner19.FillPassword() }))
+        self.AddPlain("fill-password", fn() void capture($owner19) { owner19.FillPassword() })
         const owner20 = self.Clone()
-        self.AddPlain("new-tile", NewBubbleAction(fn() void capture($owner20) { owner20.NewTile() }))
+        self.AddPlain("new-tile", fn() void capture($owner20) { owner20.NewTile() })
         const owner21 = self.Clone()
-        self.AddPlain("split-right", NewBubbleAction(fn() void capture($owner21) {
+        self.AddPlain("split-right", fn() void capture($owner21) {
             owner21.Split(sinty.TileZone.Right, .None, NoBrowserTab())
-        }))
+        })
         const owner22 = self.Clone()
-        self.AddPlain("split-down", NewBubbleAction(fn() void capture($owner22) {
+        self.AddPlain("split-down", fn() void capture($owner22) {
             owner22.Split(sinty.TileZone.Bottom, .None, NoBrowserTab())
-        }))
+        })
         const owner23 = self.Clone()
-        self.AddPlain("close-tile", NewBubbleAction(fn() void capture($owner23) { owner23.CloseTile() }))
+        self.AddPlain("close-tile", fn() void capture($owner23) { owner23.CloseTile() })
         const owner24 = self.Clone()
-        self.AddPlain("detach-tile", NewBubbleAction(fn() void capture($owner24) { owner24.DetachTile() }))
+        self.AddPlain("detach-tile", fn() void capture($owner24) { owner24.DetachTile() })
         const owner25 = self.Clone()
-        self.AddPlain("focus-left", NewBubbleAction(fn() void capture($owner25) {
+        self.AddPlain("focus-left", fn() void capture($owner25) {
             owner25.FocusDirection(.Left)
-        }))
+        })
         const owner26 = self.Clone()
-        self.AddPlain("focus-right", NewBubbleAction(fn() void capture($owner26) {
+        self.AddPlain("focus-right", fn() void capture($owner26) {
             owner26.FocusDirection(.Right)
-        }))
+        })
         const owner27 = self.Clone()
-        self.AddPlain("focus-up", NewBubbleAction(fn() void capture($owner27) {
+        self.AddPlain("focus-up", fn() void capture($owner27) {
             owner27.FocusDirection(.Up)
-        }))
+        })
         const owner28 = self.Clone()
-        self.AddPlain("focus-down", NewBubbleAction(fn() void capture($owner28) {
+        self.AddPlain("focus-down", fn() void capture($owner28) {
             owner28.FocusDirection(.Down)
-        }))
+        })
         const owner29 = self.Clone()
-        self.AddPlain("move-left", NewBubbleAction(fn() void capture($owner29) {
+        self.AddPlain("move-left", fn() void capture($owner29) {
             owner29.MoveDirection(.Left)
-        }))
+        })
         const owner30 = self.Clone()
-        self.AddPlain("move-right", NewBubbleAction(fn() void capture($owner30) {
+        self.AddPlain("move-right", fn() void capture($owner30) {
             owner30.MoveDirection(.Right)
-        }))
+        })
         const owner31 = self.Clone()
-        self.AddPlain("move-up", NewBubbleAction(fn() void capture($owner31) {
+        self.AddPlain("move-up", fn() void capture($owner31) {
             owner31.MoveDirection(.Up)
-        }))
+        })
         const owner32 = self.Clone()
-        self.AddPlain("move-down", NewBubbleAction(fn() void capture($owner32) {
+        self.AddPlain("move-down", fn() void capture($owner32) {
             owner32.MoveDirection(.Down)
-        }))
+        })
         const owner33 = self.Clone()
-        self.AddPlain("next-tab", NewBubbleAction(fn() void capture($owner33) {
+        self.AddPlain("next-tab", fn() void capture($owner33) {
             owner33.CycleTab(1)
-        }))
+        })
         const owner34 = self.Clone()
-        self.AddPlain("previous-tab", NewBubbleAction(fn() void capture($owner34) {
+        self.AddPlain("previous-tab", fn() void capture($owner34) {
             owner34.CycleTab(-1)
-        }))
+        })
         const owner35 = self.Clone()
-        self.AddPlain("search-tabs", NewBubbleAction(fn() void capture($owner35) { owner35.OpenTabSearch() }))
+        self.AddPlain("search-tabs", fn() void capture($owner35) { owner35.OpenTabSearch() })
         const reopenClosed = sit.NewSimpleAction("reopen-closed", .Some("i"))
         const owner36 = self.Clone()
         const chosen = fn(p appcore.Variant) void capture($owner36) {
@@ -2402,47 +2402,47 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
                 owner36.Reopen(owner36.Services().Closed().At(n))
             }
         }
-        discard reopenClosed.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        discard reopenClosed.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
         reopenClosed.SetEnabled(!self.IsPrivate())
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(reopenClosed)
         const owner37 = self.Clone()
-        self.AddPlain("install-webapp", NewBubbleAction(fn() void capture($owner37) {
+        self.AddPlain("install-webapp", fn() void capture($owner37) {
             const tab = owner37.CurrentTab()
             if !tab.IsNull() {
                 WebAppsInstallDialog(owner37, tab)
             }
-        }))
+        })
         const owner38 = self.Clone()
-        self.AddPlain("close", NewBubbleAction(fn() void capture($owner38) {
+        self.AddPlain("close", fn() void capture($owner38) {
             owner38.base().Window.Close()
-        }))
+        })
         const selectValue = sit.NewSimpleAction("select-tab", .Some("i"))
         const owner39 = self.Clone()
         const chosen2 = fn(p appcore.Variant) void capture($owner39) {
             owner39.SelectIndex(p.GetInt32())
         }
-        discard selectValue.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+        discard selectValue.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(selectValue)
         const linkTab = sit.NewSimpleAction("open-link-tab", .Some("s"))
         const owner40 = self.Clone()
         const chosen3 = fn(p appcore.Variant) void capture($owner40) {
             owner40.OpenFrom(owner40.CurrentTab(), p.GetString(), TabOpen.Background)
         }
-        discard linkTab.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantFrom(value)) })
+        discard linkTab.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(linkTab)
         const linkTile = sit.NewSimpleAction("open-link-tile", .Some("s"))
         const owner41 = self.Clone()
         const chosen4 = fn(p appcore.Variant) void capture($owner41) {
             owner41.Split(sinty.TileZone.Right, .Some(p.GetString()), NoBrowserTab())
         }
-        discard linkTile.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(appcore.VariantFrom(value)) })
+        discard linkTile.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(linkTile)
         const vertical = sit.NewSimpleActionStateful("vertical-tabs", .None, appcore.VariantBoolean(self.VerticalTabs()).Value())
         const owner42 = self.Clone()
         const chosen5 = fn(parameter appcore.Variant) void capture($owner42) {
             discard owner42.Services().Settings().SetString("tabs-layout", "horizontal" if owner42.VerticalTabs() else "vertical")
         }
-        discard vertical.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen5) { chosen5(appcore.VariantFrom(value)) })
+        discard vertical.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen5) { chosen5(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(vertical)
         self.SetEnabled("reopen-tab", !self.Services().Closed().IsEmpty() && !self.IsPrivate())
     }

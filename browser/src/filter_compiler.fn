@@ -193,7 +193,7 @@ struct FilterCompiler implements cells.Handle<FilterCompiler> {
             const before = budget
             budget -= 1
             if before <= 0 break
-            array.AddElement(node)
+            array.AddElement(node.Clone())
         }
         var i = 0
         while i < self.GenericSelectors().Size() && budget > 0 {
@@ -219,15 +219,15 @@ struct FilterCompiler implements cells.Handle<FilterCompiler> {
             const before = budget
             budget -= 1
             if before <= 0 break
-            array.AddElement(node2)
+            array.AddElement(node2.Clone())
         }
         for node3 in self.Allows().Items() {
             const before = budget
             budget -= 1
             if before <= 0 break
-            array.AddElement(node3)
+            array.AddElement(node3.Clone())
         }
-        const root = jsondoc.NewNode(jsondoc.NodeType.Array)
+        var root = jsondoc.NewNode(jsondoc.NodeType.Array)
         root.SetArray(array)
         const generator = jsondoc.NewGenerator()
         generator.SetRoot(root)
@@ -306,7 +306,7 @@ fn FilterCompilerRule(trigger jsondoc.Object, actionValue jsondoc.Object) jsondo
     const obj = jsondoc.NewObject()
     obj.SetObjectMember("trigger", trigger)
     obj.SetObjectMember("action", actionValue)
-    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
     node.SetObject(obj)
     return node
 }

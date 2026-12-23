@@ -25,11 +25,15 @@ extern c fn cableAead(key *const u8, keySize usize, nonce *const u8, nonceSize u
 extern c fn cableEcdh(key *const u8, keySize usize, point *const u8, pointSize usize, size *usize) *u8 as browser_cable_ecdh
 extern c fn extensionVerify(key *const u8, keySize usize, data *const u8, dataSize usize, signature *const u8, signatureSize usize, ecdsa i32) i32 as browser_extension_verify
 
-fn addressOfOctets(value values.Octets) *const u8 { pointerCast<*const u8>(value.Data()) }
+fn addressOfOctets(value values.Octets) *const u8 {
+    // SAFETY: the bytes are only read, while the caller holds them.
+    unsafe { return pointerCast<*const u8>(value.Data()) }
+}
 
 fn sizeOfOctets(value values.Octets) usize {
     if value.IsNull() return 0
-    usize.From(value.Size()) else { 0 }
+    const size = usize.From(value.Size()) else { return 0 }
+    size
 }
 
 /// Copies native bytes, then wipes and frees them. No bytes stand for a failure.

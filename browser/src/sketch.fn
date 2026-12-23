@@ -385,10 +385,11 @@ struct PageSketch implements cells.Handle<PageSketch> {
     fn NewMark(self, kind u32) SketchMark {
         const mark = NewSketchMark()
         mark.SetTool(kind)
-        mark.SetColor(self.ColorButton().Color())
+        const chosen = self.ColorButton().Color()
+        mark.SetColor(sit.Rgba { Red = chosen.Red Green = chosen.Green Blue = chosen.Blue Alpha = chosen.Alpha })
         mark.SetWidth(self.Stroke() * 4.0 if kind == 1 else self.Stroke())
         if kind == 7 {
-            mark.Color().Alpha = 0.30000001192092896
+            mark.SetColor(sit.Rgba { Red = chosen.Red Green = chosen.Green Blue = chosen.Blue Alpha = 0.30000001192092896 })
             mark.SetWidth(self.Stroke() * 4.0)
         }
         return mark
@@ -586,7 +587,7 @@ fn NewPageSketch(snapshot sit.Texture, uri String, scrollOffset f64) PageSketch 
     }
     discard context.AddSeparator()
     const red = values.Must(sit.ParseRgba("#e53935"))
-    made.SetColorButton(sinty.NewColorPickerButton(red))
+    made.SetColorButton(sinty.NewColorPickerButton(sinty.Rgba(red.Red, red.Green, red.Blue, red.Alpha)))
     made.ColorButton().Button.SetTooltipText(Tr("Color"))
     discard context.AddWidget(made.ColorButton().Button, Tr("Color"), "applications-graphics-symbolic")
     made.SetWidthSelector(context.AddSelector(Tr("Stroke Width"), 9, "format-text-bold-symbolic"))

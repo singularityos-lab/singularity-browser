@@ -304,7 +304,6 @@ fn ReaderExtract(html String, baseUri String) ReaderArticle {
     if doc.IsNull() return NoReaderArticle()
     const reader = NewReader(baseUri)
     const article = reader.Run(doc)
-    doc.Free()
     return article
 }
 

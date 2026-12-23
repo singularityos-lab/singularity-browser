@@ -120,7 +120,7 @@ struct VaultTransport implements cells.Handle<VaultTransport> {
             const sent = self.upload(record, name, cancellable) else fault { return .Err(fault) }
             existing = .Some(sent.Clone())
         }
-        const stored = values.Must(existing)
+        const stored = values.Must($existing)
         const observed = self.Read(stored, cancellable) else fault { return .Err(fault) }
         if observed.Compare(record.Bytes()) != 0 {
             return .Err(values.NewFault("Singularity.Accounts.AccountsError.CONFLICT", Tr("The stored encrypted record differs from the pending record")))
@@ -232,7 +232,7 @@ fn VaultTransportScopeFor(account sinty.Account, profile String) String {
     object.SetStringMember("profile", profile)
     const endpoint = cells.Or(account.GetEndpoint("webdav"), cells.Or(account.GetEndpoint("graph"), cells.Or(account.GetEndpoint("google-drive"), "")))
     object.SetStringMember("endpoint", endpoint)
-    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
     node.SetObject(object)
     const generator = jsondoc.NewGenerator()
     generator.SetRoot(node)
@@ -261,7 +261,7 @@ fn VaultTransportOpen(account sinty.Account, ledger VaultLedger, profile String,
         const made = drive.CreateFolder(drive.RootId(), name, cancellable) else fault { return .Err(fault) }
         found = .Some(made.Clone())
     }
-    const folder = values.Must(found)
+    const folder = values.Must($found)
     if !folder.IsFolder || folder.Name != name {
         return .Err(values.NewFault("Singularity.Accounts.AccountsError.PROTOCOL", Tr("The account did not create the encrypted dataset directory")))
     }

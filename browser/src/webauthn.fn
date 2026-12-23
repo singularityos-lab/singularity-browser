@@ -917,14 +917,14 @@ fn NewPasskeyStore() PasskeyStore {
 @threadlocal
 var passkeyStoreSchemaValueKept String = ""
 
-fn PasskeyStoreSchemaValue() String { passkeyStoreSchemaValueKept.With(fn(value String) String { value.Clone() }) }
+fn PasskeyStoreSchemaValue() String { passkeyStoreSchemaValueKept.With(fn(value String) String { strings.Copy(value) }) }
 
 fn SetPasskeyStoreSchemaValue(fresh String) void {
-    passkeyStoreSchemaValueKept.Edit(fn(&value String) void capture(fresh) { value = fresh.Clone() })
+    passkeyStoreSchemaValueKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
 }
 
 fn PasskeyStoreSchema() String {
-    if PasskeyStoreSchemaValue().IsNull() {
+    if PasskeyStoreSchemaValue() == "" {
         SetPasskeyStoreSchemaValue("dev.sinty.Passkey")
     }
     return PasskeyStoreSchemaValue()

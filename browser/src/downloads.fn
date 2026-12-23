@@ -263,7 +263,7 @@ struct Downloads implements cells.Handle<Downloads> {
         discard download.OnDestination(fn(suggested String, mime String, total f64) bool capture($placed, $placing, download) {
             discard mime
             discard total
-            const path = UniquePath(DownloadsDir(), suggested if suggested != "" else "download")
+            const path = UniquePath(DownloadsDir(), strings.Copy(suggested) if suggested != "" else "download")
             placed.SetDestination(path)
             placed.SetName(values.BaseName(path))
             download.SetDestination(path, false)

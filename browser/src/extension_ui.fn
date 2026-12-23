@@ -218,13 +218,15 @@ struct ExtensionsPopover implements cells.Handle<ExtensionsPopover> {
     }
 
     fn Replace(self, page sit.WidgetRef) void {
-        const previous = values.Must(self.Stack().GetVisibleChild())
+        const shown = self.Stack().GetVisibleChild()
         discard self.Stack().AddChild(page)
         self.Stack().SetVisibleChild(page)
-        if !previous.IsNull() && !previous.Same(page) {
+        const previous = shown else { return }
+        if !sameWidget(previous, page) {
             const owner = self.Clone()
             discard sit.AddIdle(200, fn() bool capture(previous, $owner) {
-                if previous.GetParent().Same(owner.Stack()) {
+                const parent = previous.GetParent() else { return false }
+                if sameWidget(parent, owner.Stack()) {
                     owner.Stack().Remove(previous)
                 }
                 return false

@@ -736,7 +736,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         const owner5 = self.Clone()
         discard shown.OnClose(fn() void capture($owner5) { owner5.EmitCloseRequested() })
         discard shown.OnMouseTarget(fn(hit webview.WebHit) void capture(shown) {
-            shown.SetTooltipText(hit.LinkUri if hit.IsLink else "")
+            shown.SetTooltipText(strings.Copy(hit.LinkUri) if hit.IsLink else "")
         })
     }
 
@@ -1145,7 +1145,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         const owner = self.Clone()
         const site2 = strings.Copy(site)
         const key2 = strings.Copy(key)
-        banner.OnButtonClicked(fn() void capture($owner, $site2, $key2, allowed) {
+        banner.OnButtonClicked(fn() void capture($owner, $site2, $key2, $allowed) {
             owner.StorePermission(site2, key2, "allow")
             allowed.Answer(true)
             owner.DismissPrompt("permission-" + key2)
@@ -1153,9 +1153,10 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         const owner2 = self.Clone()
         const site3 = strings.Copy(site)
         const key3 = strings.Copy(key)
-        banner.OnSecondaryClicked(fn() void capture($owner2, $site3, $key3, allowed) {
+        const refused = request.Clone()
+        banner.OnSecondaryClicked(fn() void capture($owner2, $site3, $key3, $refused) {
             owner2.StorePermission(site3, key3, "block")
-            allowed.Answer(false)
+            refused.Answer(false)
             owner2.DismissPrompt("permission-" + key3)
         })
     }
@@ -1213,7 +1214,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         const banner = self.ActivePrompts().Get(id) else { return }
         discard self.ActivePrompts().Unset(id)
         const held = match banner.Root.GetParent() {
-            Some(parent): parent.Id().Same(self.Prompts().Id())
+            Some(parent): sameWidget(parent, self.Prompts())
             None: false
         }
         if held { self.Prompts().Remove(banner.AsWidget()) }
@@ -1337,12 +1338,13 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
         for line in cells.Split(text, "\n", 0).Items() { quoted.Append("> " + cells.Strip(line) + "\n") }
         const pageTitle = self.Title() if self.Title() != "" else self.Uri()
         quoted.Append("\n[" + values.Replaced(pageTitle, "]", "") + "](" + self.Uri() + ")\n")
-        const added = addNote(noteId, pageTitle, quoted.Text())
-        const window = AppWindowUnder(self.base()) else { return }
-        match added {
-            Ok(note): window.AddLiveToast(sinty.NoteAddedToast(note, Tr("Quote")))
-            Err(problem): window.AddLiveToast(sinty.NewLiveToast(problem.Message))
+        var toast = sinty.NewLiveToast("")
+        match addNote(noteId, pageTitle, quoted.Text()) {
+            Ok(note): { toast = sinty.NoteAddedToast(note, Tr("Quote")) }
+            Err(problem): { toast = sinty.NewLiveToast(problem.Message) }
         }
+        const window = AppWindowUnder(self.base()) else { return }
+        window.AddLiveToast(toast)
     }
 
     fn OnWebauthnMessage(self, valueValue PageValue, reply webview.WebReply) bool {
@@ -1480,7 +1482,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
                         answered3.Set(true)
                         reply.Return("null")
                     }
-                    if owner.CodeMenu().Same(menu) {
+                    if isMenu(owner.CodeMenu(), menu) {
                         owner.SetCodeMenu(.None)
                     }
                     menu.Popover.Unparent()
@@ -1540,7 +1542,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
             owner2.SetChoiceClosedAt(values.MonotonicMicros())
             const owner = owner2.Clone()
             discard sit.AddIdle(200, fn() bool capture($owner, menu) {
-                if owner.ChoiceMenu().Same(menu) {
+                if isMenu(owner.ChoiceMenu(), menu) {
                     owner.SetChoiceMenu(.None)
                 }
                 menu.Popover.Unparent()
@@ -2154,3 +2156,10 @@ fn permissionQuestion(request webview.WebPermission) Option<sitePermission> {
 }
 
 
+
+fn isMenu(open Option<sinty.ContextMenu>, menu sinty.ContextMenu) bool {
+    match open {
+        Some(found): sameWidget(found.Popover, menu.Popover)
+        None: false
+    }
+}

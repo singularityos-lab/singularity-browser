@@ -43,7 +43,7 @@ struct VaultBridge implements cells.Handle<VaultBridge> {
 
     fn Stamp(self, payload jsondoc.Object) Result<String, values.Fault> {
         if payload.IsNull() return .Ok("deleted")
-        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        var node = jsondoc.NewNode(jsondoc.NodeType.Object)
         node.SetObject(payload)
         const generator = jsondoc.NewGenerator()
         generator.SetRoot(VaultBridgeOrdered(node))
@@ -418,7 +418,7 @@ struct VaultBridge implements cells.Handle<VaultBridge> {
                                     if values.MakeDirectories(dir) != 0 {
                                         return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't save the synced sessions")))
                                     }
-                                    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+                                    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
                                     node.SetObject(payload)
                                     const generator = jsondoc.NewGenerator()
                                     generator.SetRoot(node)
@@ -493,7 +493,7 @@ fn VaultBridgeOrdered(node jsondoc.Node) jsondoc.Node {
         for key2 in keys.Items() {
             object.SetMember(key2, VaultBridgeOrdered(node.GetObject().GetMember(key2)))
         }
-        const result = jsondoc.NewNode(jsondoc.NodeType.Object)
+        var result = jsondoc.NewNode(jsondoc.NodeType.Object)
         result.SetObject(object)
         return result
     }
@@ -502,7 +502,7 @@ fn VaultBridgeOrdered(node jsondoc.Node) jsondoc.Node {
         for valueValue in node.GetArray().GetElements().Items() {
             array.AddElement(VaultBridgeOrdered(valueValue))
         }
-        const result = jsondoc.NewNode(jsondoc.NodeType.Array)
+        var result = jsondoc.NewNode(jsondoc.NodeType.Array)
         result.SetArray(array)
         return result
     }

@@ -675,7 +675,7 @@ struct BrowserTile implements cells.Handle<BrowserTile> {
                     key = .Some("audio")
                 } else {
                     if !tab.Favicon().IsNone() {
-                        key = .Some("fav:" + format.U64(tab.Favicon().Id()))
+                        key = .Some("fav:" + format.U32(values.Must(tab.Favicon()).PaintableId().Slot) + ":" + format.U32(values.Must(tab.Favicon()).PaintableId().Generation))
                     } else {
                         key = .Some("new") if tab.IsNewTab() else .Some("web:" + tab.Uri())
                     }
@@ -831,7 +831,7 @@ fn NewBrowserTile(id Option<String>) BrowserTile {
     })
     const owner2 = made.Clone()
     discard drag.OnDragBegin(fn(d sit.Drag) void capture(drag, $owner2) {
-        drag.SetIcon(.Some(sit.NewWidgetPaintable(owner2.base())), 24, 24)
+        drag.SetIcon(.Some(sit.NewWidgetPaintable(owner2.base()).AsPaintable()), 24, 24)
         owner2.base().AddCssClass("dragging")
     })
     const owner3 = made.Clone()
@@ -952,7 +952,7 @@ fn NewBrowserTile(id Option<String>) BrowserTile {
     made.Bin().Widget.SetVexpand(true)
     made.base().Append(made.Bin().Widget)
     made.InstallDropTargets(made.base().AsWidget(), sit.PropagationPhase.Bubble, true)
-    made.InstallDropTargets(made.Bin().AsWidget(), sit.PropagationPhase.Capture, false)
+    made.InstallDropTargets(made.Bin().Widget.AsWidget(), sit.PropagationPhase.Capture, false)
     const click = sit.NewGestureClick()
     click.SetPropagationPhase(sit.PropagationPhase.Capture)
     const owner13 = made.Clone()

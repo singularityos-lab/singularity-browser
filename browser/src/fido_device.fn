@@ -64,7 +64,7 @@ struct FidoRequest {
 
     fn Run(self) FidoAnswer {
         const handle = self.handle
-        const code = fibers.InWorker<i32>(transferable fn() i32 capture(handle) { runFido(handle) })
+        const code = fibers.InWorker<i32>(fn() i32 capture(handle) { runFido(handle) })
         FidoAnswer { Code = code CredentialId = self.part(0) AuthData = self.part(1) Signature = self.part(2) UserId = self.part(3) }
     }
 

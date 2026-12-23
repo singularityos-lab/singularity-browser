@@ -1,6 +1,8 @@
 package browser
 
+import gvariant
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.jsondoc
@@ -111,15 +113,15 @@ fn PageValueOf(value webview.WebValue) PageValue {
 }
 
 /// The address of the page of a view, none when it has no page.
-fn ViewUri(view webview.WebView) Option<String> {
-    const address = view.Uri()
+fn ViewUri(webPage webview.WebView) Option<String> {
+    const address = webPage.Uri()
     if address == "" return .None
     .Some(address)
 }
 
 /// The title of the page of a view, none when it has none.
-fn ViewTitle(view webview.WebView) Option<String> {
-    const title = view.Title()
+fn ViewTitle(webPage webview.WebView) Option<String> {
+    const title = webPage.Title()
     if title == "" return .None
     .Some(title)
 }
@@ -130,19 +132,16 @@ struct scriptAnswer {
 }
 
 /// Runs a script in a page and pauses until its value is there.
-fn EvaluateIn(view webview.WebView, script String, world Option<String>) Result<PageValue, values.Fault> {
+fn EvaluateIn(webPage webview.WebView, script String, world Option<String>) Result<PageValue, values.Fault> {
     const source = strings.Copy(script)
     const place = cells.CopyOption(world)
-    const answer = fibers.Await<scriptAnswer>(fn(answer fibers.Answer<scriptAnswer>) void capture(view, $source, $place) {
+    const answer = fibers.Await<scriptAnswer>(fn(answer fibers.Answer<scriptAnswer>) void capture(webPage, $source, $place) {
         const given = answer.Clone()
-        view.Evaluate(source, cells.CopyOption(place), fn(result webview.WebResult) void capture($given) {
+        webPage.Evaluate(source, cells.CopyOption(place), fn(result webview.WebResult) void capture($given) {
             given.Give(scriptAnswer { value = PageValueOf(result.Value) problem = cells.CopyOption(result.Error) })
         })
     })
-    match answer.problem {
-        Some(message): { return .Err(values.NewFault("WebKit.JavascriptError", message)) }
-        None: {}
-    }
+    if answer.problem.IsSome() return .Err(values.NewFault("WebKit.JavascriptError", cells.OrEmpty(answer.problem)))
     .Ok(answer.value.Clone())
 }
 
@@ -156,21 +155,21 @@ fn PageIcon(session webview.WebSession, address String) Option<sit.Texture> {
 }
 
 /// Takes a picture of the visible part of a page, or of the whole of it.
-fn PagePicture(view webview.WebView, whole bool) Result<sit.Texture, values.Fault> {
-    const answer = fibers.Await<Option<sit.Texture>>(fn(answer fibers.Answer<Option<sit.Texture>>) void capture(view, whole) {
+fn PagePicture(webPage webview.WebView, whole bool) Result<sit.Texture, values.Fault> {
+    const answer = fibers.Await<Option<sit.Texture>>(fn(answer fibers.Answer<Option<sit.Texture>>) void capture(webPage, whole) {
         const given = answer.Clone()
-        view.Snapshot(whole, false, fn(picture Option<sit.Texture>) void capture($given) { given.Give(picture) })
+        webPage.Snapshot(whole, false, fn(picture Option<sit.Texture>) void capture($given) { given.Give(picture) })
     })
     const picture = answer else { return .Err(values.NewFault("WebKit.SnapshotError", "Snapshot failed")) }
     .Ok(picture)
 }
 
-fn OnEnterFullscreen(view webview.WebView, $handler fn() bool) u64 {
-    view.OnFullscreen(fn(entering bool) bool capture($handler) { entering && handler() })
+fn OnEnterFullscreen(webPage webview.WebView, $handler fn() bool) u64 {
+    webPage.OnFullscreen(fn(entering bool) bool capture($handler) { entering && handler() })
 }
 
-fn OnLeaveFullscreen(view webview.WebView, $handler fn() bool) u64 {
-    view.OnFullscreen(fn(entering bool) bool capture($handler) { !entering && handler() })
+fn OnLeaveFullscreen(webPage webview.WebView, $handler fn() bool) u64 {
+    webPage.OnFullscreen(fn(entering bool) bool capture($handler) { !entering && handler() })
 }
 
 /// Installs an unpacked extension in the engine and returns the identifier it has there.
@@ -199,7 +198,7 @@ fn hostAction(host sit.ApplicationWindow, name String) Option<sit.SimpleAction> 
 }
 
 /// The window of the toolkit a widget is in.
-fn AppWindowUnder(widget sit.IsWidget) Option<sinty.AppWindow> {
+fn AppWindowUnder(widget sit.Widget) Option<sinty.AppWindow> {
     const root = widget.GetRoot() else { return .None }
     const native = root.AsWindow() else { return .None }
     sinty.AppWindowOf(native)
@@ -221,9 +220,13 @@ fn addNote(noteId String, title String, markdown String) Result<sinty.NoteRef, v
             given.Give(noteAnswer { note = keptNote(note) problem = strings.Copy(problem) })
         })
     })
-    match answer.note {
-        Some(note): .Ok(copiedNote(note))
-        None: .Err(values.NewFault("GLib.IOError.FAILED", answer.problem))
+    noteOutcome(answer.note, answer.problem)
+}
+
+fn noteOutcome(note Option<sinty.NoteRef>, problem String) Result<sinty.NoteRef, values.Fault> {
+    match note {
+        Some(found): .Ok(copiedNote(found))
+        None: .Err(values.NewFault("GLib.IOError.FAILED", problem))
     }
 }
 
@@ -239,12 +242,12 @@ fn keptNote(note Option<sinty.NoteRef>) Option<sinty.NoteRef> {
 }
 
 /// The document of a page as text.
-fn PageSource(view webview.WebView) Option<String> {
-    const answer = fibers.Await<Option<String>>(fn(answer fibers.Answer<Option<String>>) void capture(view) {
+fn PageSource(webPage webview.WebView) Option<String> {
+    const answer = fibers.Await<Option<String>>(fn(answer fibers.Answer<Option<String>>) void capture(webPage) {
         const given = answer.Clone()
-        view.Document(fn(document Option<webview.WebDocument>) void capture($given) {
+        webPage.Document(fn(document Option<webview.WebDocument>) void capture($given) {
             match document {
-                Some(found): given.Give(.Some(values.ValidText(found.Data.ToText())))
+                Some(found): given.Give(.Some(values.ValidText(values.OctetsOfBytes(found.Data).Text())))
                 None: given.Give(.None)
             }
         })
@@ -355,15 +358,20 @@ fn addNoteFile(noteId String, title String, path String, name String, markdown S
             given.Give(noteAnswer { note = keptNote(note) problem = strings.Copy(problem) })
         })
     })
-    match answer.note {
-        Some(note): .Ok(copiedNote(note))
-        None: .Err(values.NewFault("GLib.IOError.FAILED", answer.problem))
-    }
+    noteOutcome(answer.note, answer.problem)
 }
 
 fn isPrimary(response sinty.ConfirmResponse) bool {
     match response {
         Primary: true
         _: false
+    }
+}
+
+/// The value given to an action, missing when there is none.
+fn givenVariant(value Option<gvariant.Variant>) appcore.Variant {
+    match value {
+        Some(found): appcore.VariantOf(gvariant.Wrap(found).Child(0))
+        None: appcore.NoVariant()
     }
 }

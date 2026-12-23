@@ -1,6 +1,7 @@
 package browser
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
@@ -482,8 +483,8 @@ fn freshNewTabPage() NewTabPage {
 fn NewNewTabPage(servicesValue Services, isPrivate bool) NewTabPage {
     const made = freshNewTabPage()
     const servicesValue2 = servicesValue.Clone()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetServices(servicesValue2.Clone())
     made.base.base().SetHexpand(true)
     made.base.base().SetVexpand(true)
@@ -619,7 +620,7 @@ struct NarrowColumn implements cells.Handle<NarrowColumn> {
     }
 
     fn children(self) cells.List<sit.WidgetRef> {
-        const found = cells.NewList<sit.WidgetRef>(fn(item sit.WidgetRef) sit.WidgetRef { item }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { left.Same(right) })
+        const found = cells.NewList<sit.WidgetRef>(fn(item sit.WidgetRef) sit.WidgetRef { item }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { sameWidget(left, right) })
         var next = self.AsWidget().GetFirstChild()
         while true {
             const child = next else { break }
@@ -639,8 +640,9 @@ struct NarrowColumn implements cells.Handle<NarrowColumn> {
             totals.count += 1
         }
         if totals.count > 1 {
-            totals.minimum += self.Spacing() * (totals.count - 1)
-            totals.natural += self.Spacing() * (totals.count - 1)
+            const gaps = self.Spacing() * (totals.count - 1)
+            totals.minimum += gaps
+            totals.natural += gaps
         }
         totals
     }
@@ -684,7 +686,7 @@ fn NewNarrowColumn(spacing i32) NarrowColumn {
     const made = NarrowColumn {
         native = .Some(native)
         cell = cells.NewCell(narrowColumnData {
-            secondary = cells.NewMap<sit.WidgetRef, i32>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { left.Same(right) }, fn(value sit.WidgetRef) u64 { value.Id() }, fn(value i32) i32 { value })
+            secondary = cells.NewMap<sit.WidgetRef, i32>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { sameWidget(left, right) }, fn(value sit.WidgetRef) u64 { u64.From(value.Id().Slot) }, fn(value i32) i32 { value })
             spacing = spacing
         })
     }
@@ -866,8 +868,8 @@ fn freshHistoryPage() HistoryPage {
 fn NewHistoryPage(servicesValue Services) HistoryPage {
     const made = freshHistoryPage()
     const servicesValue2 = servicesValue.Clone()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetServices(servicesValue2.Clone())
     made.base.base().SetHexpand(true)
     made.base.base().SetVexpand(true)
@@ -1021,15 +1023,9 @@ struct BookmarksPage implements cells.Handle<BookmarksPage> {
         dialog.SetFilters([filter])
         const owner = self.Clone()
         fibers.Start(fn() void capture(dialog, $owner) {
-            const outcome = dialog.Open(values.Must(owner.base.base().GetRoot()).AsWindow(), .None)
-            var failure Option<values.Fault> = .None
-            while true {
-                const file = outcome
-                const path = file.GetPath()
-                const firefox = strings.EndsWith(cells.OrEmpty(path), ".sqlite")
-                owner.EmitImportRequested(NewImportSource(values.BaseName(cells.OrEmpty(path)), "document-import-symbolic", cells.OrEmpty(path), firefox))
-                break
-            }
+            const file = appcore.ChooseOpen(values.Must(owner.base.base().GetRoot()).AsWindow(), dialog) else { return }
+            const path = cells.OrEmpty(file.GetPath())
+            owner.EmitImportRequested(NewImportSource(values.BaseName(path), "document-import-symbolic", path, strings.EndsWith(path, ".sqlite")))
         })
     }
 
@@ -1157,8 +1153,8 @@ fn freshBookmarksPage() BookmarksPage {
 fn NewBookmarksPage(servicesValue Services) BookmarksPage {
     const made = freshBookmarksPage()
     const servicesValue2 = servicesValue.Clone()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetServices(servicesValue2.Clone())
     made.base.base().SetHexpand(true)
     made.base.base().SetVexpand(true)
@@ -1323,8 +1319,8 @@ fn freshDownloadsPage() DownloadsPage {
 fn NewDownloadsPage(servicesValue Services) DownloadsPage {
     const made = freshDownloadsPage()
     const servicesValue2 = servicesValue.Clone()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetServices(servicesValue2.Clone())
     made.base.base().SetHexpand(true)
     made.base.base().SetVexpand(true)
@@ -1509,8 +1505,8 @@ fn freshErrorPage() ErrorPage {
 fn NewErrorPage(servicesValue Services, icon String, heading String, body String, allowProceed bool) ErrorPage {
     const made = freshErrorPage()
     const servicesValue2 = servicesValue.Clone()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetServices(servicesValue2.Clone())
     made.base.base().SetHexpand(true)
     made.base.base().SetVexpand(true)

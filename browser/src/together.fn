@@ -132,8 +132,8 @@ struct BrowseTogether implements cells.Handle<BrowseTogether> {
     }
 
     fn selection(self) String {
-        const view = self.Tab().View() else { return "" }
-        match EvaluateIn(view, "window.__sintyTogether.selection()", .Some(BrowseTogetherWorld())) {
+        const webPage = self.Tab().View() else { return "" }
+        match EvaluateIn(webPage, "window.__sintyTogether.selection()", .Some(BrowseTogetherWorld())) {
             Ok(value): cells.Strip(value.Text())
             Err(problem): {
                 values.Warn("together: " + problem.Message)
@@ -225,10 +225,10 @@ struct BrowseTogether implements cells.Handle<BrowseTogether> {
     fn Run(self, code String) void {
         const tab = self.Tab()
         if tab.IsNull() return
-        const view = tab.View() else { return }
+        const webPage = tab.View() else { return }
         const script = "window.__sintyTogether && " + code
-        fibers.Start(fn() void capture(view, $script) {
-            match EvaluateIn(view, script, .Some(BrowseTogetherWorld())) {
+        fibers.Start(fn() void capture(webPage, $script) {
+            match EvaluateIn(webPage, script, .Some(BrowseTogetherWorld())) {
                 Ok(_): {}
                 Err(problem): values.Debug("together: " + problem.Message)
             }
@@ -348,7 +348,7 @@ fn BrowseTogetherJoin(tab BrowserTab, sessionId String, title String, snapshot S
 }
 
 fn togetherList(list jsondoc.Array) String {
-    const node = jsondoc.NewNode(jsondoc.NodeType.Array)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Array)
     node.SetArray(list)
     jsondoc.ToString(node, false)
 }
@@ -369,7 +369,7 @@ fn BrowseTogetherIsWeb(url Option<String>) bool {
 }
 
 fn BrowseTogetherJsString(s String) String {
-    const node = jsondoc.NewNode(jsondoc.NodeType.Value)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Value)
     node.SetString(s)
     return values.Replaced(values.Replaced(values.Replaced(jsondoc.ToString(node, false), "<", "\\u003c"), " ", "\\u2028"), " ", "\\u2029")
 }

@@ -310,10 +310,9 @@ struct UrlBubble implements cells.Handle<UrlBubble> {
         }
         self.SetLocalSource(0)
         self.SetRemoteSource(0)
-        if !self.Popover().IsNull() {
-            self.Popover().Unparent()
-            self.SetPopover(.None)
-        }
+        const open = cells.Read(self.cell, fn(data urlBubbleData) Option<sit.Popover> { data.popover }) else { return }
+        open.Unparent()
+        self.cell.Edit(fn(&data urlBubbleData) void { data.popover = .None })
     }
 
     fn SmallButton(self, icon String, tooltip String) sit.Button {

@@ -109,12 +109,12 @@ fn VaultChangeCopyPayload(source jsondoc.Node, depth i32) Result<jsondoc.Node, v
     if depth > 128 {
         return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The browser dataset payload is nested too deeply")))
     }
-    const node = source.Clone()
+    var node = source.Clone()
     if source.GetNodeType() == jsondoc.NodeType.Object {
         const object = jsondoc.NewObject()
         for member in source.GetObject().GetMembers().Items() {
             const got = VaultChangeCopyPayload(source.GetObject().GetMember(member), depth + 1) else fault { return .Err(fault) }
-            object.SetMember(member, got)
+            object.SetMember(member, $got)
         }
         node.SetObject(object)
     } else {
@@ -122,7 +122,7 @@ fn VaultChangeCopyPayload(source jsondoc.Node, depth i32) Result<jsondoc.Node, v
             const array = jsondoc.NewArray()
             for member in source.GetArray().GetElements().Items() {
                 const got = VaultChangeCopyPayload(member, depth + 1) else fault { return .Err(fault) }
-                array.AddElement(got)
+                array.AddElement($got)
             }
             node.SetArray(array)
         }
@@ -182,8 +182,8 @@ struct VaultItem implements cells.Handle<VaultItem> {
             var covered = false
             for other in self.Changes().Items() {
                 if other.Same(change) continue
-                const clock = values.ValueOr<i64>(other.Context().Get(change.Writer()), 0)
-                if !values.IsGap(clock) && clock >= change.Clock() {
+                const clock = other.Context().Get(change.Writer()) else { continue }
+                if clock >= change.Clock() {
                     covered = true
                     break
                 }
@@ -290,18 +290,16 @@ struct VaultDataset implements cells.Handle<VaultDataset> {
                 const table = change.Context()
                 for key in table.Keys().Items() {
                     const entry = table.At(key)
-                    const previous = values.ValueOr<i64>(context.Get(key), 0)
-                    if values.IsGap(previous) || previous < entry {
+                    if !context.Has(key) || context.At(key) < entry {
                         context.Set(strings.Copy(key), entry)
                     }
                 }
-                const previous = values.ValueOr<i64>(context.Get(change.Writer()), 0)
-                if values.IsGap(previous) || previous < change.Clock() {
+                if !context.Has(change.Writer()) || context.At(change.Writer()) < change.Clock() {
                     context.Set(change.Writer(), change.Clock())
                 }
             }
         }
-        const valueValue = jsondoc.NewNode(jsondoc.NodeType.Null if payload.IsNull() else jsondoc.NodeType.Object)
+        var valueValue = jsondoc.NewNode(jsondoc.NodeType.Null if payload.IsNull() else jsondoc.NodeType.Object)
         if !payload.IsNull() {
             valueValue.SetObject(payload)
         }
@@ -479,7 +477,7 @@ struct VaultDataset implements cells.Handle<VaultDataset> {
         const root = jsondoc.NewObject()
         root.SetIntMember("format", 1)
         root.SetArrayMember("items", array)
-        const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        var node = jsondoc.NewNode(jsondoc.NodeType.Object)
         node.SetObject(root)
         const generator = jsondoc.NewGenerator()
         generator.SetRoot(node)

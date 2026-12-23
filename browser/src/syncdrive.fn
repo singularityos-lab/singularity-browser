@@ -30,9 +30,9 @@ struct SyncDrive implements cells.Handle<SyncDrive> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Account(self) sinty.Account { cells.Read(self.cell, fn(data syncDriveData) sinty.Account { values.Must(data.account) }) }
+    fn Account(self) sinty.Account { cells.Read(self.cell, fn(data syncDriveData) sinty.Account { keptAccount(data.account) }) }
 
-    fn drive(self) services.CloudDrive { cells.Read(self.cell, fn(data syncDriveData) services.CloudDrive { values.Must(data.drive) }) }
+    fn drive(self) services.CloudDrive { cells.Read(self.cell, fn(data syncDriveData) services.CloudDrive { keptDrive(data.drive) }) }
 
     fn keep(self, $drive services.CloudDrive) void {
         self.cell.Edit(fn(&data syncDriveData) void capture($drive) { data.drive = .Some(drive.Clone()) })
@@ -42,11 +42,14 @@ struct SyncDrive implements cells.Handle<SyncDrive> {
 
     fn List(self, folder String, cancellable streams.Cancellable) Result<cells.List<services.CloudEntry>, values.Fault> {
         const place = strings.Copy(folder)
-        const found = onSyncDrive<collections.Vec<services.CloudEntry>>(self, cancellable, transferable fn(&drive services.CloudDrive, stop concurrent.Cancellation) Result<collections.Vec<services.CloudEntry>, services.CloudError> capture($place) {
+        const found = onSyncDrive<collections.Vec<services.CloudEntry>>(self, cancellable, fn(&drive services.CloudDrive, stop concurrent.Cancellation) Result<collections.Vec<services.CloudEntry>, services.CloudError> capture($place) {
             drive.List(place, stop)
         }) else fault { return .Err(fault) }
         const result = SyncEntries()
-        for entry in found { result.Add(entry) }
+        found.Each(fn(index i32, entry services.CloudEntry) void capture(result) {
+            discard index
+            result.Add(entry.Clone())
+        })
         .Ok(result)
     }
 
@@ -54,7 +57,7 @@ struct SyncDrive implements cells.Handle<SyncDrive> {
     fn Download(self, entry services.CloudEntry, limit i32, message String, cancellable streams.Cancellable) Result<values.Octets, values.Fault> {
         const wanted = entry.Clone()
         const refusal = strings.Copy(message)
-        const got = onSyncDrive<own bytes.Bytes>(self, cancellable, transferable fn(&drive services.CloudDrive, stop concurrent.Cancellation) Result<own bytes.Bytes, services.CloudError> capture($wanted, limit, $refusal) {
+        const got = onSyncDrive<own bytes.Bytes>(self, cancellable, fn(&drive services.CloudDrive, stop concurrent.Cancellation) Result<own bytes.Bytes, services.CloudError> capture($wanted, limit, $refusal) {
             const data = values.NewOctets(0)
             const sink = data.Clone()
             const outcome = drive.DownloadTo(wanted, stop, quietProgress, fn(piece bytes.Bytes) Result<void, String> capture($sink, limit, refusal) {
@@ -75,7 +78,7 @@ struct SyncDrive implements cells.Handle<SyncDrive> {
     fn CreateFolder(self, parent String, name String, cancellable streams.Cancellable) Result<services.CloudEntry, values.Fault> {
         const place = strings.Copy(parent)
         const title = strings.Copy(name)
-        onSyncDrive<services.CloudEntry>(self, cancellable, transferable fn(&drive services.CloudDrive, stop concurrent.Cancellation) Result<services.CloudEntry, services.CloudError> capture($place, $title) {
+        onSyncDrive<services.CloudEntry>(self, cancellable, fn(&drive services.CloudDrive, stop concurrent.Cancellation) Result<services.CloudEntry, services.CloudError> capture($place, $title) {
             drive.CreateFolder(place, title)
         })
     }
@@ -84,7 +87,7 @@ struct SyncDrive implements cells.Handle<SyncDrive> {
         const place = strings.Copy(folder)
         const title = strings.Copy(name)
         const source = strings.Copy(path)
-        onSyncDrive<services.CloudEntry>(self, cancellable, transferable fn(&drive services.CloudDrive, stop concurrent.Cancellation) Result<services.CloudEntry, services.CloudError> capture($place, $title, $source) {
+        onSyncDrive<services.CloudEntry>(self, cancellable, fn(&drive services.CloudDrive, stop concurrent.Cancellation) Result<services.CloudEntry, services.CloudError> capture($place, $title, $source) {
             drive.Upload(place, title, source, stop, quietProgress)
         })
     }
@@ -120,7 +123,7 @@ fn onSyncDrive<T transferable>(
     const token = source.Token()
     const number = cancellable.OnCancelled(fn() void capture($source) { source.Cancel() })
     const held = drive.drive()
-    const made = fibers.InWorker<syncOutcome<T>>(transferable fn() syncOutcome<T> capture($held, $token, $work) {
+    const made = fibers.InWorker<syncOutcome<T>>(fn() syncOutcome<T> capture($held, $token, $work) {
         var used = held.Clone()
         const answer = work(&used, token)
         syncOutcome<T> { drive = $used answer = $answer }
@@ -166,7 +169,7 @@ fn OpenSyncDrive(account sinty.Account, cancellable streams.Cancellable) Result<
     const token = source.Token()
     const number = cancellable.OnCancelled(fn() void capture($source) { source.Cancel() })
     const id = account.Id()
-    const made = fibers.InWorker<openedSync>(transferable fn() openedSync capture($id, $token) {
+    const made = fibers.InWorker<openedSync>(fn() openedSync capture($id, $token) {
         openedSync { answer = services.CloudDriveForAppData(id, token) }
     })
     cancellable.Disconnect(number)
@@ -198,4 +201,18 @@ fn WriteNewPrivateFile(path String, data values.Octets, cancellable streams.Canc
         _: {}
     }
     .Ok(true)
+}
+
+fn keptAccount(value Option<sinty.Account>) sinty.Account {
+    match value {
+        Some(found): found.Clone()
+        None: panic("the value is missing")
+    }
+}
+
+fn keptDrive(value Option<services.CloudDrive>) services.CloudDrive {
+    match value {
+        Some(found): found.Clone()
+        None: panic("the value is missing")
+    }
 }

@@ -119,7 +119,7 @@ fn NoOneTimeCodeClient() OneTimeCodeClient { OneTimeCodeClient { cell = cells.Nu
 fn oneTimeCodeClientFields() oneTimeCodeClientData {
 
     oneTimeCodeClientData {
-        bus = .None
+        bus = appcore.NoBusLink()
     }
 }
 

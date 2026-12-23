@@ -14,7 +14,7 @@ fn keyringKey(schema String, attributes cells.Map<String, String>) keychain.Secr
     for name in attributes.Keys().Items() {
         const value = attributes.Get(name) else { continue }
         pairs.Append(text.Copy(name))
-        pairs.Append(value)
+        pairs.Append($value)
     }
     keychain.SecretKey { Schema = text.Copy(schema) Attributes = pairs }
 }
@@ -64,16 +64,16 @@ struct KeyringCollection implements cells.Handle<KeyringCollection> {
             const item = describeItem(found.At(index)) else fault { return .Err(fault) }
             index += 1
             if !unlock || !item.Locked() {
-                items.Add(item)
+                items.Add($item)
                 continue
             }
             const opened = item.Unlock() else fault { return .Err(fault) }
             if !opened {
-                items.Add(item)
+                items.Add($item)
                 continue
             }
             const fresh = describeItem(item.Path) else fault { return .Err(fault) }
-            items.Add(fresh)
+            items.Add($fresh)
         }
         .Ok(items)
     }

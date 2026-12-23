@@ -121,7 +121,7 @@ struct CableScanner implements cells.Handle<CableScanner> {
 
 /// Returns the path of the first Bluetooth adapter that is on, or nothing.
 fn poweredAdapter(objects appcore.Variant) String {
-    for index in range(0, objects.NChildren()) {
+    for index in range(0, objects.NChildren(), 1) {
         const entry = objects.GetChildValue(index)
         const props = entry.GetChildValue(1).LookupValue("org.bluez.Adapter1", "")
         if props.IsNull() continue
@@ -180,7 +180,7 @@ struct CableTunnel {
     }
 
     fn wake(self) void {
-        const waiting = self.cell.Edit(fn(&data cableTunnelData) Option<fibers.Answer<bool>> { replace data.waiting with .None }) else { return }
+        const waiting = cells.Change<cableTunnelData, Option<fibers.Answer<bool>>>(self.cell, fn(&data cableTunnelData) Option<fibers.Answer<bool>> { replace data.waiting with .None }) else { return }
         waiting.Give(true)
     }
 
@@ -269,16 +269,18 @@ struct CableSession implements cells.Handle<CableSession> {
             late.Cancel()
             false
         })
-        const started = scanner.Start()
-        match started {
+        var refused Option<values.Fault> = .None
+        match scanner.Start() {
             Ok(_): waitUntil(arrived)
-            Err(_): {}
+            Err(fault): { refused = .Some($fault) }
         }
         scanner.Stop()
         cancellable.Disconnect(handler)
         if !cancellable.IsCancelled() { discard sit.RemoveSource(limit) }
-        const done = started else fault { return .Err(fault) }
-        discard done
+        match refused {
+            Some(fault): { return .Err($fault) }
+            None: {}
+        }
         const plain = seen.Get()
         if plain.IsNull() return .Err(cableFault("CANCELLED", Tr("No phone answered")))
         .Ok(plain.Copy())
@@ -371,7 +373,7 @@ fn NewCableSession(create bool) Result<CableSession, values.Fault> {
 }
 
 fn oneVariant(value appcore.Variant) cells.List<appcore.Variant> {
-    const list = cells.Handles<appcore.Variant>()
+    const list = cells.NewList<appcore.Variant>(fn(held appcore.Variant) appcore.Variant { held.Clone() }, fn(left appcore.Variant, right appcore.Variant) bool { left.Same(right) })
     list.Add(value.Clone())
     list
 }

@@ -31,9 +31,9 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Account(self) sinty.Account { cells.Read(self.cell, fn(data vaultEnrollmentData) sinty.Account { values.Must(data.account) }) }
+    fn Account(self) sinty.Account { cells.Read(self.cell, fn(data vaultEnrollmentData) sinty.Account { keptAccount(data.account) }) }
 
-    fn SetAccount(self, value sinty.Account) void { self.cell.Edit(fn(&data vaultEnrollmentData) void capture(value) { data.account = .Some(value) }) }
+    fn SetAccount(self, value sinty.Account) void { self.cell.Edit(fn(&data vaultEnrollmentData) void capture(value) { data.account = .Some(value.Clone()) }) }
 
     fn Profile(self) Profile { cells.Read(self.cell, fn(data vaultEnrollmentData) Profile { data.profile.Clone() }) }
 
@@ -494,7 +494,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         }
         const after = self.Check() else fault { return .Err(fault) }
         discard after
-        const folder = values.Must(found)
+        const folder = values.Must($found)
         if !folder.IsFolder || folder.Name != name {
             return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The account returned another dataset folder")))
         }
@@ -542,7 +542,8 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         const path = values.JoinPath([self.Directory(), strings.Copy(name)])
         var wire = VaultEnrollmentEncode(wrapper)
         if values.FileExists(path) {
-            wire = values.ReadFile(path) else fault { return .Err(fault) }
+            const kept = values.ReadFile(path) else fault { return .Err(fault) }
+            wire = kept
             const retained = self.checkRetained(keys, wire, wrapper) else fault { return .Err(fault) }
             discard retained
         } else {
@@ -564,7 +565,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         }
         const checked = self.Check() else fault { return .Err(fault) }
         discard checked
-        const stored = values.Must(existing)
+        const stored = values.Must($existing)
         var kept = stored.Name == name
         if kept {
             const got = self.Read(drive, stored, cancel) else fault { return .Err(fault) }
@@ -1097,7 +1098,7 @@ struct VaultEnrollment implements cells.Handle<VaultEnrollment> {
         if found.IsNone() {
             return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("The committed device code is missing")))
         }
-        const got = self.Read(drive, values.Must(found), cancel) else fault { return .Err(fault) }
+        const got = self.Read(drive, values.Must($found), cancel) else fault { return .Err(fault) }
         VaultEnrollmentParse(got)
     }
 
@@ -1706,7 +1707,7 @@ fn enrollmentSameText(left jsondoc.Object, right jsondoc.Object, field String) R
 }
 
 fn VaultEnrollmentEncode(object jsondoc.Object) values.Octets {
-    const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
     node.SetObject(object)
     const generator = jsondoc.NewGenerator()
     generator.SetRoot(node)
