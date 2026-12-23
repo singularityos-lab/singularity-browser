@@ -70,7 +70,7 @@ fn hexDigit(byte u8) i32 {
 fn sendRequest(address String, method String, path String, body String) Result<httpReply, values.Fault> {
     const plain = cells.Substring(address, 7, -1) if text.StartsWith(address, "http://") else text.Copy(address)
     const slash = cells.IndexOf(plain, "/", 0)
-    const host = plain if slash < 0 else cells.Substring(plain, 0, slash)
+    const host = text.Copy(plain) if slash < 0 else cells.Substring(plain, 0, slash)
     const base = "" if slash < 0 else cells.Substring(plain, slash, -1)
     const colon = cells.LastIndexOf(host, ":")
     const port = numeric.ParseInt(cells.Substring(host, colon + 1, -1)) if colon > 0 else 80
@@ -110,7 +110,7 @@ fn readReply(input streams.InputStream) Result<httpReply, values.Fault> {
         }
     }
     const body = readBody(input, length, chunked) else fault { return .Err(fault) }
-    .Ok(httpReply { Status = status Body = body.ToText() })
+    .Ok(httpReply { Status = status Body = body.Text() })
 }
 
 fn readBody(input streams.InputStream, length i32, chunked bool) Result<values.Octets, values.Fault> {

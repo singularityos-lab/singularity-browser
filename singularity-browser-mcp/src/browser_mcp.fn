@@ -100,26 +100,29 @@ fn TextResult(value String, failed bool) jsondoc.Object {
     made
 }
 
+/// Returns the code WebDriver gives to a named key, or 0.
+fn keyCode(name String) u32 {
+    if name == "enter" || name == "return" return 0xE007
+    if name == "tab" return 0xE004
+    if name == "escape" || name == "esc" return 0xE00C
+    if name == "backspace" return 0xE003
+    if name == "delete" return 0xE017
+    if name == "arrowup" || name == "up" return 0xE013
+    if name == "arrowdown" || name == "down" return 0xE015
+    if name == "arrowleft" || name == "left" return 0xE012
+    if name == "arrowright" || name == "right" return 0xE014
+    if name == "pageup" return 0xE00E
+    if name == "pagedown" return 0xE00F
+    if name == "home" return 0xE011
+    if name == "end" return 0xE010
+    0
+}
+
 /// Returns the character WebDriver uses for a named key, or the key itself.
 fn KeyValue(key String) String {
     const name = values.AsciiDown(key)
     if name == "space" return " "
-    const code u32 = match name {
-        "enter" | "return": 0xE007
-        "tab": 0xE004
-        "escape" | "esc": 0xE00C
-        "backspace": 0xE003
-        "delete": 0xE017
-        "arrowup" | "up": 0xE013
-        "arrowdown" | "down": 0xE015
-        "arrowleft" | "left": 0xE012
-        "arrowright" | "right": 0xE014
-        "pageup": 0xE00E
-        "pagedown": 0xE00F
-        "home": 0xE011
-        "end": 0xE010
-        _: 0
-    }
+    const code = keyCode(name)
     if code == 0 return text.Copy(key)
     cells.CharText(code)
 }
@@ -345,40 +348,34 @@ struct BrowserMcp {
 
     /// Runs a tool.
     fn CallTool(self, name String, arguments jsondoc.Object) Result<jsondoc.Object, values.Fault> {
-        match name {
-            "browser_navigate": self.navigate(textMember(arguments, "url"))
-            "browser_back": self.after("POST", "/back", "", "")
-            "browser_forward": self.after("POST", "/forward", "", "")
-            "browser_reload": self.after("POST", "/refresh", "", "")
-            "browser_snapshot": self.snapshot()
-            "browser_click": self.click(arguments)
-            "browser_hover": self.hoverOver(arguments)
-            "browser_type": self.typeText(arguments)
-            "browser_press_key": self.pressKey(textMember(arguments, "key"))
-            "browser_select_option": self.selectOption(arguments)
-            "browser_screenshot": self.screenshot()
-            "browser_evaluate": self.evaluate(textMember(arguments, "function"))
-            "browser_wait_for": self.waitFor(arguments)
-            "browser_tabs": self.tabs(arguments)
-            "browser_resize": self.resize(arguments)
-            "browser_close": .Ok(self.close())
-            _: .Ok(TextResult("Unknown tool " + name, true))
-        }
+        if name == "browser_navigate" return self.navigate(textMember(arguments, "url"))
+        if name == "browser_back" return self.after("POST", "/back", "", "")
+        if name == "browser_forward" return self.after("POST", "/forward", "", "")
+        if name == "browser_reload" return self.after("POST", "/refresh", "", "")
+        if name == "browser_snapshot" return self.snapshot()
+        if name == "browser_click" return self.click(arguments)
+        if name == "browser_hover" return self.hoverOver(arguments)
+        if name == "browser_type" return self.typeText(arguments)
+        if name == "browser_press_key" return self.pressKey(textMember(arguments, "key"))
+        if name == "browser_select_option" return self.selectOption(arguments)
+        if name == "browser_screenshot" return self.screenshot()
+        if name == "browser_evaluate" return self.evaluate(textMember(arguments, "function"))
+        if name == "browser_wait_for" return self.waitFor(arguments)
+        if name == "browser_tabs" return self.tabs(arguments)
+        if name == "browser_resize" return self.resize(arguments)
+        if name == "browser_close" return .Ok(self.close())
+        .Ok(TextResult("Unknown tool " + name, true))
     }
 
     /// Answers a method of the protocol, or nothing when it is not known.
     fn Handle(self, method String, parameters jsondoc.Object) Option<jsondoc.Object> {
-        match method {
-            "initialize": .Some(greeting(parameters))
-            "ping": .Some(jsondoc.NewObject())
-            "tools/list": .Some(toolList())
-            "tools/call": {
-                const arguments = parameters.GetObjectMember("arguments") if parameters.HasMember("arguments") else jsondoc.NewObject()
-                const answer = self.CallTool(textMember(parameters, "name"), arguments) else fault { return .Some(TextResult(fault.Message, true)) }
-                .Some(answer)
-            }
-            _: .None
-        }
+        if method == "initialize" return .Some(greeting(parameters))
+        if method == "ping" return .Some(jsondoc.NewObject())
+        if method == "tools/list" return .Some(toolList())
+        if method != "tools/call" return .None
+        const arguments = parameters.GetObjectMember("arguments") if parameters.HasMember("arguments") else jsondoc.NewObject()
+        const answer = self.CallTool(textMember(parameters, "name"), arguments) else fault { return .Some(TextResult(fault.Message, true)) }
+        .Some(answer)
     }
 
     /// Answers one line of the protocol; nothing is said for a notification or for a line that is not a request.
@@ -451,9 +448,9 @@ struct Launch {
 fn ReadLaunch(args [String]) Launch {
     var made = Launch { Endpoint = "" Hidden = false }
     var index usize = 1
-    while index < args.Len() {
+    while index < len(args) {
         const word = text.Copy(args[index])
-        if word == "--webdriver" && index + 1 < args.Len() {
+        if word == "--webdriver" && index + 1 < len(args) {
             index += 1
             made.Endpoint = text.Copy(args[index])
         }
