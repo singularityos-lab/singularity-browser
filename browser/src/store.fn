@@ -822,7 +822,7 @@ fn NewStore(path Option<String>, readOnly bool) Store {
     const flags = sqlite.OpenReadOnly() if readOnly else sqlite.OpenReadWrite() | sqlite.OpenCreate()
     const target = cells.Or(path, ":memory:")
     if !path.IsNone() && !readOnly {
-        discard values.MakeDirectories(values.DirectoryName(cells.OrEmpty(path)))
+        discard values.MakePrivateDirectories(values.DirectoryName(cells.OrEmpty(path)))
     }
     var made2 = sqlite.NilDatabase()
     const code = sqlite.OpenV2(target, &made2, flags, "")

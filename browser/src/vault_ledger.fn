@@ -1167,7 +1167,7 @@ fn NewVaultLedger(path String, dataset String, writer String, scope String, admi
     made.SetWriter(strings.Copy(writer))
     made.SetScope(strings.Copy(scope))
     made.SetAdministrator(administrator.Clone())
-    if values.MakeDirectories(values.DirectoryName(path)) != 0 {
+    if values.MakePrivateDirectories(values.DirectoryName(path)) != 0 {
         return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create the encrypted dataset directory")))
     }
     var made2 = sqlite.NilDatabase()

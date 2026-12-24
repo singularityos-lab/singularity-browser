@@ -74,7 +74,7 @@ struct VaultTransport implements cells.Handle<VaultTransport> {
     }
 
     fn Spool(self, record VaultRecord, cancellable streams.Cancellable) Result<String, values.Fault> {
-        if values.MakeDirectories(self.Directory()) != 0 {
+        if values.MakePrivateDirectories(self.Directory()) != 0 {
             return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create the encrypted upload directory")))
         }
         const path = values.JoinPath([self.Directory(), record.IdValue() + ".sbs"])

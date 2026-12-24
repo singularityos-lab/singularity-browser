@@ -1676,7 +1676,7 @@ fn NewVaultEnrollment(account sinty.Account, profile Profile) Result<VaultEnroll
     const got = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
     made.SetScope(strings.Copy(got))
     made.SetDirectory(values.JoinPath([profile.DataDir(), "sync", made.Scope(), "enrollment"]))
-    if values.MakeDirectories(made.Directory()) != 0 {
+    if values.MakePrivateDirectories(made.Directory()) != 0 {
         return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create the device setup directory")))
     }
     const path = values.JoinPath([made.Directory(), "invitations.sqlite"])

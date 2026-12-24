@@ -60,7 +60,7 @@ fn PagePrinterToPdf(viewValue webview.WebView, path String) bool {
 
 fn PagePrinterPrintWithDialog(window sit.Window, viewValue webview.WebView, title String) void {
     const dir = values.JoinPath([values.UserCacheDirectory(), "singularity", "browser", "print"])
-    discard values.MakeDirectories(dir)
+    discard values.MakePrivateDirectories(dir)
     const path = values.JoinPath([strings.Copy(dir), "page-" + cells.Substring(values.NewUuid(), 0, 8) + ".pdf"])
     if PagePrinterToPdf(viewValue, path) {
         printFile(window, title, path)

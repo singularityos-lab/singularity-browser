@@ -123,7 +123,7 @@ struct ExtensionManager implements cells.Handle<ExtensionManager> {
         const got = CrxParse(packageValue, expectedId) else fault { return .Err(fault) }
         const crx = got.Clone()
         const staging = values.JoinPath([self.Root(), ".staging-" + crx.IdValue() + "-" + format.U32(values.RandomUint())])
-        discard values.MakeDirectories(staging)
+        discard values.MakePrivateDirectories(staging)
         var left Option<values.Fault> = .None
         while true {
             const got2 = ZipArchiveExtract(crx.Archive(), platform.FileForPath(staging)) else fault {
@@ -184,7 +184,7 @@ struct ExtensionManager implements cells.Handle<ExtensionManager> {
         const got = CrxParse(packageValue, expectedId) else fault { return .Err(fault) }
         const crx = got.Clone()
         staging = values.JoinPath([self.Root(), ".inspect-" + crx.IdValue() + "-" + format.U32(values.RandomUint())])
-        discard values.MakeDirectories(staging)
+        discard values.MakePrivateDirectories(staging)
         const got2 = ZipArchiveExtract(crx.Archive(), platform.FileForPath(staging)) else fault { return .Err(fault) }
         const got3 = ExtensionLoad(crx.IdValue(), staging) else fault { return .Err(fault) }
         return .Ok(got3.Clone())
@@ -325,7 +325,7 @@ fn freshExtensionManager() ExtensionManager {
 fn NewExtensionManager(root String) ExtensionManager {
     const made = freshExtensionManager()
     made.SetRoot(strings.Copy(root))
-    discard values.MakeDirectories(made.Root())
+    discard values.MakePrivateDirectories(made.Root())
     made.LoadState()
     made.Reload()
     made

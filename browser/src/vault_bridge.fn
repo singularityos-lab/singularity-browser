@@ -415,14 +415,14 @@ struct VaultBridge implements cells.Handle<VaultBridge> {
                                 key = strings.Copy(key) if !link.IsNull() else item2.IdValue()
                                 if !payload.IsNull() {
                                     const dir = values.JoinPath([self.Profile().DataDir(), "sync", self.Sync().Keys().Scope(), "sessions"])
-                                    if values.MakeDirectories(dir) != 0 {
+                                    if values.MakePrivateDirectories(dir) != 0 {
                                         return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't save the synced sessions")))
                                     }
                                     var node = jsondoc.NewNode(jsondoc.NodeType.Object)
                                     node.SetObject(payload)
                                     const generator = jsondoc.NewGenerator()
                                     generator.SetRoot(node)
-                                    const got2 = values.WriteFile(values.JoinPath([strings.Copy(dir), item2.IdValue() + ".json"]), values.OctetsOfText(generator.ToData())) else fault { return .Err(fault) }
+                                    const got2 = values.WritePrivateFile(values.JoinPath([strings.Copy(dir), item2.IdValue() + ".json"]), values.OctetsOfText(generator.ToData())) else fault { return .Err(fault) }
                                 }
                             }
                         }

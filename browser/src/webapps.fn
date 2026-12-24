@@ -66,7 +66,7 @@ struct WebAppInfo implements cells.Handle<WebAppInfo> {
     }
 
     fn Save(self, icon String) Result<bool, values.Fault> {
-        discard values.MakeDirectories(self.Dir())
+        discard values.MakePrivateDirectories(self.Dir())
         const file = platform.NewKeyFile()
         file.SetString("Web App", "Name", self.Name())
         file.SetString("Web App", "Url", self.Url())
@@ -333,7 +333,7 @@ fn WebAppsInstallHeadless(id String, url String, name String, formFactors Option
     }
     const info = NewWebAppInfo(id, name, url)
     info.SetFormFactors(cells.CopyOption(formFactors))
-    discard values.MakeDirectories(info.Dir())
+    discard values.MakePrivateDirectories(info.Dir())
     var iconName = "dev.sinty.browser"
     const session = appcore.NewHttpSession()
     session.SetTimeout(15)
@@ -456,7 +456,7 @@ fn WebAppsInstallDialog(parent BrowserWindow, tab BrowserTab) void {
         const info = NewWebAppInfo(WebAppsMakeId(tab3.Uri()), title, tab3.Uri())
         var failure Option<values.Fault> = .None
         while true {
-            discard values.MakeDirectories(info.Dir())
+            discard values.MakePrivateDirectories(info.Dir())
             var iconName = "dev.sinty.browser"
             const found = hires3.Get()
             const texture = found if !found.IsNone() else tab3.Favicon()

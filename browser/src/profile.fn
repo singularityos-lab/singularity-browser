@@ -185,8 +185,8 @@ fn ProfileMemoryLimitMb(ramKb u64) u32 {
 fn sessionFor(context webview.WebContext, automation bool, ephemeral bool, baseDir String, cacheDir String) webview.WebSession {
     if automation return context.AutomationSession()
     if ephemeral return webview.NewEphemeralWebSession()
-    discard values.MakeDirectories(baseDir)
-    discard values.MakeDirectories(cacheDir)
+    discard values.MakePrivateDirectories(baseDir)
+    discard values.MakePrivateDirectories(cacheDir)
     const session = webview.NewWebSession(values.JoinPath([strings.Copy(baseDir), "website-data"]), values.JoinPath([strings.Copy(cacheDir), "website-data"]))
     session.SetPersistentCredentials(false)
     session.SetCookieFile(values.JoinPath([strings.Copy(baseDir), "cookies.sqlite"]), true)
