@@ -309,6 +309,7 @@ fn NativePageSiteIcon(servicesValue Services, url String, title String, size i32
     fibers.Start(fn() void capture(session, $address, image) {
         const texture = PageIcon(session, address) else { return }
         image.SetFromPaintable(texture)
+        sit.ReleasePaintable(texture)
     })
     return image.AsWidget()
 }
@@ -319,6 +320,7 @@ fn NativePageClear(box sit.Box) void {
         child = box.GetFirstChild()
         if !(!child.IsNone()) break
         box.Remove(values.Must(child))
+        sit.ReleaseWidget(values.Must(child))
     }
 }
 
@@ -412,6 +414,7 @@ struct NewTabPage implements cells.Handle<NewTabPage> {
             child = self.Sites().GetFirstChild()
             if !(!child.IsNone()) break
             self.Sites().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         const top = self.base.Services().Store().TopSites(8) if self.base.Services().Settings().GetBoolean("show-top-sites") && !self.IsPrivate() else cells.Handles<HistoryEntry>()
         self.SitesGroup().SetVisible(top.Size() > 0)

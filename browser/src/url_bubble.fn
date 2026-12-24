@@ -312,6 +312,7 @@ struct UrlBubble implements cells.Handle<UrlBubble> {
         self.SetRemoteSource(0)
         const open = cells.Read(self.cell, fn(data urlBubbleData) Option<sit.Popover> { data.popover }) else { return }
         open.Unparent()
+        sit.ReleaseWidget(open)
         self.cell.Edit(fn(&data urlBubbleData) void { data.popover = .None })
     }
 
@@ -592,6 +593,7 @@ struct UrlBubble implements cells.Handle<UrlBubble> {
             child = self.List().GetFirstChild()
             if !(!child.IsNone()) break
             self.List().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         if query == "" {
             self.HideSuggestions()

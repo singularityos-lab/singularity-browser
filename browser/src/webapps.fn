@@ -387,7 +387,9 @@ fn WebAppsSaveIcon(session appcore.HttpSession, uri String, png String) bool {
     const bytes = appcore.ReadBody(session, message, 8 * 1024 * 1024) else { return false }
     if message.StatusCode() != 200 return false
     const texture = sit.NewTextureFromBytes(bytes.ToBytes()) else { return false }
-    texture.GetWidth() >= 32 && texture.SaveToPng(png)
+    const saved = texture.GetWidth() >= 32 && texture.SaveToPng(png)
+    sit.ReleasePaintable(texture)
+    saved
 }
 
 fn WebAppsInstallDialog(parent BrowserWindow, tab BrowserTab) void {
@@ -445,6 +447,11 @@ fn WebAppsInstallDialog(parent BrowserWindow, tab BrowserTab) void {
             icon.SetFromPaintable(values.Must(hires2.Get()))
         }
     })
+    const shownIcon = hires.Clone()
+    discard dialog.Window.OnDestroy(fn() void capture($shownIcon) {
+        const held = shownIcon.Get() else { return }
+        sit.ReleasePaintable(held)
+    })
     const tab3 = tab.Clone()
     const hires3 = hires.Clone()
     const parent2 = parent.Clone()
@@ -501,7 +508,10 @@ fn WebAppsFetchIcon(tab BrowserTab) Option<sit.Texture> {
     const bytes = appcore.ReadBody(session, message, 8 * 1024 * 1024) else { return .None }
     if message.StatusCode() != 200 return .None
     const texture = sit.NewTextureFromBytes(bytes.ToBytes()) else { return .None }
-    if texture.GetWidth() < 48 return .None
+    if texture.GetWidth() < 48 {
+        sit.ReleasePaintable(texture)
+        return .None
+    }
     .Some(texture)
 }
 

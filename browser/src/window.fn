@@ -825,6 +825,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             paned.UnsetStartChild()
             paned.UnsetEndChild()
         }
+        const splits = self.paneds().Copy()
         self.paneds().Clear()
         var child = self.TilesBox().GetFirstChild()
         while true {
@@ -832,6 +833,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             self.TilesBox().Remove(shown)
             child = self.TilesBox().GetFirstChild()
         }
+        for paned in splits.Items() { sit.ReleaseWidget(paned) }
         const tree = self.Tree()
         if !tree.IsEmpty() { self.TilesBox().Append(self.BuildNode(tree, 0)) }
         const multi = self.Tiles().Size() > 1
@@ -1032,6 +1034,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             const popover2 = popover3.Clone()
             discard sit.AddIdle(200, fn() bool capture($popover2) {
                 popover2.base().Unparent()
+                sit.ReleaseWidget(popover2.base())
                 return false
             })
         })
@@ -1113,6 +1116,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             }
             discard sit.AddIdle(200, fn() bool capture(popover) {
                 popover.Unparent()
+                sit.ReleaseWidget(popover)
                 return false
             })
             owner2.SyncBubbles()
@@ -1395,6 +1399,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         discard menu.Popover.OnClosed(fn() void capture(menu) {
             discard sit.AddIdle(200, fn() bool capture(menu) {
                 menu.Popover.Unparent()
+                sit.ReleaseWidget(menu.Popover)
                 return false
             })
         })
@@ -1428,6 +1433,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         discard menu.Popover.OnClosed(fn() void capture(menu) {
             discard sit.AddIdle(200, fn() bool capture(menu) {
                 menu.Popover.Unparent()
+                sit.ReleaseWidget(menu.Popover)
                 return false
             })
         })
@@ -1487,6 +1493,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
         discard menu.Popover.OnClosed(fn() void capture(menu) {
             discard sit.AddIdle(200, fn() bool capture(menu) {
                 menu.Popover.Unparent()
+                sit.ReleaseWidget(menu.Popover)
                 return false
             })
         })
@@ -1787,6 +1794,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             }
             discard sit.AddIdle(200, fn() bool capture(popover) {
                 popover.Unparent()
+                sit.ReleaseWidget(popover)
                 return false
             })
         })
@@ -1885,6 +1893,7 @@ struct BrowserWindow implements cells.Handle<BrowserWindow> {
             child = box.GetFirstChild()
             if !(!child.IsNone()) break
             box.Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         const newRow = sinty.NewSidebarRow("tab-new-symbolic", Tr("New Tab"))
         const owner = self.Clone()

@@ -351,7 +351,12 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
 
     fn Favicon(self) Option<sit.Texture> { cells.Read(self.cell, fn(data browserTabData) Option<sit.Texture> { data.favicon }) }
 
-    fn SetFavicon(self, value Option<sit.Texture>) void { self.cell.Edit(fn(&data browserTabData) void capture(value) { data.favicon = value }) }
+    fn SetFavicon(self, value Option<sit.Texture>) void {
+        const old = self.Favicon()
+        self.cell.Edit(fn(&data browserTabData) void capture(value) { data.favicon = value })
+        const gone = old else { return }
+        sit.ReleasePaintable(gone)
+    }
 
     fn Loading(self) bool { cells.Read(self.cell, fn(data browserTabData) bool { data.loading }) }
 
@@ -831,7 +836,9 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
 
     fn ClearNative(self) void {
         if self.NativePage().IsNull() return
-        self.Stack().Remove(self.NativePage().base())
+        const page = self.NativePage().base()
+        self.Stack().Remove(page)
+        sit.ReleaseWidget(page)
         self.SetNativePage(NoNativePage())
     }
 
@@ -871,11 +878,16 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
     }
 
     fn Release(self) void {
-        const page = self.View() else { return }
+        const page = self.View() else {
+            sit.ReleaseWidget(self.base())
+            return
+        }
         const owner = self.Clone()
         discard sit.AddIdle(200, fn() bool capture($owner, page) {
             owner.Dispose()
             page.Close()
+            owner.SetFavicon(.None)
+            sit.ReleaseWidget(owner.base())
             false
         })
     }
@@ -1217,7 +1229,10 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
             Some(parent): sameWidget(parent, self.Prompts())
             None: false
         }
-        if held { self.Prompts().Remove(banner.AsWidget()) }
+        if held {
+            self.Prompts().Remove(banner.AsWidget())
+            sit.ReleaseWidget(banner.AsWidget())
+        }
         self.Prompts().SetVisible(!self.Prompts().GetFirstChild().IsNone())
     }
 
@@ -1486,6 +1501,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
                         owner.SetCodeMenu(.None)
                     }
                     menu.Popover.Unparent()
+                    sit.ReleaseWidget(menu.Popover)
                     return false
                 })
             })
@@ -1546,6 +1562,7 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
                     owner.SetChoiceMenu(.None)
                 }
                 menu.Popover.Unparent()
+                sit.ReleaseWidget(menu.Popover)
                 return false
             })
         })
@@ -1896,7 +1913,10 @@ struct BrowserTab implements cells.Handle<BrowserTab> {
             }
         }
         const snapshot = picture else { return }
-        if self.Uri() != capturedUri || self.Loading() return
+        if self.Uri() != capturedUri || self.Loading() {
+            sit.ReleasePaintable(snapshot)
+            return
+        }
         self.SetSketch(NewPageSketch(snapshot, capturedUri, offset))
         const owner = self.Clone()
         discard self.Sketch().OnClosed(fn() void capture($owner) {

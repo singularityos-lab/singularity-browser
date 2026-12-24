@@ -228,6 +228,7 @@ struct ExtensionsPopover implements cells.Handle<ExtensionsPopover> {
                 const parent = previous.GetParent() else { return false }
                 if sameWidget(parent, owner.Stack()) {
                     owner.Stack().Remove(previous)
+                    sit.ReleaseWidget(previous)
                 }
                 return false
             })

@@ -202,7 +202,6 @@ fn NewSketchMark() SketchMark {
 
 struct pageSketchData {
     background drawing.Picture
-    texture Option<sit.Texture>
     canvas Option<sit.DrawingArea>
     scroller Option<sit.ScrolledWindow>
     colorButton Option<sinty.ColorPickerButton>
@@ -241,10 +240,6 @@ struct PageSketch implements cells.Handle<PageSketch> {
     fn Background(self) drawing.Picture { cells.Read(self.cell, fn(data pageSketchData) drawing.Picture { data.background.Clone() }) }
 
     fn SetBackground(self, value drawing.Picture) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.background = value.Clone() }) }
-
-    fn Texture(self) sit.Texture { cells.Read(self.cell, fn(data pageSketchData) sit.Texture { values.Must(data.texture) }) }
-
-    fn SetTexture(self, value sit.Texture) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.texture = .Some(value) }) }
 
     fn Canvas(self) sit.DrawingArea { cells.Read(self.cell, fn(data pageSketchData) sit.DrawingArea { values.Must(data.canvas) }) }
 
@@ -423,6 +418,7 @@ struct PageSketch implements cells.Handle<PageSketch> {
         discard popover.OnClosed(fn() void capture(popover) {
             discard sit.AddIdle(200, fn() bool capture(popover) {
                 popover.Unparent()
+                sit.ReleaseWidget(popover)
                 return false
             })
         })
@@ -536,7 +532,6 @@ fn pageSketchFields() pageSketchData {
 
     pageSketchData {
         background = drawing.NoPicture()
-        texture = .None
         canvas = .None
         scroller = .None
         colorButton = .None
@@ -568,9 +563,9 @@ fn NewPageSketch(snapshot sit.Texture, uri String, scrollOffset f64) PageSketch 
     const made = freshPageSketch()
     made.base().SetOrientation(sit.Orientation.Vertical)
     made.base().SetSpacing(0)
-    made.SetTexture(snapshot)
     made.SetPageUri(strings.Copy(uri))
     made.SetBackground(drawing.PictureOfTexture(snapshot))
+    sit.ReleasePaintable(snapshot)
     made.SetInitialOffset(scrollOffset)
     const ribbon = sinty.NewContextRibbon("")
     const context = ribbon.AddContext("sketch", Tr("Sketch"), "")
