@@ -57,7 +57,7 @@ test "register and sign" {
     const der = PasskeyPublicDer(passkey.PrivateKey())
     expect(WebAuthnCoreSpkiFromPoint(parsed).Equal(der))
     expect(Base64UrlEncode(der) == registered.GetStringMember("publicKey"))
-    const ids = cells.Handles<String>()
+    const ids = cells.Texts()
     ids.Add(Base64UrlEncode(passkey.CredentialId()))
     ids.Add("AQID")
     expect(WebAuthnCorePackIds(ids).Size() == 2 + 32 + 2 + 3)

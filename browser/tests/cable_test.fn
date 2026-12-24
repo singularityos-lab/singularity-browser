@@ -7,7 +7,7 @@ import std.text as strings
 
 fn readHex(input streams.InputStream) values.Octets {
     const line = input.ReadLine(streams.NoCancellable()) else { return values.NoOctets() }
-    hexOctets(strings.Trim(cells.OrEmpty(line)))
+    hexOctets(cells.Strip(cells.OrEmpty(line)))
 }
 
 fn sendHex(output streams.OutputStream, data values.Octets) bool {
@@ -16,11 +16,11 @@ fn sendHex(output streams.OutputStream, data values.Octets) bool {
 }
 
 test "digits" {
-    const data = values.OctetsOf([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 255])
+    const data = values.OctetsOfInts([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 255])
     const digits = CableDigits(data)
-    expect(strings.Len(digits) == 17 + 10)
+    expect(strings.ByteLen(digits) == 17 + 10)
     expect(CableFromDigits(digits).Equal(data))
-    expect(CableDigits(values.OctetsOf([1])) == "001")
+    expect(CableDigits(values.OctetsOfInts([1])) == "001")
     expect(CableFromDigits("1234").IsNull())
 }
 
@@ -28,7 +28,7 @@ test "qr address" {
     const point = PasskeyPublicPoint(PasskeyGenerate())
     const url = CableQrUrl(point, filled(16, 0), true, 1700000000)
     expect(strings.StartsWith(url, "FIDO:/"))
-    const map = cborOr(NewCborReader(CableFromDigits(strings.TrimPrefix(url, "FIDO:/"))).Read(0))
+    const map = cborOr(NewCborReader(CableFromDigits(cells.Substring(url, 6, -1))).Read(0))
     expect(map.LookupInt(0).Data().Size() == 33)
     expect(map.LookupInt(1).Data().Size() == 16)
     expect(map.LookupInt(2).Number() == 2)
@@ -40,7 +40,7 @@ test "qr address" {
 test "advert" {
     const secret = PasskeyRandom(16)
     const key = octetsOr(CableDerive(secret, values.NewOctets(0), CableEidKey(), 64))
-    const plain = values.OctetsOf([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0xab, 0xcd, 0xef, 1, 0])
+    const plain = values.OctetsOfInts([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0xab, 0xcd, 0xef, 1, 0])
     const advert = CableBlockEncrypt(key.Slice(0, 32), plain).Copy()
     advert.AddAll(CableHmac(key.Slice(32, 64), advert.Copy()).Slice(0, 4))
     const got = CableDecryptAdvert(advert, key)
@@ -48,7 +48,7 @@ test "advert" {
     const url = textOr(CableConnectUrl(got, secret))
     const start = "wss://cable.auth.com/cable/connect/ABCDEF/"
     expect(strings.StartsWith(url, start))
-    expect(strings.Len(url) == strings.Len(start) + 32)
+    expect(strings.ByteLen(url) == strings.ByteLen(start) + 32)
     expect(CableDecryptAdvert(flipped(advert, 17), key).IsNull())
     expect(cells.IsText(CableDomain(0), "cable.ua5v.com"))
     expect(CableDomain(2).IsNone())
@@ -62,9 +62,9 @@ test "handshake with another implementation" {
     const handshake = NewCableHandshake(identity)
     const first = octetsOr(handshake.InitialMessage(psk))
     expect(first.Size() == 81)
-    const arguments = cells.Handles<String>()
+    const arguments = cells.Texts()
     arguments.Add("python3")
-    arguments.Add(responder)
+    arguments.Add(strings.Copy(responder))
     const process = streams.NewSubprocess(arguments, streams.StdinPipe() | streams.StdoutPipe() | streams.StderrPipe()) else {
         expect(false)
         return
@@ -80,7 +80,7 @@ test "handshake with another implementation" {
     }
     const map = cborOr(NewCborReader(octetsOr(crypter.Decrypt(readHex(output)))).Read(0))
     expect(map.LookupInt(1).Data().Size() == 3)
-    const command = CableGetAssertionCommand(filled(32, 0), "example.com", cells.Handles<String>(), true)
+    const command = CableGetAssertionCommand(filled(32, 0), "example.com", cells.Texts(), true)
     expect(sendHex(input, octetsOr(crypter.Encrypt(command))))
     expect(readHex(process.StderrPipe()).Equal(command))
     const reply = cborOr(CableParseCtapResponse(octetsOr(crypter.Decrypt(readHex(output)))))

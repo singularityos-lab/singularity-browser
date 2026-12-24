@@ -11,7 +11,7 @@ fn testFolder() String {
     path
 }
 
-fn testPath(folder String, name String) String { values.JoinPath([folder, name]) }
+fn testPath(folder String, name String) String { values.JoinPath([strings.Copy(folder), strings.Copy(name)]) }
 
 fn fixturePath(name String) String { "tests/fixtures/" + name }
 
