@@ -361,3 +361,7 @@ install_data('data/icons/symbolic/browser-private-symbolic.svg',
   rename: app_id + '-private-symbolic.svg',
   install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'symbolic' / 'apps'
 )
+
+install_subdir('guide/C',
+  install_dir: get_option('datadir') / 'singularity' / 'help'
+)
