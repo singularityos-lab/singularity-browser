@@ -264,7 +264,7 @@ fn FilterCompilerSelectorsPerRule() i32 { 200 }
 
 fn FilterCompilerIsAscii(text String) bool {
     for i in range(0, cells.Length(text), 1) {
-        if i32.From(values.SmallOfU8(cells.ByteAt(text, i))) >= 0x80 return false
+        if i32.From(cells.ByteAt(text, i)) >= 0x80 return false
     }
     return true
 }
@@ -358,7 +358,7 @@ fn FilterCompilerToRegex(pattern String) Option<String> {
             literal += 1
         }
         if c != 42 && c != 94 && c != 124 && c != 92 && c != 40 && c != 41 && c != 91 && c != 93 && c != 123 && c != 125 && c != 46 && c != 43 && c != 63 && c != 36 && c != 47 {
-            if i32.From(values.SmallOfU8(c)) < 0x20 || c == 32 || i32.From(values.SmallOfU8(c)) >= 0x7f return .None
+            if i32.From(c) < 0x20 || c == 32 || i32.From(c) >= 0x7f return .None
             outRegex.Append(values.ByteText(c))
             literal += 1
         }

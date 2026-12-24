@@ -221,6 +221,15 @@ fn importedOr(result Result<ImportedBookmark, values.Fault>) ImportedBookmark {
     }
 }
 
+test "accented hosts and rules" {
+    expect(AddressLooksLikeHost("caffè.example"))
+    expect(!AddressLooksLikeHost("caff_e.example"))
+    const c = NewFilterCompiler()
+    c.AddList("||ads.example.com^\n/pubblicità/banner\n")
+    expect(c.Stats().Blocking() == 1)
+    expect(c.Stats().Skipped() == 1)
+}
+
 test "filter compile" {
     const c = NewFilterCompiler()
     c.AddList("[Adblock Plus 2.0]\n! comment\n||ads.example.com^$third-party\n/tracker/pixel.gif$image\n@@||ads.example.com/allowed^\n##.ad-banner\n##div[id^=\"sponsor\"]\nexample.com,~shop.example.com##.promo\nnews.example##.popup-overlay\nexample.org#@#.ad\n||evil.example^$csp=script-src 'none'\n/regex[0-9]+/\n||media.example^$~script,~image\n||x.example^$domain=a.example|b.example\n||y.example^$domain=a.example|~b.example\n")

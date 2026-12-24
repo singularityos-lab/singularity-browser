@@ -278,7 +278,7 @@ fn AddressLooksLikeHost(text String) bool {
         if strings.StartsWith(label, "-") || strings.EndsWith(label, "-") return false
         for i in range(0, cells.Length(label), 1) {
             const c = cells.ByteAt(label, i)
-            if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 45 || i32.From(values.SmallOfU8(c)) >= 0x80) return false
+            if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 45 || i32.From(c) >= 0x80) return false
         }
     }
     const tld = labels.At(labels.Size() - 1)

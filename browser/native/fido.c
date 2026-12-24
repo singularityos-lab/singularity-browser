@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "fido.h"
 #include <fido.h>
 #include <pthread.h>
