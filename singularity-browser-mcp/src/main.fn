@@ -1,0 +1,16 @@
+package main
+
+import sinty.streams
+import sinty.values
+
+fn main(args [String]) i32 {
+    const launch = ReadLaunch(args)
+    const driver = NewWebDriverClient(launch.Endpoint)
+    driver.SetHidden(launch.Hidden)
+    match Serve(NewBrowserMcp(driver), streams.InputFromDescriptor(0, false), streams.OutputToDescriptor(1, false)) {
+        Ok(_): {}
+        Err(problem): values.Say("singularity-browser-mcp: " + problem.Message)
+    }
+    driver.Close()
+    0
+}

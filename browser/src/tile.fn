@@ -1,0 +1,976 @@
+package browser
+
+import sinty
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+import texts
+
+struct browserTileTabContextRequested {
+    tab BrowserTab
+    anchor sit.WidgetRef
+}
+
+struct browserTileStripContextRequested {
+    anchor sit.WidgetRef
+    x f64
+    y f64
+}
+
+struct browserTileTabDropped {
+    tabId String
+    target BrowserTile
+    zone sinty.TileZone
+}
+
+struct browserTileTileDropped {
+    tileId String
+    target BrowserTile
+    zone sinty.TileZone
+}
+
+struct tabGroupData {
+    id String
+    name String
+    color String
+}
+
+struct TabGroup implements cells.Handle<TabGroup> {
+    cell cells.Cell<tabGroupData>
+
+    fn Clone(self) TabGroup { TabGroup { cell = self.cell.Clone() } }
+
+    fn Same(self, other TabGroup) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data tabGroupData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data tabGroupData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data tabGroupData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data tabGroupData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data tabGroupData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data tabGroupData) void capture(value) { data.color = strings.Copy(value) }) }
+}
+
+fn NoTabGroup() TabGroup { TabGroup { cell = cells.NullCell<tabGroupData>() } }
+
+fn tabGroupFields() tabGroupData {
+
+    tabGroupData {
+        id = ""
+        name = ""
+        color = ""
+    }
+}
+
+fn freshTabGroup() TabGroup {
+
+    TabGroup { cell = cells.NewCell(tabGroupFields()) }
+}
+
+fn NewTabGroup(id String, name String, color String) TabGroup {
+    const made = freshTabGroup()
+    made.SetIdValue(strings.Copy(id))
+    made.SetName(strings.Copy(name))
+    made.SetColor(strings.Copy(color))
+    made
+}
+
+@threadlocal
+var tabGroupColorsKept cells.List<String> = cells.TextsOf(["#3584e4", "#2ec27e", "#e5a50a", "#e66100", "#c01c28", "#9141ac", "#986a44", "#1c71d8"])
+
+fn TabGroupColors() cells.List<String> { tabGroupColorsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+struct browserTileData {
+    tabs cells.List<BrowserTab>
+    header Option<sit.Box>
+    grip Option<sit.Button>
+    singleTitle Option<sit.Label>
+    chips Option<sinty.ChipBar>
+    addButton Option<sit.Button>
+    labelChars i32
+    stack Option<sit.Stack>
+    overlay Option<sit.Overlay>
+    dropOverlay Option<sit.DrawingArea>
+    bin Option<sinty.MotionBin>
+    dropZone sinty.TileZone
+    handlers cells.Map<BrowserTab, u64>
+    prefixKeys cells.Map<String, String>
+    showChips bool
+    showHeader bool
+    compactChips bool
+    groups cells.Map<String, TabGroup>
+    tileId String
+    active BrowserTab
+    focused bool
+    tabSelectedEvent cells.Signal<BrowserTab>
+    tabCloseRequestedEvent cells.Signal<BrowserTab>
+    tabContextRequestedEvent cells.Signal<browserTileTabContextRequested>
+    newTabRequestedEvent cells.Signal<bool>
+    stripContextRequestedEvent cells.Signal<browserTileStripContextRequested>
+    tabDroppedEvent cells.Signal<browserTileTabDropped>
+    tileDroppedEvent cells.Signal<browserTileTileDropped>
+    activatedEvent cells.Signal<bool>
+    emptiedEvent cells.Signal<bool>
+    orderChangedEvent cells.Signal<bool>
+    noticeEvent cells.Signal<String>
+}
+
+struct BrowserTile implements cells.Handle<BrowserTile> {
+    native Option<sit.Box>
+    cell cells.Cell<browserTileData>
+
+    fn Clone(self) BrowserTile { BrowserTile { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other BrowserTile) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Tabs(self) cells.List<BrowserTab> { cells.Read(self.cell, fn(data browserTileData) cells.List<BrowserTab> { data.tabs.Clone() }) }
+
+    fn SetTabs(self, value cells.List<BrowserTab>) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.tabs = value.Clone() }) }
+
+    fn Header(self) sit.Box { cells.Read(self.cell, fn(data browserTileData) sit.Box { values.Must(data.header) }) }
+
+    fn SetHeader(self, value sit.Box) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.header = .Some(value) }) }
+
+    fn Grip(self) sit.Button { cells.Read(self.cell, fn(data browserTileData) sit.Button { values.Must(data.grip) }) }
+
+    fn SetGrip(self, value sit.Button) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.grip = .Some(value) }) }
+
+    fn SingleTitle(self) sit.Label { cells.Read(self.cell, fn(data browserTileData) sit.Label { values.Must(data.singleTitle) }) }
+
+    fn SetSingleTitle(self, value sit.Label) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.singleTitle = .Some(value) }) }
+
+    fn Chips(self) sinty.ChipBar { cells.Read(self.cell, fn(data browserTileData) sinty.ChipBar { values.Must(data.chips) }) }
+
+    fn SetChips(self, value sinty.ChipBar) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.chips = .Some(value) }) }
+
+    fn AddButton(self) sit.Button { cells.Read(self.cell, fn(data browserTileData) sit.Button { values.Must(data.addButton) }) }
+
+    fn SetAddButton(self, value sit.Button) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.addButton = .Some(value) }) }
+
+    fn LabelChars(self) i32 { cells.Read(self.cell, fn(data browserTileData) i32 { data.labelChars }) }
+
+    fn SetLabelChars(self, value i32) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.labelChars = value }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data browserTileData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn Overlay(self) sit.Overlay { cells.Read(self.cell, fn(data browserTileData) sit.Overlay { values.Must(data.overlay) }) }
+
+    fn SetOverlay(self, value sit.Overlay) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.overlay = .Some(value) }) }
+
+    fn DropOverlay(self) sit.DrawingArea { cells.Read(self.cell, fn(data browserTileData) sit.DrawingArea { values.Must(data.dropOverlay) }) }
+
+    fn SetDropOverlay(self, value sit.DrawingArea) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.dropOverlay = .Some(value) }) }
+
+    fn Bin(self) sinty.MotionBin { cells.Read(self.cell, fn(data browserTileData) sinty.MotionBin { values.Must(data.bin) }) }
+
+    fn SetBin(self, value sinty.MotionBin) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.bin = .Some(value) }) }
+
+    fn DropZone(self) sinty.TileZone { cells.Read(self.cell, fn(data browserTileData) sinty.TileZone { data.dropZone }) }
+
+    fn SetDropZone(self, value sinty.TileZone) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.dropZone = value }) }
+
+    fn Handlers(self) cells.Map<BrowserTab, u64> { cells.Read(self.cell, fn(data browserTileData) cells.Map<BrowserTab, u64> { data.handlers.Clone() }) }
+
+    fn SetHandlers(self, value cells.Map<BrowserTab, u64>) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.handlers = value.Clone() }) }
+
+    fn PrefixKeys(self) cells.Map<String, String> { cells.Read(self.cell, fn(data browserTileData) cells.Map<String, String> { data.prefixKeys.Clone() }) }
+
+    fn SetPrefixKeys(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.prefixKeys = value.Clone() }) }
+
+    fn ShowChips(self) bool { cells.Read(self.cell, fn(data browserTileData) bool { data.showChips }) }
+
+    fn SetShowChips(self, value bool) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.showChips = value }) }
+
+    fn ShowHeader(self) bool { cells.Read(self.cell, fn(data browserTileData) bool { data.showHeader }) }
+
+    fn SetShowHeader(self, value bool) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.showHeader = value }) }
+
+    fn CompactChips(self) bool { cells.Read(self.cell, fn(data browserTileData) bool { data.compactChips }) }
+
+    fn SetCompactChips(self, value bool) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.compactChips = value }) }
+
+    fn Groups(self) cells.Map<String, TabGroup> { cells.Read(self.cell, fn(data browserTileData) cells.Map<String, TabGroup> { data.groups.Clone() }) }
+
+    fn SetGroups(self, value cells.Map<String, TabGroup>) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.groups = value.Clone() }) }
+
+    fn TileId(self) String { cells.Read(self.cell, fn(data browserTileData) String { strings.Copy(data.tileId) }) }
+
+    fn SetTileId(self, value String) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.tileId = strings.Copy(value) }) }
+
+    fn Active(self) BrowserTab { cells.Read(self.cell, fn(data browserTileData) BrowserTab { data.active.Clone() }) }
+
+    fn SetActive(self, value BrowserTab) void {
+        self.cell.Edit(fn(&data browserTileData) void capture(value) { data.active = value.Clone() })
+        self.EmitNotice("active")
+    }
+
+    fn Focused(self) bool { cells.Read(self.cell, fn(data browserTileData) bool { data.focused }) }
+
+    fn SetFocused(self, value bool) void { self.cell.Edit(fn(&data browserTileData) void capture(value) { data.focused = value }) }
+
+    fn OnTabSelected(self, $handler fn(BrowserTab) void) u64 { cells.Read(self.cell, fn(data browserTileData) cells.Signal<BrowserTab> { data.tabSelectedEvent.Clone() }).Connect($handler) }
+
+    fn EmitTabSelected(self, tab BrowserTab) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<BrowserTab> { data.tabSelectedEvent.Clone() }).Emit(tab) }
+
+    fn ForgetTabSelected(self, id u64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<BrowserTab> { data.tabSelectedEvent.Clone() }).Disconnect(id) }
+
+    fn OnTabCloseRequested(self, $handler fn(BrowserTab) void) u64 { cells.Read(self.cell, fn(data browserTileData) cells.Signal<BrowserTab> { data.tabCloseRequestedEvent.Clone() }).Connect($handler) }
+
+    fn EmitTabCloseRequested(self, tab BrowserTab) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<BrowserTab> { data.tabCloseRequestedEvent.Clone() }).Emit(tab) }
+
+    fn ForgetTabCloseRequested(self, id u64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<BrowserTab> { data.tabCloseRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnTabContextRequested(self, $handler fn(BrowserTab, sit.WidgetRef) void) u64 { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTabContextRequested> { data.tabContextRequestedEvent.Clone() }).Connect(fn(value browserTileTabContextRequested) void capture($handler) { handler(value.tab, value.anchor) }) }
+
+    fn EmitTabContextRequested(self, tab BrowserTab, anchor sit.WidgetRef) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTabContextRequested> { data.tabContextRequestedEvent.Clone() }).Emit(browserTileTabContextRequested { tab = tab.Clone() anchor = anchor }) }
+
+    fn ForgetTabContextRequested(self, id u64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTabContextRequested> { data.tabContextRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnNewTabRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.newTabRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitNewTabRequested(self) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.newTabRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetNewTabRequested(self, id u64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.newTabRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnStripContextRequested(self, $handler fn(sit.WidgetRef, f64, f64) void) u64 { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileStripContextRequested> { data.stripContextRequestedEvent.Clone() }).Connect(fn(value browserTileStripContextRequested) void capture($handler) { handler(value.anchor, value.x, value.y) }) }
+
+    fn EmitStripContextRequested(self, anchor sit.WidgetRef, x f64, y f64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileStripContextRequested> { data.stripContextRequestedEvent.Clone() }).Emit(browserTileStripContextRequested { anchor = anchor x = x y = y }) }
+
+    fn ForgetStripContextRequested(self, id u64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileStripContextRequested> { data.stripContextRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnTabDropped(self, $handler fn(String, BrowserTile, sinty.TileZone) void) u64 { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTabDropped> { data.tabDroppedEvent.Clone() }).Connect(fn(value browserTileTabDropped) void capture($handler) { handler(value.tabId, value.target, value.zone) }) }
+
+    fn EmitTabDropped(self, tabId String, target BrowserTile, zone sinty.TileZone) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTabDropped> { data.tabDroppedEvent.Clone() }).Emit(browserTileTabDropped { tabId = strings.Copy(tabId) target = target.Clone() zone = zone }) }
+
+    fn ForgetTabDropped(self, id u64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTabDropped> { data.tabDroppedEvent.Clone() }).Disconnect(id) }
+
+    fn OnTileDropped(self, $handler fn(String, BrowserTile, sinty.TileZone) void) u64 { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTileDropped> { data.tileDroppedEvent.Clone() }).Connect(fn(value browserTileTileDropped) void capture($handler) { handler(value.tileId, value.target, value.zone) }) }
+
+    fn EmitTileDropped(self, tileId String, target BrowserTile, zone sinty.TileZone) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTileDropped> { data.tileDroppedEvent.Clone() }).Emit(browserTileTileDropped { tileId = strings.Copy(tileId) target = target.Clone() zone = zone }) }
+
+    fn ForgetTileDropped(self, id u64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTileDropped> { data.tileDroppedEvent.Clone() }).Disconnect(id) }
+
+    fn OnActivated(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.activatedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitActivated(self) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.activatedEvent.Clone() }).Emit(true) }
+
+    fn ForgetActivated(self, id u64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.activatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnEmptied(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.emptiedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitEmptied(self) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.emptiedEvent.Clone() }).Emit(true) }
+
+    fn ForgetEmptied(self, id u64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.emptiedEvent.Clone() }).Disconnect(id) }
+
+    fn OnOrderChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.orderChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitOrderChanged(self) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.orderChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetOrderChanged(self, id u64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.orderChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data browserTileData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data browserTileData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data browserTileData) cells.Signal<BrowserTab> { data.tabSelectedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTileData) cells.Signal<BrowserTab> { data.tabCloseRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTabContextRequested> { data.tabContextRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.newTabRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileStripContextRequested> { data.stripContextRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTabDropped> { data.tabDroppedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTileData) cells.Signal<browserTileTileDropped> { data.tileDroppedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.activatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.emptiedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTileData) cells.Signal<bool> { data.orderChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data browserTileData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn TabAt(self, x f64, y f64) BrowserTab {
+        var picked = self.Header().Pick(x, y, sit.PickFlagsDefault())
+        while true {
+            const widget = picked else { return NoBrowserTab() }
+            if sameWidget(widget, self.Header()) return NoBrowserTab()
+            match sinty.ChipOf(widget) {
+                Some(chip): { return self.Find(chip.Id()) }
+                None: {}
+            }
+            picked = widget.GetParent()
+        }
+        NoBrowserTab()
+    }
+
+    fn OverControl(self, x f64, y f64) bool {
+        const picked = self.Header().Pick(x, y, sit.PickFlagsDefault()) else { return false }
+        isWithin(picked, self.AddButton()) || isWithin(picked, self.Grip())
+    }
+
+    fn OnResized(self, width i32) void {
+        const chars = self.FittingChars(width)
+        if chars != self.LabelChars() {
+            self.SetLabelChars(chars)
+            const owner = self.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner) {
+                owner.SyncAll()
+                return false
+            })
+        }
+    }
+
+    fn FittingChars(self, width i32) i32 {
+        var loose = 0
+        for tab in self.Tabs().Items() {
+            if !tab.Pinned() {
+                loose += 1
+            }
+        }
+        if loose == 0 return tileMaximumChars()
+        const reserved = 56 + (30 if self.Grip().GetVisible() else 0) + (self.Tabs().Size() - loose) * 40
+        const perChip = (width - reserved) / loose - 6
+        const chars = (perChip - 62) / 7
+        if chars < 5 return -1
+        return numeric.MinInt(chars, tileMaximumChars())
+    }
+
+    fn HeaderOffset(self) f64 {
+        return f64.From(self.Header().GetHeight()) if self.Header().GetVisible() else 0.0
+    }
+
+    fn InstallDropTargets(self, widget sit.WidgetRef, phase sit.PropagationPhase, belowHeader bool) void {
+        const moving = self.Clone()
+        const leaving = self.Clone()
+        const taking = self.Clone()
+        const tabTarget = sinty.AttachChipDrop(widget, fn(x f64, y f64) void capture($moving, belowHeader) {
+            discard moving.OnDragMotion(x, y - moving.HeaderOffset() if belowHeader else y)
+        }, fn() void capture($leaving) {
+            leaving.DropOverlay().SetVisible(false)
+        }, fn(id String, x f64, y f64) bool capture($taking, belowHeader) {
+            taking.DropOverlay().SetVisible(false)
+            taking.EmitTabDropped(id, taking, taking.ZoneAt(x, y - taking.HeaderOffset() if belowHeader else y))
+            true
+        })
+        tabTarget.SetPropagationPhase(phase)
+        const moving2 = self.Clone()
+        const leaving2 = self.Clone()
+        const taking2 = self.Clone()
+        const tileTarget = sinty.AttachDropTarget(widget, tileKind(), fn(x f64, y f64) void capture($moving2, belowHeader) {
+            discard moving2.OnDragMotion(x, y - moving2.HeaderOffset() if belowHeader else y)
+        }, fn() void capture($leaving2) {
+            leaving2.DropOverlay().SetVisible(false)
+        }, fn(id String, x f64, y f64) bool capture($taking2, belowHeader) {
+            taking2.DropOverlay().SetVisible(false)
+            if strings.Equal(id, taking2.TileId()) return false
+            taking2.EmitTileDropped(id, taking2, taking2.ZoneAt(x, y - taking2.HeaderOffset() if belowHeader else y))
+            true
+        })
+        tileTarget.SetPropagationPhase(phase)
+    }
+
+    fn ZoneAt(self, x f64, y f64) sinty.TileZone {
+        return sinty.TileZoneAt(x, y, f64.From(self.Bin().Widget.GetWidth()), f64.From(self.Bin().Widget.GetHeight()))
+    }
+
+    fn OnDragMotion(self, x f64, y f64) u32 {
+        self.SetDropZone(self.ZoneAt(x, y))
+        self.DropOverlay().SetVisible(true)
+        self.DropOverlay().QueueDraw()
+        return sit.DragActionMove()
+    }
+
+    fn DrawDropZone(self, area sit.DrawingArea, cr sit.Canvas, width i32, height i32) void {
+        var x = 0.0
+        var y = 0.0
+        var w = f64.From(width)
+        var h = f64.From(height)
+        const subject = self.DropZone()
+        if subject == sinty.TileZone.Left {
+            w = w / 2.0
+        }
+        if subject == sinty.TileZone.Right {
+            x = f64.From(width) / 2.0
+            w = w / 2.0
+        }
+        if subject == sinty.TileZone.Top {
+            h = h / 2.0
+        }
+        if subject == sinty.TileZone.Bottom {
+            y = f64.From(height) / 2.0
+            h = h / 2.0
+        }
+        if subject != sinty.TileZone.Left && subject != sinty.TileZone.Right && subject != sinty.TileZone.Top && subject != sinty.TileZone.Bottom {
+            x = f64.From(width) * 0.2
+            y = f64.From(height) * 0.2
+            w = f64.From(width) * 0.6
+            h = f64.From(height) * 0.6
+        }
+        const accent = Rgba(ServicesAccentHex())
+        const r = 14.0
+        x = x + 6.0
+        y = y + 6.0
+        w = numeric.Max(0.0, w - 12.0)
+        h = numeric.Max(0.0, h - 12.0)
+        cr.NewSubPath()
+        cr.Arc(x + w - r, y + r, r, -numeric.Pi() / 2.0, 0.0)
+        cr.Arc(x + w - r, y + h - r, r, 0.0, numeric.Pi() / 2.0)
+        cr.Arc(x + r, y + h - r, r, numeric.Pi() / 2.0, numeric.Pi())
+        cr.Arc(x + r, y + r, r, numeric.Pi(), 3.0 * numeric.Pi() / 2.0)
+        cr.ClosePath()
+        cr.SetSourceRgba(accent.Red, accent.Green, accent.Blue, 0.22)
+        cr.FillPreserve()
+        cr.SetSourceRgba(accent.Red, accent.Green, accent.Blue, 0.85)
+        cr.SetLineWidth(2.0)
+        cr.Stroke()
+    }
+
+    fn Find(self, id String) BrowserTab {
+        for tab in self.Tabs().Items() {
+            if tab.TabId() == id return tab.Clone()
+        }
+        return NoBrowserTab()
+    }
+
+    fn PinnedCount(self) i32 {
+        var count = 0
+        for tab in self.Tabs().Items() {
+            if tab.Pinned() {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    fn AddTab(self, tab BrowserTab, position i32, activate bool) void {
+        var position2 = position
+        if tab.Pinned() {
+            position2 = numeric.MinInt(self.PinnedCount() if position2 < 0 else position2, self.PinnedCount())
+        } else {
+            if position2 >= 0 {
+                position2 = numeric.MaxInt(position2, self.PinnedCount())
+            }
+        }
+        if position2 < 0 || position2 > self.Tabs().Size() {
+            position2 = self.Tabs().Size()
+        }
+        self.Tabs().Insert(position2, tab.Clone())
+        discard self.Stack().AddNamed(tab.base(), tab.TabId())
+        self.Chips().Add(tab.TabId(), tab.DisplayTitle())
+        self.ReorderChips()
+        const owner = self.Clone()
+        const tab2 = tab.Clone()
+        self.Handlers().Set(tab.Clone(), tab.OnStateChanged(fn() void capture($owner, $tab2) {
+            owner.SyncChip(tab2)
+        }))
+        self.SyncChip(tab)
+        match self.ChipFor(tab) {
+            Some(chip): { discard sinty.Reveal(chip, sinty.Preset.Fade, 0) }
+            None: {}
+        }
+        if activate || self.Active().IsNull() {
+            self.Select(tab)
+        }
+        self.UpdateHeader()
+    }
+
+    fn DetachTab(self, tab BrowserTab) void {
+        const index = self.Tabs().IndexOf(tab)
+        if index < 0 return
+        if self.Handlers().Has(tab) {
+            tab.DisconnectHandler(values.ValueOr<u64>(self.Handlers().Get(tab), 0))
+            discard self.Handlers().Unset(tab)
+        }
+        discard self.Tabs().Remove(tab)
+        discard self.PrefixKeys().Unset(tab.TabId())
+        self.Chips().Remove(tab.TabId())
+        self.Stack().Remove(tab.base())
+        if self.Active().Same(tab) {
+            self.SetActive(NoBrowserTab())
+            if !self.Tabs().IsEmpty() {
+                self.Select(self.Tabs().At(numeric.MinInt(index, self.Tabs().Size() - 1)))
+            }
+        }
+        self.UpdateHeader()
+        if self.Tabs().IsEmpty() {
+            self.EmitEmptied()
+        }
+    }
+
+    fn Select(self, tab BrowserTab) void {
+        if !self.Tabs().Contains(tab) return
+        self.SetActive(tab.Clone())
+        tab.Materialize()
+        self.Stack().SetVisibleChild(tab.base())
+        self.Chips().SetActive(tab.TabId())
+        if self.LabelChars() == -1 {
+            self.SyncAll()
+        }
+        self.SingleTitle().SetLabel(tab.DisplayTitle())
+        self.EmitTabSelected(tab)
+    }
+
+    fn MarkFocused(self, valueValue bool) void {
+        self.SetFocused(valueValue)
+        if valueValue {
+            self.base().AddCssClass("focused")
+        } else {
+            self.base().RemoveCssClass("focused")
+        }
+    }
+
+    fn Configure(self, chipsVisible bool, headerVisible bool) void {
+        self.SetShowChips(chipsVisible)
+        self.SetShowHeader(headerVisible)
+        self.UpdateHeader()
+    }
+
+    fn UpdateHeader(self) void {
+        const chipsOn = self.ShowChips() || self.CompactChips() && self.Tabs().Size() > 1
+        self.Header().SetVisible(chipsOn || self.ShowHeader())
+        self.Chips().Root.SetVisible(chipsOn)
+        self.AddButton().SetVisible(self.ShowChips())
+        self.Grip().SetVisible(self.ShowHeader())
+        self.SingleTitle().SetVisible(!chipsOn)
+        if !self.Active().IsNull() {
+            self.SingleTitle().SetLabel(self.Active().DisplayTitle())
+        }
+        const chars = self.FittingChars(self.base().GetWidth())
+        if self.base().GetWidth() > 0 && chars != self.LabelChars() {
+            self.SetLabelChars(chars)
+            self.SyncAll()
+        }
+    }
+
+    fn Reveal(self) void {
+        self.Bin().SetScale(0.97)
+        self.Bin().Widget.SetOpacity(0.0)
+        discard sinty.Reveal(self.Bin().Widget, sinty.Preset.ScaleFade, 0)
+    }
+
+    fn SetPinned(self, tab BrowserTab, pinned bool) void {
+        if tab.Pinned() == pinned return
+        discard self.Tabs().Remove(tab)
+        tab.SetPinned(pinned)
+        self.Tabs().Insert(self.PinnedCount() if pinned else self.PinnedCount(), tab.Clone())
+        self.ReorderChips()
+        self.SyncChip(tab)
+        self.EmitOrderChanged()
+    }
+
+    fn MoveTab(self, tab BrowserTab, position i32) void {
+        var position2 = position
+        if !self.Tabs().Contains(tab) return
+        discard self.Tabs().Remove(tab)
+        position2 = numeric.ClampInt(position2, 0, self.Tabs().Size())
+        if tab.Pinned() {
+            position2 = numeric.MinInt(position2, self.PinnedCount())
+        } else {
+            position2 = numeric.MaxInt(position2, self.PinnedCount())
+        }
+        self.Tabs().Insert(position2, tab.Clone())
+        self.ReorderChips()
+        self.EmitOrderChanged()
+    }
+
+    fn OnReordered(self, ids cells.List<String>) void {
+        self.DropOverlay().SetVisible(false)
+        const ordered = cells.Handles<BrowserTab>()
+        for id in ids.Items() {
+            const tab = self.Find(id)
+            if !tab.IsNull() {
+                ordered.Add(tab.Clone())
+            }
+        }
+        if ordered.Size() != self.Tabs().Size() return
+        const pinned = cells.Handles<BrowserTab>()
+        const rest = cells.Handles<BrowserTab>()
+        for tab in ordered.Items() {
+            if tab.Pinned() {
+                pinned.Add(tab.Clone())
+            } else {
+                rest.Add(tab.Clone())
+            }
+        }
+        self.Tabs().Clear()
+        self.Tabs().AddAll(pinned)
+        self.Tabs().AddAll(rest)
+        const owner = self.Clone()
+        discard sit.AddIdle(200, fn() bool capture($owner) {
+            owner.ReorderChips()
+            return false
+        })
+        self.EmitOrderChanged()
+    }
+
+    fn ReorderChips(self) void {
+        if self.Tabs().Size() == 0 return
+        const first = self.ChipFor(self.Tabs().At(0)) else { return }
+        const parent = first.GetParent() else { return }
+        var previous Option<sit.WidgetRef> = .None
+        for tab in self.Tabs().Items() {
+            const chip = self.ChipFor(tab) else { continue }
+            const holder = chip.GetParent() else { continue }
+            if !sameWidget(holder, parent) { continue }
+            const before = previous
+            const ahead = before.IsNone()
+            const next = parent.GetFirstChild() if ahead else values.Must(before).GetNextSibling()
+            const placed = !next.IsNone() && sameWidget(values.Must(next), chip)
+            if !placed && ahead { chip.InsertBefore(parent, values.Must(next)) }
+            if !placed && !ahead { chip.InsertAfter(parent, values.Must(before)) }
+            previous = .Some(chip)
+        }
+    }
+
+    fn SyncChip(self, tab BrowserTab) void {
+        const iconOnly = tab.Pinned() || self.LabelChars() == -1
+        const label = "" if iconOnly else tab.DisplayTitle()
+        self.Chips().SetLabel(tab.TabId(), label)
+        self.Chips().SetChipClosable(tab.TabId(), !tab.Pinned() && (self.LabelChars() != -1 || tab.Same(self.Active())))
+        const chip = self.Chips().Chip(tab.TabId())
+        if !chip.IsNone() {
+            values.Must(chip).Root.SetTooltipText(tab.DisplayTitle())
+            if iconOnly {
+                values.Must(chip).Root.AddCssClass("icon-only")
+            } else {
+                values.Must(chip).Root.RemoveCssClass("icon-only")
+            }
+            if tab.IsPrivate() {
+                values.Must(chip).Root.AddCssClass("private")
+            }
+        }
+        const group = values.ValueOr<TabGroup>(self.Groups().Get(tab.GroupId()), NoTabGroup()) if !self.Groups().IsNull() && tab.GroupId() != "" else NoTabGroup()
+        var key Option<String> = .None
+        if tab.Loading() && tab.Materialized() {
+            key = .Some("load")
+        } else {
+            if tab.Muted() {
+                key = .Some("mute")
+            } else {
+                if tab.PlayingAudio() {
+                    key = .Some("audio")
+                } else {
+                    if !tab.Favicon().IsNone() {
+                        key = .Some("fav:" + format.U32(values.Must(tab.Favicon()).PaintableId().Slot) + ":" + format.U32(values.Must(tab.Favicon()).PaintableId().Generation))
+                    } else {
+                        key = .Some("new") if tab.IsNewTab() else .Some("web:" + tab.Uri())
+                    }
+                }
+            }
+        }
+        key = .Some(cells.OrEmpty(key) + ("|" + group.Color() if !group.IsNull() else ""))
+        if !cells.SameOption(self.PrefixKeys().Get(tab.TabId()), key) {
+            self.PrefixKeys().Set(tab.TabId(), cells.OrEmpty(key))
+            const prefix = sit.NewBox(sit.Orientation.Horizontal, 5)
+            prefix.SetValign(sit.Align.Center)
+            if !group.IsNull() {
+                const dot = sit.NewBox(sit.Orientation.Horizontal, 0)
+                dot.AddCssClass("browser-group-dot")
+                dot.SetValign(sit.Align.Center)
+                const css = sit.NewCssProvider()
+                css.LoadFromString(".browser-group-dot { background-color: " + group.Color() + "; }")
+                dot.AddStyleProvider(css, sit.StyleProviderPriorityUser() + 2)
+                prefix.Append(dot)
+            }
+            if strings.StartsWith(cells.OrEmpty(key), "load") {
+                const spinner = sit.NewSpinner()
+                spinner.SetSpinning(true)
+                spinner.SetSizeRequest(14, 14)
+                prefix.Append(spinner)
+            } else {
+                if strings.StartsWith(cells.OrEmpty(key), "mute") || strings.StartsWith(cells.OrEmpty(key), "audio") {
+                    const sound = sit.NewImageFromIconName("audio-volume-muted-symbolic" if strings.StartsWith(cells.OrEmpty(key), "mute") else "audio-volume-high-symbolic")
+                    sound.SetPixelSize(14)
+                    prefix.Append(sound)
+                } else {
+                    if !tab.Favicon().IsNone() {
+                        const image = sit.NewImageFromPaintable(values.Must(tab.Favicon()))
+                        image.SetPixelSize(16)
+                        prefix.Append(image)
+                    } else {
+                        if AddressIsInternal(.Some(tab.Uri())) && !tab.IsNewTab() {
+                            var internalIcon = "document-open-recent-symbolic"
+                            if tab.Uri() == AddressBookmarks() {
+                                internalIcon = "user-bookmarks-symbolic"
+                            } else {
+                                if tab.Uri() == AddressDownloads() {
+                                    internalIcon = "folder-download-symbolic"
+                                }
+                            }
+                            const image = sit.NewImageFromIconName(internalIcon)
+                            image.SetPixelSize(14)
+                            prefix.Append(image)
+                        } else {
+                            const image = sit.NewImageFromIconName("tab-new-symbolic" if strings.StartsWith(cells.OrEmpty(key), "new") else "web-browser-symbolic")
+                            image.SetPixelSize(14)
+                            prefix.Append(image)
+                        }
+                    }
+                }
+            }
+            self.Chips().SetChipPrefix(tab.TabId(), .Some(prefix.AsWidget()))
+        }
+        if !chip.IsNone() {
+            if iconOnly {
+                values.Must(chip).SetLabelChars(0, 0)
+            } else {
+                const chars = self.LabelChars() if self.LabelChars() > 0 else tileMaximumChars()
+                values.Must(chip).SetLabelChars(numeric.MinInt(tileMinimumChars(), chars), chars)
+            }
+        }
+        if tab.Same(self.Active()) {
+            self.SingleTitle().SetLabel(tab.DisplayTitle())
+        }
+    }
+
+    fn SyncAll(self) void {
+        for tab in self.Tabs().Items() {
+            self.SyncChip(tab)
+        }
+    }
+
+    fn ChipFor(self, tab BrowserTab) Option<sit.WidgetRef> {
+        const chip = self.Chips().Chip(tab.TabId()) else { return .None }
+        .Some(chip.AsWidget())
+    }
+}
+
+fn NoBrowserTile() BrowserTile { BrowserTile { native = .None cell = cells.NullCell<browserTileData>() } }
+
+fn browserTileFields() browserTileData {
+
+    browserTileData {
+        tabs = cells.Handles<BrowserTab>()
+        header = .None
+        grip = .None
+        singleTitle = .None
+        chips = .None
+        addButton = .None
+        labelChars = -2
+        stack = .None
+        overlay = .None
+        dropOverlay = .None
+        bin = .None
+        dropZone = sinty.TileZone.Center
+        handlers = cells.NewMap<BrowserTab, u64>(fn(value BrowserTab) BrowserTab { value.Clone() }, fn(left BrowserTab, right BrowserTab) bool { left.Same(right) }, fn(value BrowserTab) u64 { value.Id() }, fn(value u64) u64 { value })
+        prefixKeys = cells.TextTable()
+        showChips = true
+        showHeader = false
+        compactChips = false
+        groups = cells.NullMap<String, TabGroup>()
+        tileId = ""
+        active = NoBrowserTab()
+        focused = false
+        tabSelectedEvent = cells.NewSignal<BrowserTab>()
+        tabCloseRequestedEvent = cells.NewSignal<BrowserTab>()
+        tabContextRequestedEvent = cells.NewSignal<browserTileTabContextRequested>()
+        newTabRequestedEvent = cells.NewSignal<bool>()
+        stripContextRequestedEvent = cells.NewSignal<browserTileStripContextRequested>()
+        tabDroppedEvent = cells.NewSignal<browserTileTabDropped>()
+        tileDroppedEvent = cells.NewSignal<browserTileTileDropped>()
+        activatedEvent = cells.NewSignal<bool>()
+        emptiedEvent = cells.NewSignal<bool>()
+        orderChangedEvent = cells.NewSignal<bool>()
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshBrowserTile() BrowserTile {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    BrowserTile { native = .Some(base) cell = cells.NewCell(browserTileFields()) }
+}
+
+fn NewBrowserTile(id Option<String>) BrowserTile {
+    const made = freshBrowserTile()
+    made.SetTileId(cells.Or(id, values.NewUuid()))
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base().SetHexpand(true)
+    made.base().SetVexpand(true)
+    made.base().AddCssClass("browser-tile")
+    made.SetHeader(sit.NewBox(sit.Orientation.Horizontal, 2))
+    made.Header().AddCssClass("browser-tile-header")
+    made.Header().SetVisible(false)
+    made.SetGrip(sit.NewButtonFromIconName("browser-tile-drag-symbolic"))
+    made.Grip().AddCssClass("flat")
+    made.Grip().AddCssClass("browser-tile-grip")
+    made.Grip().SetTooltipText(Tr("Move Tile"))
+    made.Grip().SetValign(sit.Align.Center)
+    const drag = sit.NewDragSource()
+    drag.SetActions(sit.DragActionMove())
+    const owner = made.Clone()
+    discard drag.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> capture($owner) {
+        .Some(sit.NewContentProviderForValue(sit.ContentValue {
+            Type = "SingularityDrag" + tileKind() Text = owner.TileId() Uris = "" Color = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            Image = .None Handle = 0
+        }))
+    })
+    const owner2 = made.Clone()
+    discard drag.OnDragBegin(fn(d sit.Drag) void capture(drag, $owner2) {
+        drag.SetIcon(.Some(sit.NewWidgetPaintable(owner2.base()).AsPaintable()), 24, 24)
+        owner2.base().AddCssClass("dragging")
+    })
+    const owner3 = made.Clone()
+    discard drag.OnDragEnd(fn(valueValue sit.Drag, valueValue2 bool) void capture($owner3) {
+        owner3.base().RemoveCssClass("dragging")
+    })
+    made.Grip().AddController(drag)
+    made.Header().Append(made.Grip())
+    made.SetSingleTitle(sit.NewLabel(""))
+    made.SingleTitle().AddCssClass("browser-tile-title")
+    made.SingleTitle().SetEllipsize(sit.EllipsizeMode.End)
+    made.SingleTitle().SetHexpand(true)
+    made.SingleTitle().SetXalign(0)
+    made.SingleTitle().SetVisible(false)
+    made.Header().Append(made.SingleTitle())
+    made.SetChips(sinty.NewHandledChipBar())
+    made.Chips().Root.SetHexpand(false)
+    const chipScroll = values.Must(made.Chips().Root.GetFirstChild()).AsScrolledWindow()
+    if !chipScroll.IsNone() {
+        values.Must(chipScroll).SetPropagateNaturalWidth(true)
+    }
+    made.Chips().SetReorderable(true)
+    made.Chips().SetDetachable(true)
+    made.Chips().SetCloseTooltip(Tr("Close Tab"))
+    made.Chips().SetLabelChars(tileMinimumChars(), tileMaximumChars())
+    const owner4 = made.Clone()
+    made.Chips().OnActivated(fn(id2 String) void capture($owner4) {
+        const tab = owner4.Find(id2)
+        if !tab.IsNull() {
+            owner4.Select(tab)
+        }
+    })
+    const owner5 = made.Clone()
+    made.Chips().OnClosed(fn(id2 String) void capture($owner5) {
+        const tab = owner5.Find(id2)
+        if !tab.IsNull() {
+            owner5.EmitTabCloseRequested(tab)
+        }
+    })
+    const owner6 = made.Clone()
+    made.Chips().OnReordered(fn(ids texts.List) void capture($owner6) { discard owner6.OnReordered(textsIn(ids)) })
+    const owner7 = made.Clone()
+    made.Chips().OnContextRequested(fn(id2 String) void capture($owner7) {
+        const tab = owner7.Find(id2)
+        if tab.IsNull() return
+        const chip = owner7.ChipFor(tab) else { return }
+        owner7.EmitTabContextRequested(tab, chip)
+    })
+    const owner8 = made.Clone()
+    made.Chips().OnDoubleActivated(fn(id2 String) void capture($owner8) {
+        const tab = owner8.Find(id2)
+        if tab.IsNull() return
+        const chip = owner8.ChipFor(tab) else { return }
+        owner8.EmitTabContextRequested(tab, chip)
+    })
+    made.Header().Append(made.Chips().Root)
+    made.SetAddButton(sit.NewButtonFromIconName("list-add-symbolic"))
+    made.AddButton().AddCssClass("flat")
+    made.AddButton().AddCssClass("browser-tile-add")
+    made.AddButton().SetTooltipText(Tr("New Tab"))
+    made.AddButton().SetValign(sit.Align.Center)
+    const owner9 = made.Clone()
+    discard made.AddButton().OnClicked(fn() void capture($owner9) {
+        owner9.EmitNewTabRequested()
+    })
+    made.Header().Append(made.AddButton())
+    const stripSpace = sit.NewBox(sit.Orientation.Horizontal, 0)
+    stripSpace.SetHexpand(true)
+    made.Header().Append(stripSpace)
+    const stripMiddle = sit.NewGestureClick()
+    stripMiddle.SetButton(2)
+    const owner10 = made.Clone()
+    discard stripMiddle.OnReleased(fn(n i32, x f64, y f64) void capture($owner10) {
+        const tab = owner10.TabAt(x, y)
+        if !tab.IsNull() {
+            owner10.EmitTabCloseRequested(tab)
+        } else {
+            if !owner10.OverControl(x, y) {
+                owner10.EmitNewTabRequested()
+            }
+        }
+    })
+    made.Header().AddController(stripMiddle)
+    const stripMenu = sit.NewGestureClick()
+    stripMenu.SetButton(3)
+    const owner11 = made.Clone()
+    discard stripMenu.OnPressed(fn(n i32, x f64, y f64) void capture($owner11, stripMenu) {
+        if !owner11.TabAt(x, y).IsNull() || owner11.OverControl(x, y) return
+        discard stripMenu.SetState(sit.EventSequenceState.Claimed)
+        owner11.EmitStripContextRequested(owner11.Header().AsWidget(), x, y)
+    })
+    made.Header().AddController(stripMenu)
+    made.base().Append(made.Header())
+    made.SetStack(sit.NewStack())
+    made.Stack().SetHexpand(true)
+    made.Stack().SetVexpand(true)
+    made.Stack().SetTransitionType(sit.StackTransitionType.Crossfade)
+    made.Stack().SetTransitionDuration(0 if sinty.MotionReduced() else sinty.DurationMs(sinty.Duration.Small))
+    made.SetOverlay(sit.NewOverlay())
+    made.Overlay().SetChild(made.Stack())
+    made.SetDropOverlay(sit.NewDrawingArea())
+    made.DropOverlay().SetCanTarget(false)
+    made.DropOverlay().SetVisible(false)
+    const owner12 = made.Clone()
+    made.DropOverlay().SetDrawFunc(fn(value1 sit.DrawingArea, value2 sit.Canvas, value3 i32, value4 i32) void capture($owner12) { discard owner12.DrawDropZone(value1, value2, value3, value4) })
+    made.Overlay().AddOverlay(made.DropOverlay())
+    const widthProbe = sit.NewDrawingArea()
+    widthProbe.SetCanTarget(false)
+    const resized = made.Clone()
+    discard widthProbe.OnResize(fn(width i32, height i32) void capture($resized) {
+        discard height
+        resized.OnResized(width)
+    })
+    made.Overlay().AddOverlay(widthProbe)
+    made.SetBin(sinty.NewEmptyMotionBin())
+    made.Bin().SetChild(made.Overlay())
+    made.Bin().Widget.SetHexpand(true)
+    made.Bin().Widget.SetVexpand(true)
+    made.base().Append(made.Bin().Widget)
+    made.InstallDropTargets(made.base().AsWidget(), sit.PropagationPhase.Bubble, true)
+    made.InstallDropTargets(made.Bin().Widget.AsWidget(), sit.PropagationPhase.Capture, false)
+    const click = sit.NewGestureClick()
+    click.SetPropagationPhase(sit.PropagationPhase.Capture)
+    const owner13 = made.Clone()
+    discard click.OnPressed(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture($owner13) {
+        owner13.EmitActivated()
+    })
+    made.base().AddController(click)
+    const focus = sit.NewEventControllerFocus()
+    const owner14 = made.Clone()
+    discard focus.OnEnter(fn() void capture($owner14) {
+        owner14.EmitActivated()
+    })
+    made.base().AddController(focus)
+    made
+}
+
+fn tileKind() String { "BrowserTile" }
+
+fn tileMinimumChars() i32 { 6 }
+
+fn tileMaximumChars() i32 { 22 }

@@ -1,0 +1,81 @@
+package browser
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import std.text as strings
+import texts
+
+fn searchStore(app BrowserApp) Store {
+    if app.Services().IsNull() return app.ReadStore()
+    app.Services().Store()
+}
+
+fn searchPages(app BrowserApp, terms texts.List) texts.List {
+    var ids = texts.NewList()
+    const query = cells.Strip(texts.Join(terms, " "))
+    if cells.Length(query) < 2 return ids
+    const store = searchStore(app)
+    const seen = cells.TextSet()
+    for b in store.SearchBookmarks(query, 4).Items() {
+        if !seen.Add(b.Url()) continue
+        ids.Append("b:" + b.Url())
+    }
+    for h in store.SearchHistory(query, 6).Items() {
+        if ids.Len() >= 6 || !seen.Add(h.Url()) continue
+        ids.Append("h:" + h.Url())
+    }
+    ids
+}
+
+fn searchTitle(store Store, url String, bookmark bool) String {
+    if bookmark {
+        const found = store.BookmarkForUrl(url)
+        return "" if found.IsNull() else found.Title()
+    }
+    var title = ""
+    for h in store.SearchHistory(url, 1).Items() {
+        if h.Url() == url { title = h.Title() }
+    }
+    title
+}
+
+fn replyPageMetas(app BrowserApp, call sinty.SearchCall) void {
+    var metas = sinty.NewSearchMetas()
+    const store = searchStore(app)
+    var index = 0
+    while index < call.Ids.Len() {
+        const id = call.Ids.At(index)
+        index += 1
+        if cells.Length(id) < 3 continue
+        const url = cells.Substring(id, 2, -1)
+        const bookmark = strings.StartsWith(id, "b:")
+        const title = searchTitle(store, url, bookmark)
+        const address = AddressFullDisplay(.Some(strings.Copy(url)))
+        metas.Add(sinty.SearchMeta {
+            Id = id
+            Name = title if title != "" else AddressDisplay(.Some(strings.Copy(url)))
+            Description = i18n.Fill1(Tr("Bookmark, %s"), address) if bookmark else address
+            Icon = "user-bookmarks" if bookmark else "dev.sinty.browser"
+            Score = 2.0 if bookmark else 1.0
+        })
+    }
+    sinty.ReplySearchMetas(call, &metas)
+}
+
+/// Answers one call of the desktop search with bookmarks and visited pages.
+fn AnswerSearch(app BrowserApp, call sinty.SearchCall) void {
+    const method = strings.Copy(call.Method)
+    if method == "GetInitialResultSet" || method == "GetSubsearchResultSet" {
+        sinty.ReplySearchResults(call, searchPages(app, call.Terms))
+        return
+    }
+    if method == "GetResultMetas" {
+        replyPageMetas(app, call)
+        return
+    }
+    if method == "ActivateResult" && cells.Length(call.Id) > 2 {
+        app.OpenUriFromOutside(cells.Substring(call.Id, 2, -1))
+    }
+    sinty.ReplySearchDone(call)
+}

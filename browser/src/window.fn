@@ -1,0 +1,2910 @@
+package browser
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.collab
+import sinty.collections as col
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.services
+import sinty.streams
+import sinty.values
+import sinty.webview
+import sit
+import std.format
+import std.text as strings
+import texts
+
+struct tabCallbackData {
+    run fn(BrowserTab) void
+}
+
+struct TabCallback implements cells.Handle<TabCallback> {
+    cell cells.Cell<tabCallbackData>
+
+    fn Clone(self) TabCallback { TabCallback { cell = self.cell.Clone() } }
+
+    fn Same(self, other TabCallback) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, tab BrowserTab) void { self.cell.With(fn(data tabCallbackData) void capture(tab) { runTabCallback(data.run, tab) }) }
+}
+
+fn NoTabCallback() TabCallback { TabCallback { cell = cells.NullCell<tabCallbackData>() } }
+
+fn NewTabCallback($run fn(BrowserTab) void) TabCallback { TabCallback { cell = cells.NewCell<tabCallbackData>(tabCallbackData { run = run }) } }
+
+fn runTabCallback(call fn(BrowserTab) void, tab BrowserTab) void { call(tab) }
+
+struct browserWindowData {
+    app weakBrowserApp
+    tree sinty.TileTree
+    paneds cells.List<sit.Paned>
+    tiles cells.Map<String, BrowserTile>
+    groups cells.Map<String, TabGroup>
+    focusedTile BrowserTile
+    pageRoot Option<sit.Box>
+    tilesBox Option<sit.Box>
+    url UrlBubble
+    backBubble Option<sit.Button>
+    forwardBubble Option<sit.Button>
+    reloadBubble Option<sit.Button>
+    downloadsBubble Option<sit.Button>
+    extensionsBubble Option<sit.Button>
+    extensionsPopover ExtensionsPopover
+    openInBrowser Option<sit.Button>
+    rootOverlay Option<sit.Overlay>
+    tabSearch Option<sinty.OverlaySearch>
+    downloadsPopover Option<sit.Popover>
+    tabSidebar Option<sinty.AppSidebar>
+    sidebarSource u32
+    saveSource u32
+    immersive bool
+    webFullscreen bool
+    verticalTabs bool
+    groupCounter i32
+    passwordOrigin String
+    passwordKnown bool
+    passwordLookup u32
+    closing cells.Set<BrowserTab>
+    services Services
+    profile Profile
+    isPrivate bool
+    webapp WebAppInfo
+    kiosk bool
+    sessionChangedEvent cells.Signal<bool>
+}
+
+struct BrowserWindow implements cells.Handle<BrowserWindow> {
+    native Option<sinty.AppWindow>
+    cell cells.Cell<browserWindowData>
+
+    fn Clone(self) BrowserWindow { BrowserWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other BrowserWindow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppWindow { values.Must(self.native) }
+
+    fn App(self) BrowserApp { cells.Read(self.cell, fn(data browserWindowData) BrowserApp { data.app.Get() }) }
+
+    fn SetApp(self, value BrowserApp) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.app = value.Weak() }) }
+
+    fn paneds(self) cells.List<sit.Paned> { cells.Read(self.cell, fn(data browserWindowData) cells.List<sit.Paned> { data.paneds.Clone() }) }
+
+    fn Tree(self) sinty.TileTree { cells.Read(self.cell, fn(data browserWindowData) sinty.TileTree { data.tree.Clone() }) }
+
+    fn addToTree(self, id String) void { self.cell.Edit(fn(&data browserWindowData) void capture(id) { data.tree.Add(id) }) }
+
+    fn splitTree(self, target String, id String, zone sinty.TileZone) void { self.cell.Edit(fn(&data browserWindowData) void capture(target, id, zone) { discard data.tree.Split(target, id, zone) }) }
+
+    fn removeFromTree(self, id String) void { self.cell.Edit(fn(&data browserWindowData) void capture(id) { discard data.tree.Remove(id) }) }
+
+    fn swapInTree(self, first String, second String) void { self.cell.Edit(fn(&data browserWindowData) void capture(first, second) { discard data.tree.Swap(first, second) }) }
+
+    fn moveInTree(self, id String, target String, zone sinty.TileZone) void { self.cell.Edit(fn(&data browserWindowData) void capture(id, target, zone) { discard data.tree.Move(id, target, zone) }) }
+
+    fn setTreeRatio(self, node i32, ratio f64) void { self.cell.Edit(fn(&data browserWindowData) void capture(node, ratio) { data.tree.SetRatio(node, ratio) }) }
+
+    fn neighbor(self, direction sinty.TileDirection) Option<String> {
+        const next = self.Tree().Neighbor(self.FocusedTile().TileId(), direction)
+        if next == "" return .None
+        .Some(next)
+    }
+
+    fn SetTree(self, value sinty.TileTree) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.tree = value.Clone() }) }
+
+    fn Tiles(self) cells.Map<String, BrowserTile> { cells.Read(self.cell, fn(data browserWindowData) cells.Map<String, BrowserTile> { data.tiles.Clone() }) }
+
+    fn SetTiles(self, value cells.Map<String, BrowserTile>) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.tiles = value.Clone() }) }
+
+    fn Groups(self) cells.Map<String, TabGroup> { cells.Read(self.cell, fn(data browserWindowData) cells.Map<String, TabGroup> { data.groups.Clone() }) }
+
+    fn SetGroups(self, value cells.Map<String, TabGroup>) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.groups = value.Clone() }) }
+
+    fn FocusedTile(self) BrowserTile { cells.Read(self.cell, fn(data browserWindowData) BrowserTile { data.focusedTile.Clone() }) }
+
+    fn SetFocusedTile(self, value BrowserTile) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.focusedTile = value.Clone() }) }
+
+    fn PageRoot(self) sit.Box { cells.Read(self.cell, fn(data browserWindowData) sit.Box { values.Must(data.pageRoot) }) }
+
+    fn SetPageRoot(self, value sit.Box) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.pageRoot = .Some(value) }) }
+
+    fn TilesBox(self) sit.Box { cells.Read(self.cell, fn(data browserWindowData) sit.Box { values.Must(data.tilesBox) }) }
+
+    fn SetTilesBox(self, value sit.Box) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.tilesBox = .Some(value) }) }
+
+    fn Url(self) UrlBubble { cells.Read(self.cell, fn(data browserWindowData) UrlBubble { data.url.Clone() }) }
+
+    fn SetUrl(self, value UrlBubble) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.url = value.Clone() }) }
+
+    fn BackBubble(self) sit.Button { cells.Read(self.cell, fn(data browserWindowData) sit.Button { values.Must(data.backBubble) }) }
+
+    fn SetBackBubble(self, value sit.Button) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.backBubble = .Some(value) }) }
+
+    fn ForwardBubble(self) sit.Button { cells.Read(self.cell, fn(data browserWindowData) sit.Button { values.Must(data.forwardBubble) }) }
+
+    fn SetForwardBubble(self, value sit.Button) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.forwardBubble = .Some(value) }) }
+
+    fn ReloadBubble(self) sit.Button { cells.Read(self.cell, fn(data browserWindowData) sit.Button { values.Must(data.reloadBubble) }) }
+
+    fn SetReloadBubble(self, value sit.Button) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.reloadBubble = .Some(value) }) }
+
+    fn DownloadsBubble(self) sit.Button { cells.Read(self.cell, fn(data browserWindowData) sit.Button { values.Must(data.downloadsBubble) }) }
+
+    fn SetDownloadsBubble(self, value sit.Button) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.downloadsBubble = .Some(value) }) }
+
+    fn ExtensionsBubble(self) Option<sit.Button> { cells.Read(self.cell, fn(data browserWindowData) Option<sit.Button> { data.extensionsBubble }) }
+
+    fn SetExtensionsBubble(self, value Option<sit.Button>) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.extensionsBubble = value }) }
+
+    fn ExtensionsPopover(self) ExtensionsPopover { cells.Read(self.cell, fn(data browserWindowData) ExtensionsPopover { data.extensionsPopover.Clone() }) }
+
+    fn SetExtensionsPopover(self, value ExtensionsPopover) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.extensionsPopover = value.Clone() }) }
+
+    fn OpenInBrowser(self) Option<sit.Button> { cells.Read(self.cell, fn(data browserWindowData) Option<sit.Button> { data.openInBrowser }) }
+
+    fn SetOpenInBrowser(self, value Option<sit.Button>) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.openInBrowser = value }) }
+
+    fn RootOverlay(self) sit.Overlay { cells.Read(self.cell, fn(data browserWindowData) sit.Overlay { values.Must(data.rootOverlay) }) }
+
+    fn SetRootOverlay(self, value sit.Overlay) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.rootOverlay = .Some(value) }) }
+
+    fn TabSearch(self) Option<sinty.OverlaySearch> { cells.Read(self.cell, fn(data browserWindowData) Option<sinty.OverlaySearch> { data.tabSearch }) }
+
+    fn SetTabSearch(self, value Option<sinty.OverlaySearch>) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.tabSearch = value }) }
+
+    fn DownloadsPopover(self) Option<sit.Popover> { cells.Read(self.cell, fn(data browserWindowData) Option<sit.Popover> { data.downloadsPopover }) }
+
+    fn SetDownloadsPopover(self, value Option<sit.Popover>) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.downloadsPopover = value }) }
+
+    fn TabSidebar(self) Option<sinty.AppSidebar> { cells.Read(self.cell, fn(data browserWindowData) Option<sinty.AppSidebar> { data.tabSidebar }) }
+
+    fn SetTabSidebar(self, value Option<sinty.AppSidebar>) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.tabSidebar = value }) }
+
+    fn SidebarSource(self) u32 { cells.Read(self.cell, fn(data browserWindowData) u32 { data.sidebarSource }) }
+
+    fn SetSidebarSource(self, value u32) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.sidebarSource = value }) }
+
+    fn SaveSource(self) u32 { cells.Read(self.cell, fn(data browserWindowData) u32 { data.saveSource }) }
+
+    fn SetSaveSource(self, value u32) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.saveSource = value }) }
+
+    fn Immersive(self) bool { cells.Read(self.cell, fn(data browserWindowData) bool { data.immersive }) }
+
+    fn SetImmersive(self, value bool) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.immersive = value }) }
+
+    fn WebFullscreen(self) bool { cells.Read(self.cell, fn(data browserWindowData) bool { data.webFullscreen }) }
+
+    fn SetWebFullscreen(self, value bool) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.webFullscreen = value }) }
+
+    fn VerticalTabs(self) bool { cells.Read(self.cell, fn(data browserWindowData) bool { data.verticalTabs }) }
+
+    fn SetVerticalTabs(self, value bool) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.verticalTabs = value }) }
+
+    fn GroupCounter(self) i32 { cells.Read(self.cell, fn(data browserWindowData) i32 { data.groupCounter }) }
+
+    fn SetGroupCounter(self, value i32) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.groupCounter = value }) }
+
+    fn PasswordOrigin(self) String { cells.Read(self.cell, fn(data browserWindowData) String { strings.Copy(data.passwordOrigin) }) }
+
+    fn SetPasswordOrigin(self, value String) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.passwordOrigin = strings.Copy(value) }) }
+
+    fn PasswordKnown(self) bool { cells.Read(self.cell, fn(data browserWindowData) bool { data.passwordKnown }) }
+
+    fn SetPasswordKnown(self, value bool) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.passwordKnown = value }) }
+
+    fn PasswordLookup(self) u32 { cells.Read(self.cell, fn(data browserWindowData) u32 { data.passwordLookup }) }
+
+    fn SetPasswordLookup(self, value u32) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.passwordLookup = value }) }
+
+    fn Closing(self) cells.Set<BrowserTab> { cells.Read(self.cell, fn(data browserWindowData) cells.Set<BrowserTab> { data.closing.Clone() }) }
+
+    fn SetClosing(self, value cells.Set<BrowserTab>) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.closing = value.Clone() }) }
+
+    fn Services(self) Services { cells.Read(self.cell, fn(data browserWindowData) Services { data.services.Clone() }) }
+
+    fn SetServices(self, value Services) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.services = value.Clone() }) }
+
+    fn Profile(self) Profile { cells.Read(self.cell, fn(data browserWindowData) Profile { data.profile.Clone() }) }
+
+    fn SetProfile(self, value Profile) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.profile = value.Clone() }) }
+
+    fn IsPrivate(self) bool { cells.Read(self.cell, fn(data browserWindowData) bool { data.isPrivate }) }
+
+    fn SetIsPrivate(self, value bool) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.isPrivate = value }) }
+
+    fn Webapp(self) WebAppInfo { cells.Read(self.cell, fn(data browserWindowData) WebAppInfo { data.webapp.Clone() }) }
+
+    fn SetWebapp(self, value WebAppInfo) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.webapp = value.Clone() }) }
+
+    fn Kiosk(self) bool { cells.Read(self.cell, fn(data browserWindowData) bool { data.kiosk }) }
+
+    fn SetKiosk(self, value bool) void { self.cell.Edit(fn(&data browserWindowData) void capture(value) { data.kiosk = value }) }
+
+    fn OnSessionChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data browserWindowData) cells.Signal<bool> { data.sessionChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSessionChanged(self) void { cells.Read(self.cell, fn(data browserWindowData) cells.Signal<bool> { data.sessionChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSessionChanged(self, id u64) void { cells.Read(self.cell, fn(data browserWindowData) cells.Signal<bool> { data.sessionChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data browserWindowData) cells.Signal<bool> { data.sessionChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn CurrentTabDo(self, callback TabCallback) void {
+        const tab = self.CurrentTab()
+        if !tab.IsNull() {
+            callback.Call(tab)
+        }
+    }
+
+    fn CurrentTab(self) BrowserTab {
+        return self.FocusedTile().Active() if !self.FocusedTile().IsNull() else NoBrowserTab()
+    }
+
+    fn TilesInOrder(self) cells.List<BrowserTile> {
+        const list = cells.Handles<BrowserTile>()
+        const ids = self.Tree().Tiles()
+        for i in range(0, ids.Len(), 1) {
+            if self.Tiles().Has(ids.At(i)) { list.Add(self.Tiles().At(ids.At(i))) }
+        }
+        return list
+    }
+
+    fn AllTabs(self) cells.List<BrowserTab> {
+        const list = cells.Handles<BrowserTab>()
+        for tile in self.TilesInOrder().Items() {
+            list.AddAll(tile.Tabs())
+        }
+        return list
+    }
+
+    fn Group(self, id String) TabGroup {
+        return values.ValueOr<TabGroup>(self.Groups().Get(id), NoTabGroup()) if id != "" else NoTabGroup()
+    }
+
+    fn FindTab(self, id String) BrowserTab {
+        for tile in self.Tiles().Values().Items() {
+            const tab = tile.Find(id)
+            if !tab.IsNull() return tab.Clone()
+        }
+        return NoBrowserTab()
+    }
+
+    fn TileOf(self, tab BrowserTab) BrowserTile {
+        for tile in self.Tiles().Values().Items() {
+            if tile.Tabs().Contains(tab) return tile.Clone()
+        }
+        return NoBrowserTile()
+    }
+
+    fn MatchTabs(self, query String) cells.List<Suggestion> {
+        var result = cells.Handles<Suggestion>()
+        const q = values.Down(query)
+        const current = self.CurrentTab()
+        for tab in self.AllTabs().Items() {
+            if tab.Same(current) || tab.IsNewTab() continue
+            if strings.Contains(values.Down(tab.DisplayTitle()), q) || strings.Contains(values.Down(tab.Uri()), q) {
+                const s = NewSuggestion(SuggestionKind.Tab, tab.DisplayTitle(), AddressFullDisplay(.Some(tab.Uri())), tab.Uri(), "browser-tabs-symbolic")
+                s.SetTabId(tab.TabId())
+                result.Add(s.Clone())
+            }
+        }
+        return result.Copy()
+    }
+
+    fn CreateTile(self, id Option<String>) BrowserTile {
+        const tile = NewBrowserTile(id)
+        tile.SetGroups(self.Groups())
+        self.Tiles().Set(tile.TileId(), tile.Clone())
+        const tile2 = tile.Clone()
+        const owner = self.Clone()
+        discard tile.OnTabSelected(fn(tab BrowserTab) void capture($tile2, $owner) {
+            if tile2.Same(owner.FocusedTile()) {
+                owner.OnCurrentChanged()
+            }
+            owner.QueueSidebar()
+            owner.QueueSave()
+        })
+        const owner2 = self.Clone()
+        discard tile.OnTabCloseRequested(fn(value1 BrowserTab) void capture($owner2) { discard owner2.CloseTab(value1) })
+        const owner3 = self.Clone()
+        discard tile.OnTabContextRequested(fn(value1 BrowserTab, value2 sit.WidgetRef) void capture($owner3) { discard owner3.ShowTabMenu(value1, value2) })
+        const owner4 = self.Clone()
+        const tile3 = tile.Clone()
+        discard tile.OnNewTabRequested(fn() void capture($owner4, $tile3) {
+            owner4.NewTabIn(tile3)
+        })
+        const owner5 = self.Clone()
+        const tile4 = tile.Clone()
+        discard tile.OnStripContextRequested(fn(anchor sit.WidgetRef, x f64, y f64) void capture($owner5, $tile4) {
+            owner5.ShowStripMenu(tile4, anchor, x, y)
+        })
+        const owner6 = self.Clone()
+        const tile5 = tile.Clone()
+        discard tile.OnActivated(fn() void capture($owner6, $tile5) {
+            owner6.FocusTile(tile5)
+        })
+        const owner7 = self.Clone()
+        const tile6 = tile.Clone()
+        discard tile.OnEmptied(fn() void capture($owner7, $tile6) {
+            owner7.RemoveTile(tile6)
+        })
+        const owner8 = self.Clone()
+        discard tile.OnOrderChanged(fn() void capture($owner8) {
+            owner8.QueueSidebar()
+            owner8.QueueSave()
+        })
+        const owner9 = self.Clone()
+        discard tile.OnTabDropped(fn(value1 String, value2 BrowserTile, value3 sinty.TileZone) void capture($owner9) { discard owner9.OnTabDropped(value1, value2, value3) })
+        const owner10 = self.Clone()
+        discard tile.OnTileDropped(fn(value1 String, value2 BrowserTile, value3 sinty.TileZone) void capture($owner10) { discard owner10.OnTileDropped(value1, value2, value3) })
+        return tile
+    }
+
+    fn ConnectTab(self, tab BrowserTab) void {
+        const tab2 = tab.Clone()
+        const owner = self.Clone()
+        discard tab.OnStateChanged(fn() void capture($tab2, $owner) {
+            if tab2.Same(owner.CurrentTab()) {
+                owner.OnCurrentChanged()
+            }
+            if !owner.TabSidebar().IsNone() {
+                owner.QueueSidebar()
+            }
+            owner.QueueSave()
+        })
+        const owner2 = self.Clone()
+        const tab3 = tab.Clone()
+        discard tab.OnOpenRequested(fn(u String, mode TabOpen) void capture($owner2, $tab3) {
+            if !owner2.Webapp().IsNull() && !owner2.Webapp().InScope(u) {
+                owner2.App().OpenInMainBrowser(u)
+                return
+            }
+            owner2.OpenFrom(tab3, u, mode)
+        })
+        const owner3 = self.Clone()
+        const tab4 = tab.Clone()
+        discard tab.OnPopupRequested(fn(related webview.WebView) Option<webview.WebView> capture($owner3, $tab4) {
+            const popup = NewBrowserTab(owner3.Services(), owner3.Profile(), .None, .Some(related), false, .None)
+            owner3.ConnectTab(popup)
+            const found = owner3.TileOf(tab4)
+            const tile = found.Clone() if !found.IsNull() else owner3.FocusedTile()
+            tile.AddTab(popup, tile.Tabs().IndexOf(tab4) + 1, true)
+            owner3.UpdateCounts()
+            return popup.View()
+        })
+        const owner4 = self.Clone()
+        const tab5 = tab.Clone()
+        discard tab.OnCloseRequested(fn() void capture($owner4, $tab5) {
+            owner4.CloseTab(tab5)
+        })
+        const owner5 = self.Clone()
+        const tab6 = tab.Clone()
+        discard tab.OnActivateRequested(fn() void capture($owner5, $tab6) {
+            owner5.FocusTab(tab6)
+        })
+        const owner6 = self.Clone()
+        const tab7 = tab.Clone()
+        discard tab.OnDownloadOnly(fn() void capture($owner6, $tab7) {
+            const tile = owner6.TileOf(tab7)
+            if !tile.IsNull() && (tile.Tabs().Size() > 1 || owner6.Tiles().Size() > 1) {
+                owner6.CloseTab(tab7)
+            } else {
+                tab7.Load(AddressNewTab())
+            }
+        })
+        tab.SetAutoRecover(self.Kiosk())
+        const owner7 = self.Clone()
+        discard tab.OnFullscreenChanged(fn(on bool) void capture($owner7) {
+            owner7.SetWebFullscreen(on)
+            if on {
+                owner7.ApplyImmersive(true)
+                owner7.base().Window.Fullscreen()
+            } else {
+                discard owner7.base().LeaveFullscreen()
+                owner7.ApplyImmersive(false)
+            }
+        })
+        const owner8 = self.Clone()
+        discard tab.OnImportRequested(fn(source ImportSource) void capture($owner8) {
+            owner8.App().ImportBookmarks(owner8, source)
+        })
+        const owner10 = self.Clone()
+        discard tab.OnExtensionInstall(fn(id String) void capture($owner10) {
+            const owner9 = owner10.Clone()
+            const id2 = strings.Copy(id)
+            fibers.Start(fn() void capture($owner9, $id2) {
+                owner9.InstallExtension(id2)
+            })
+        })
+    }
+
+    fn AddAutomationTab(self) BrowserTab {
+        const found = self.FocusedTile()
+        const target = found.Clone() if !found.IsNull() else self.EnsureFirstTile()
+        const tab = NewBrowserTab(self.Services(), self.Profile(), .None, .None, true, .None)
+        self.ConnectTab(tab)
+        target.AddTab(tab, -1, true)
+        self.UpdateCounts()
+        return tab
+    }
+
+    fn AddTab(self, uri Option<String>, tile BrowserTile, position i32, activate bool) BrowserTab {
+        const found2 = tile.Clone()
+        const found = self.FocusedTile()
+        const target = found2.Clone() if !found2.IsNull() else found.Clone() if !found.IsNull() else self.EnsureFirstTile()
+        const tab = NewBrowserTab(self.Services(), self.Profile(), uri, .None, false, .None)
+        self.ConnectTab(tab)
+        target.AddTab(tab, position, activate)
+        if activate && tab.Materialized() == false {
+            tab.Materialize()
+        }
+        self.UpdateCounts()
+        self.QueueSave()
+        return tab
+    }
+
+    fn EnsureFirstTile(self) BrowserTile {
+        if !self.Tiles().IsEmpty() && !self.FocusedTile().IsNull() return self.FocusedTile()
+        const tile = self.CreateTile(.None)
+        self.addToTree(tile.TileId())
+        self.RebuildLayout()
+        self.FocusTile(tile)
+        return tile
+    }
+
+    fn Open(self, uri String, mode TabOpen) void {
+        const tab = self.CurrentTab()
+        if tab.IsNull() {
+            discard self.AddTab(.Some(strings.Copy(uri)), NoBrowserTile(), -1, true)
+            return
+        }
+        if mode == TabOpen.Foreground {
+            if tab.Pinned() && AddressSiteKey(.Some(strings.Copy(uri))) != AddressSiteKey(.Some(tab.Uri())) && !tab.IsNewTab() {
+                self.OpenFrom(tab, uri, TabOpen.Foreground)
+                return
+            }
+            tab.Load(uri)
+            tab.FocusPage()
+            return
+        }
+        self.OpenFrom(tab, uri, mode)
+    }
+
+    fn OpenFrom(self, source BrowserTab, uri String, mode TabOpen) void {
+        match mode {
+            Window: {
+                discard self.App().NewWindow(.Some(strings.Copy(uri)), self.IsPrivate())
+                return
+            }
+            Tile: {
+                self.Split(sinty.TileZone.Right, .Some(strings.Copy(uri)), NoBrowserTab())
+                return
+            }
+            _: {
+                var chosen BrowserTile = NoBrowserTile()
+                if !source.IsNull() {
+                    const found = self.TileOf(source)
+                    chosen = found.Clone() if !found.IsNull() else self.FocusedTile()
+                } else {
+                    chosen = self.FocusedTile()
+                }
+                const tile = chosen.Clone()
+                if tile.IsNull() {
+                    discard self.AddTab(.Some(strings.Copy(uri)), NoBrowserTile(), -1, true)
+                    return
+                }
+                var position = tile.Tabs().IndexOf(source) + 1 if !source.IsNull() else -1
+                while position > 0 && position < tile.Tabs().Size() && tile.Tabs().At(position).GroupId() != "" && !source.IsNull() && tile.Tabs().At(position).GroupId() == source.GroupId() {
+                    position += 1
+                }
+                const tab = self.AddTab(.Some(strings.Copy(uri)), tile, position, mode == TabOpen.Foreground)
+                if !source.IsNull() && source.GroupId() != "" {
+                    tab.SetGroupId(source.GroupId())
+                    tile.SyncChip(tab)
+                }
+                return
+            }
+        }
+    }
+
+    fn Split(self, zone sinty.TileZone, uri Option<String>, moving BrowserTab) void {
+        if !self.Webapp().IsNull() return
+        const found = self.FocusedTile()
+        const anchor = found.Clone() if !found.IsNull() else self.EnsureFirstTile()
+        const tile = self.CreateTile(.None)
+        self.splitTree(anchor.TileId(), tile.TileId(), zone)
+        if !moving.IsNull() {
+            const from = self.TileOf(moving)
+            if !from.IsNull() {
+                from.DetachTab(moving)
+            }
+            tile.AddTab(moving, -1, true)
+        } else {
+            const tab = NewBrowserTab(self.Services(), self.Profile(), .Some(cells.Or(uri, AddressNewTab())), .None, false, .None)
+            self.ConnectTab(tab)
+            tile.AddTab(tab, -1, true)
+        }
+        self.RebuildLayout()
+        self.FocusTile(tile)
+        tile.Reveal()
+        self.UpdateCounts()
+        self.QueueSave()
+        const tile2 = tile.Clone()
+        const owner = self.Clone()
+        discard sit.AddIdle(200, fn() bool capture($tile2, $owner) {
+            const t = tile2.Active()
+            if !t.IsNull() {
+                if t.IsNewTab() {
+                    owner.Url().BeginEditing(.None)
+                } else {
+                    t.FocusPage()
+                }
+            }
+            return false
+        })
+    }
+
+    fn NewTile(self) void {
+        if self.Tree().IsEmpty() {
+            self.Split(sinty.TileZone.Right, .None, NoBrowserTab())
+            return
+        }
+        const anchor = self.FocusedTile()
+        const width = anchor.base().GetWidth() if !anchor.IsNull() else self.base().Window.GetWidth()
+        const height = anchor.base().GetHeight() if !anchor.IsNull() else self.base().Window.GetHeight()
+        self.Split(sinty.TileZone.Bottom if height > width else sinty.TileZone.Right, .None, NoBrowserTab())
+    }
+
+    fn RemoveTile(self, tile BrowserTile) void {
+        if !self.Tiles().Has(tile.TileId()) return
+        var next Option<String> = .None
+        if tile.Same(self.FocusedTile()) {
+            const items = cells.NewList<sinty.TileDirection>(fn(value sinty.TileDirection) sinty.TileDirection { value }, fn(left sinty.TileDirection, right sinty.TileDirection) bool { false })
+            items.Add(.Left)
+            items.Add(.Up)
+            items.Add(.Right)
+            items.Add(.Down)
+            for dir in items.Items() {
+                next = self.neighbor(dir)
+                if !next.IsNone() break
+            }
+        }
+        self.removeFromTree(tile.TileId())
+        discard self.Tiles().Unset(tile.TileId())
+        if self.Tiles().IsEmpty() {
+            self.SetFocusedTile(NoBrowserTile())
+            self.base().Window.Close()
+            return
+        }
+        self.RebuildLayout()
+        if tile.Same(self.FocusedTile()) {
+            self.SetFocusedTile(NoBrowserTile())
+            const ids = self.Tree().Tiles()
+            self.FocusTile(values.ValueOr<BrowserTile>(self.Tiles().Get(cells.OrEmpty(cells.CopyOption(next) if !next.IsNone() && self.Tiles().Has(cells.OrEmpty(next)) else .Some(ids.At(0)))), NoBrowserTile()))
+        }
+        self.UpdateCounts()
+        self.QueueSave()
+    }
+
+    fn CloseTile(self) void {
+        const tile = self.FocusedTile()
+        if tile.IsNull() return
+        if self.Tiles().Size() == 1 {
+            self.base().Window.Close()
+            return
+        }
+        for tab in tile.Tabs().Copy().Items() {
+            self.Services().RememberClosed(tab.Uri(), tab.DisplayTitle(), tab.Pinned())
+        }
+        self.RemoveTile(tile)
+    }
+
+    fn CloseTab(self, tab BrowserTab) void {
+        const tile = self.TileOf(tab)
+        if tile.IsNull() return
+        if !self.IsPrivate() {
+            self.Services().RememberClosed(tab.Uri(), tab.DisplayTitle(), tab.Pinned())
+        }
+        const chip = tile.ChipFor(tab)
+        if self.Tiles().Size() == 1 && tile.Tabs().Size() == 1 {
+            self.base().Window.Close()
+            tab.Release()
+            return
+        }
+        if self.Closing().Has(tab) return
+        if !chip.IsNone() && values.Must(chip).GetMapped() && !sinty.MotionReduced() && !tab.Same(tile.Active()) {
+            discard self.Closing().Add(tab.Clone())
+            values.Must(chip).SetCanTarget(false)
+            const owner = self.Clone()
+            const tab2 = tab.Clone()
+            const tile2 = tile.Clone()
+            discard sinty.Conceal(values.Must(chip), sinty.Preset.Fade, 0).OnDone(fn() void capture($owner, $tab2, $tile2) {
+                discard owner.Closing().Remove(tab2)
+                if tile2.Tabs().Contains(tab2) {
+                    tile2.DetachTab(tab2)
+                }
+                tab2.Release()
+                owner.UpdateCounts()
+                owner.QueueSave()
+            })
+            return
+        }
+        tile.DetachTab(tab)
+        tab.Release()
+        self.UpdateCounts()
+        self.QueueSave()
+    }
+
+    fn Reopen(self, item ClosedTab) void {
+        discard self.Services().Closed().Remove(item)
+        self.Services().EmitClosedChanged()
+        const tab = self.AddTab(.Some(item.Url()), NoBrowserTile(), -1, true)
+        if item.Pinned() && !self.FocusedTile().IsNull() {
+            self.FocusedTile().SetPinned(tab, true)
+        }
+    }
+
+    fn FocusTab(self, tab BrowserTab) void {
+        const tile = self.TileOf(tab)
+        if tile.IsNull() return
+        self.FocusTile(tile)
+        tile.Select(tab)
+        tab.FocusPage()
+    }
+
+    fn FocusTile(self, tile BrowserTile) void {
+        if self.FocusedTile().Same(tile) return
+        if !self.FocusedTile().IsNull() {
+            self.FocusedTile().MarkFocused(false)
+        }
+        self.SetFocusedTile(tile.Clone())
+        tile.MarkFocused(self.Tiles().Size() > 1)
+        self.OnCurrentChanged()
+        self.QueueSidebar()
+    }
+
+    fn FocusDirection(self, direction sinty.TileDirection) void {
+        if self.FocusedTile().IsNull() return
+        const next = self.neighbor(direction)
+        if !next.IsNone() && self.Tiles().Has(cells.OrEmpty(next)) {
+            self.FocusTile(values.ValueOr<BrowserTile>(self.Tiles().Get(cells.OrEmpty(next)), NoBrowserTile()))
+            const tab = self.FocusedTile().Active()
+            if !tab.IsNull() {
+                tab.FocusPage()
+            }
+        }
+    }
+
+    fn MoveDirection(self, direction sinty.TileDirection) void {
+        if self.FocusedTile().IsNull() return
+        const next = self.neighbor(direction)
+        if next.IsNone() return
+        self.swapInTree(self.FocusedTile().TileId(), cells.OrEmpty(next))
+        self.RebuildLayout()
+        self.QueueSave()
+    }
+
+    fn OnTabDropped(self, tabId String, target BrowserTile, zone sinty.TileZone) void {
+        const tab = self.FindTab(tabId)
+        if tab.IsNull() {
+            self.App().MoveTabBetweenWindows(tabId, self, target, zone)
+            return
+        }
+        self.MoveTabTo(tab, target, zone)
+    }
+
+    fn MoveTabTo(self, tab BrowserTab, target BrowserTile, zone sinty.TileZone) void {
+        const source = self.TileOf(tab)
+        if zone == sinty.TileZone.Center {
+            if source.Same(target) return
+            if !source.IsNull() {
+                source.DetachTab(tab)
+            }
+            target.AddTab(tab, -1, true)
+            self.FocusTile(target)
+        } else {
+            if source.Same(target) && target.Tabs().Size() == 1 return
+            self.FocusTile(target)
+            const anchor = target.Clone()
+            const tile = self.CreateTile(.None)
+            self.splitTree(anchor.TileId(), tile.TileId(), zone)
+            if !source.IsNull() {
+                source.DetachTab(tab)
+            }
+            tile.AddTab(tab, -1, true)
+            self.RebuildLayout()
+            self.FocusTile(tile)
+            tile.Reveal()
+        }
+        self.UpdateCounts()
+        self.QueueSave()
+    }
+
+    fn TakeTab(self, tabId String) BrowserTab {
+        const tab = self.FindTab(tabId)
+        if tab.IsNull() return NoBrowserTab()
+        const tile = self.TileOf(tab)
+        if !tile.IsNull() {
+            tile.DetachTab(tab)
+        }
+        self.UpdateCounts()
+        return tab
+    }
+
+    fn AdoptTab(self, tab BrowserTab, target BrowserTile, zone sinty.TileZone) void {
+        self.ConnectTab(tab)
+        if target.IsNull() {
+            self.EnsureFirstTile().AddTab(tab, -1, true)
+        } else {
+            if zone == sinty.TileZone.Center {
+                target.AddTab(tab, -1, true)
+            } else {
+                const tile = self.CreateTile(.None)
+                self.splitTree(target.TileId(), tile.TileId(), zone)
+                tile.AddTab(tab, -1, true)
+                self.RebuildLayout()
+                self.FocusTile(tile)
+            }
+        }
+        self.UpdateCounts()
+        self.QueueSave()
+    }
+
+    fn OnTileDropped(self, tileId String, target BrowserTile, zone sinty.TileZone) void {
+        if !self.Tiles().Has(tileId) return
+        const moved = values.ValueOr<BrowserTile>(self.Tiles().Get(tileId), NoBrowserTile())
+        if zone == sinty.TileZone.Center {
+            for tab in moved.Tabs().Copy().Items() {
+                moved.DetachTab(tab)
+                target.AddTab(tab, -1, false)
+            }
+            self.FocusTile(target)
+            return
+        }
+        self.moveInTree(tileId, target.TileId(), zone)
+        self.RebuildLayout()
+        self.FocusTile(moved)
+        moved.Reveal()
+        self.QueueSave()
+    }
+
+    fn DetachTile(self) void {
+        if self.FocusedTile().IsNull() || self.Tiles().Size() < 2 {
+            const tab = self.CurrentTab()
+            if !tab.IsNull() && !self.FocusedTile().IsNull() && self.FocusedTile().Tabs().Size() > 1 {
+                self.FocusedTile().DetachTab(tab)
+                self.UpdateCounts()
+                discard self.App().WindowWithTab(tab, self.IsPrivate())
+            }
+            return
+        }
+        const tile = self.FocusedTile()
+        const tabsList = tile.Tabs().Copy()
+        const win = self.App().WindowWithTab(NoBrowserTab(), self.IsPrivate())
+        for tab in tabsList.Items() {
+            tile.DetachTab(tab)
+            win.AdoptTab(tab, NoBrowserTile(), sinty.TileZone.Center)
+        }
+    }
+
+    fn RebuildLayout(self) void {
+        for paned in self.paneds().Items() {
+            paned.UnsetStartChild()
+            paned.UnsetEndChild()
+        }
+        const splits = self.paneds().Copy()
+        self.paneds().Clear()
+        var child = self.TilesBox().GetFirstChild()
+        while true {
+            const shown = replace child with .None else { break }
+            self.TilesBox().Remove(shown)
+            child = self.TilesBox().GetFirstChild()
+        }
+        for paned in splits.Items() { sit.ReleaseWidget(paned) }
+        const tree = self.Tree()
+        if !tree.IsEmpty() { self.TilesBox().Append(self.BuildNode(tree, 0)) }
+        const multi = self.Tiles().Size() > 1
+        const tv = self.base().FormFactor() == sinty.FormFactorKind.Tv && !self.base().FormFactorCompat()
+        for tile in self.Tiles().Values().Items() {
+            tile.SetCompactChips(tv && !self.VerticalTabs() && !self.Immersive() && self.Webapp().IsNull())
+            tile.Configure(!self.VerticalTabs() && !self.Immersive() && !tv && self.Webapp().IsNull(), multi && !self.Immersive())
+            tile.MarkFocused(multi && tile.Same(self.FocusedTile()))
+        }
+        if multi {
+            self.TilesBox().AddCssClass("tiled")
+        } else {
+            self.TilesBox().RemoveCssClass("tiled")
+        }
+    }
+
+    fn BuildNode(self, tree sinty.TileTree, node i32) sit.WidgetRef {
+        if tree.IsTile(node) {
+            const id = tree.Tile(node)
+            if !self.Tiles().Has(id) return sit.NewBox(.Vertical, 0).AsWidget()
+            return self.Tiles().At(id).base().AsWidget()
+        }
+        const horizontal = tree.Horizontal(node)
+        const paned = sit.NewPaned(sit.Orientation.Horizontal if horizontal else sit.Orientation.Vertical)
+        paned.AddCssClass("browser-paned")
+        paned.SetResizeStartChild(true)
+        paned.SetResizeEndChild(true)
+        paned.SetShrinkStartChild(true)
+        paned.SetShrinkEndChild(true)
+        paned.SetWideHandle(false)
+        paned.SetStartChild(self.BuildNode(tree, tree.First(node)))
+        paned.SetEndChild(self.BuildNode(tree, tree.Second(node)))
+        self.paneds().Add(paned)
+        const applying = values.NewFlagVar(true)
+        const moving = applying.Clone()
+        const owner = self.Clone()
+        discard paned.OnNotify("position", fn() void capture($moving, $owner, paned, node, horizontal) {
+            const span = panedSpan(paned, horizontal)
+            if moving.Get() || span <= 1 return
+            owner.setTreeRatio(node, numeric.Clamp(f64.From(paned.GetPosition()) / f64.From(span), 0.1, 0.9))
+            owner.QueueSave()
+        })
+        const placing = self.Clone()
+        discard paned.OnMap(fn() void capture($placing, $applying, paned, node, horizontal) {
+            applying.Set(true)
+            placing.placePaned(paned, node, horizontal, applying)
+        })
+        paned.AsWidget()
+    }
+
+    /// Puts the handle where the tree says, once the pane has its size.
+    fn placePaned(self, paned sit.Paned, node i32, horizontal bool, applying values.Var<bool>) void {
+        const frames = values.NewIntVar(0)
+        const lastSpan = values.NewIntVar(-1)
+        const owner = self.Clone()
+        const done = applying.Clone()
+        discard paned.AddTickCallback(fn(_clock sit.FrameClock) bool capture($owner, $done, $frames, $lastSpan, paned, node, horizontal) {
+            const span = panedSpan(paned, horizontal)
+            frames.Set(frames.Get() + 1)
+            const changed = span > 1 && span != lastSpan.Get()
+            if changed {
+                lastSpan.Set(span)
+                paned.SetPosition(values.IntOfF64(numeric.Round(f64.From(span) * owner.Tree().Ratio(node))))
+            }
+            if (changed || span <= 1) && frames.Get() < 30 return true
+            done.Set(false)
+            false
+        })
+    }
+
+    fn UpdateCounts(self) void {
+        self.QueueSidebar()
+        const actionValue = values.Must(self.base().Window.AsApplicationWindow()).LookupAction("close-tile")
+        if !actionValue.IsNone() {
+            values.Must(actionValue).SetEnabled(self.Tiles().Size() > 1)
+        }
+    }
+
+    fn OnCurrentChanged(self) void {
+        const tab = self.CurrentTab()
+        if tab.IsNull() return
+        self.Url().ShowTab(tab)
+        self.SyncBubbles()
+        var windowTitle = self.Webapp().Name() if !self.Webapp().IsNull() else tab.DisplayTitle()
+        if self.IsPrivate() && self.Webapp().IsNull() && !tab.IsNewTab() {
+            windowTitle = i18n.Fill1(Tr("%s (Private)"), tab.DisplayTitle())
+        }
+        self.base().SetTitle(windowTitle)
+        const owner = self.Clone()
+        const tab2 = tab.Clone()
+        fibers.Start(fn() void capture($owner, $tab2) {
+            owner.CheckPassword(tab2)
+        })
+    }
+
+    fn SyncBubbles(self) void {
+        const tab = self.CurrentTab()
+        if tab.IsNull() return
+        self.Url().ShowTab(tab)
+        self.BackBubble().SetSensitive(tab.CanGoBack())
+        self.ForwardBubble().SetSensitive(tab.CanGoForward())
+        const image = values.Must(self.ReloadBubble().GetChild()).AsImage()
+        const icon = "process-stop-symbolic" if tab.Loading() && tab.Materialized() && !AddressIsInternal(.Some(tab.Uri())) else "view-refresh-symbolic"
+        if !image.IsNone() && values.Must(image).GetIconName() != icon {
+            values.Must(image).SetFromIconName(strings.Copy(icon))
+            self.ReloadBubble().SetTooltipText(Tr("Stop") if icon == "process-stop-symbolic" else Tr("Reload"))
+            discard sinty.Reveal(values.Must(image), sinty.Preset.Fade, 0)
+        }
+        self.SetEnabled("back", tab.CanGoBack())
+        self.SetEnabled("forward", tab.CanGoForward())
+        self.SetEnabled("reader", tab.ReaderAvailable() || tab.ReaderActive())
+        const web = !tab.PrintableView().IsNone()
+        self.SetEnabled("print", web)
+        self.SetEnabled("find", web)
+        self.SetEnabled("devtools", web)
+        self.SetEnabled("inspect-element", web)
+        self.SetEnabled("install-webapp", web && StoreRecordable(.Some(tab.Uri())) && !self.IsPrivate())
+        self.SetEnabled("share", !AddressIsInternal(.Some(tab.Uri())))
+    }
+
+    fn SetEnabled(self, name String, enabled bool) void {
+        const actionValue = values.Must(self.base().Window.AsApplicationWindow()).LookupAction(name)
+        if !actionValue.IsNone() {
+            values.Must(actionValue).SetEnabled(enabled)
+        }
+    }
+
+    fn CheckPassword(self, tab BrowserTab) void {
+        self.SetPasswordLookup(values.AddU32(self.PasswordLookup(), 1))
+        const lookup = self.PasswordLookup()
+        const origin = AddressOriginOf(.Some(tab.Uri())) if PasswordsEligible(.Some(tab.Uri())) else .None
+        if origin.IsNone() || self.IsPrivate() {
+            self.SetPasswordKnown(false)
+            self.Url().SetPasswordAvailable(false)
+            return
+        }
+        if cells.IsText(origin, self.PasswordOrigin()) && self.PasswordKnown() {
+            self.Url().SetPasswordAvailable(self.PasswordKnown())
+            return
+        }
+        self.SetPasswordOrigin(cells.OrEmpty(origin))
+        const revision = tab.PasswordRevision()
+        const found = PasswordsLookup(cells.OrEmpty(origin), self.Profile().IdValue(), false)
+        if lookup != self.PasswordLookup() || !tab.Same(self.CurrentTab()) || revision != tab.PasswordRevision() || !cells.SameOption(AddressOriginOf(.Some(tab.Uri())), origin) || self.IsPrivate() return
+        self.SetPasswordKnown(found.Size() > 0)
+        self.Url().SetPasswordAvailable(self.PasswordKnown())
+    }
+
+    fn FillPassword(self) void {
+        const tab = self.CurrentTab()
+        if tab.IsNull() || self.IsPrivate() return
+        const owner = self.Clone()
+        const tab2 = tab.Clone()
+        fibers.Start(fn() void capture($owner, $tab2) {
+            owner.ChoosePassword(tab2)
+        })
+    }
+
+    fn ChoosePassword(self, tab BrowserTab) void {
+        const origin = AddressOriginOf(.Some(tab.Uri()))
+        if origin.IsNone() || !PasswordsEligible(.Some(tab.Uri())) || self.Profile().Ephemeral() return
+        const revision = tab.PasswordRevision()
+        const found = PasswordsLookup(cells.OrEmpty(origin), self.Profile().IdValue(), true)
+        if found.Size() == 0 || !self.CurrentTab().Same(tab) || tab.PasswordRevision() != revision return
+        const selected = found.At(0) if found.Size() == 1 else self.pickLogin(found, cells.OrEmpty(origin))
+        if selected.IsNull() || !self.CurrentTab().Same(tab) || tab.PasswordRevision() != revision || self.Profile().Ephemeral() return
+        if !tab.FillPassword(selected, revision) {
+            self.base().AddLiveToast(sinty.NewLiveToast(Tr("No password field to fill on this page")))
+        }
+    }
+
+    fn pickLogin(self, found cells.List<Credential>, origin String) Credential {
+        var options = col.NewVec<sinty.AppSettingOption>()
+        for i in range(0, found.Size(), 1) {
+            const name = found.At(i).Username()
+            options.Push(choiceOption(format.I32(i), name if name != "" else Tr("No username")))
+        }
+        const dialog = sinty.NewApplicationConfirmDialog(self.App().Native(), Tr("Choose a Saved Login"), "", origin, Tr("Fill"), .Suggested)
+        dialog.Dialog.Window.SetTransientFor(self.base().Window)
+        dialog.Dialog.Window.SetModal(true)
+        const group = sinty.NewPreferencesGroup("")
+        const row = NewChoiceRow(Tr("Username"), options, "0")
+        group.AddRow(row.Row())
+        dialog.CustomArea().Append(group.Root)
+        if !AwaitPrimary(dialog) return NoCredential()
+        found.At(numeric.ParseInt(row.CurrentValue()))
+    }
+
+    fn ShowSitePopover(self) void {
+        const tab = self.CurrentTab()
+        if tab.IsNull() || AddressIsInternal(.Some(tab.Uri())) return
+        const popover = NewSitePopover(tab, self.PasswordKnown())
+        popover.base().SetParent(self.Url().SecurityButton())
+        const owner = self.Clone()
+        discard popover.OnFillPassword(fn() void capture($owner) { discard owner.FillPassword() })
+        const popover3 = popover.Clone()
+        discard popover.base().OnClosed(fn() void capture($popover3) {
+            const popover2 = popover3.Clone()
+            discard sit.AddIdle(200, fn() bool capture($popover2) {
+                popover2.base().Unparent()
+                sit.ReleaseWidget(popover2.base())
+                return false
+            })
+        })
+        popover.base().Popup()
+    }
+
+    fn ToggleBookmark(self) void {
+        const tab = self.CurrentTab()
+        if tab.IsNull() || !StoreRecordable(.Some(tab.Uri())) return
+        const existing = self.Services().Store().BookmarkForUrl(tab.Uri())
+        const popover = sit.NewPopover()
+        popover.SetHasArrow(false)
+        popover.AddCssClass("browser-bookmark-popover")
+        const box = sit.NewBox(sit.Orientation.Vertical, 10)
+        box.SetMarginTop(12)
+        box.SetMarginBottom(12)
+        box.SetMarginStart(12)
+        box.SetMarginEnd(12)
+        box.SetSizeRequest(300, -1)
+        const heading = sit.NewLabel(Tr("Edit Bookmark") if !existing.IsNull() else Tr("Bookmark Added"))
+        heading.AddCssClass("heading")
+        heading.SetXalign(0)
+        box.Append(heading)
+        const id i64 = existing.IdValue() if !existing.IsNull() else self.Services().Store().AddBookmark(StoreRoot(), tab.DisplayTitle(), tab.Uri())
+        const name = sit.NewEntry()
+        name.SetText(existing.Title() if !existing.IsNull() else tab.DisplayTitle())
+        box.Append(name)
+        const folders = self.Services().Store().Folders()
+        var labels = cells.TextsOf([Tr("Bookmarks")])
+        const items = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        items.Add(StoreRoot())
+        const ids = values.NewVar<cells.List<i64>>(items.Clone(), fn(value cells.List<i64>) cells.List<i64> { value.Clone() })
+        var selected = 0
+        const current = self.Services().Store().Bookmark(id)
+        for f in folders.Items() {
+            labels.Add(f.Title())
+            ids.Get().Add(f.IdValue())
+            if !current.IsNull() && current.Parent() == f.IdValue() {
+                selected = labels.Size() - 1
+            }
+        }
+        const folder = sinty.NewChoiceButtonFromStrings(values.PlainTexts(labels))
+        folder.SetSelected(values.UintOfI32(selected))
+        box.Append(folder.AsWidget())
+        const buttons = sit.NewBox(sit.Orientation.Horizontal, 8)
+        buttons.SetHalign(sit.Align.End)
+        const removeBtn = sit.NewButtonWithLabel(Tr("Remove"))
+        removeBtn.AddCssClass("destructive-action")
+        const owner = self.Clone()
+        discard removeBtn.OnClicked(fn() void capture($owner, id, popover) {
+            owner.Services().Store().RemoveBookmark(id)
+            popover.Popdown()
+        })
+        buttons.Append(removeBtn)
+        const done = sit.NewButtonWithLabel(Tr("Done"))
+        done.AddCssClass("suggested-action")
+        discard done.OnClicked(fn() void capture(popover) {
+            popover.Popdown()
+        })
+        buttons.Append(done)
+        box.Append(buttons)
+        popover.SetChild(box)
+        popover.SetParent(self.Url().BookmarkButton())
+        const removed = values.NewFlagVar(false)
+        const removed2 = removed.Clone()
+        discard removeBtn.OnClicked(fn() void capture($removed2) {
+            removed2.Set(true)
+        })
+        discard name.OnActivate(fn() void capture(popover) {
+            popover.Popdown()
+        })
+        const removed3 = removed.Clone()
+        const owner2 = self.Clone()
+        const tab2 = tab.Clone()
+        const ids2 = ids.Clone()
+        discard popover.OnClosed(fn() void capture($removed3, $owner2, id, name, $tab2, $ids2, folder, popover) {
+            if !removed3.Get() && !owner2.Services().Store().Bookmark(id).IsNull() {
+                owner2.Services().Store().UpdateBookmark(id, cells.Strip(name.GetText()) if cells.Strip(name.GetText()) != "" else tab2.DisplayTitle(), tab2.Uri(), ids2.Get().At(values.IntOfU32(folder.Selected())))
+            }
+            discard sit.AddIdle(200, fn() bool capture(popover) {
+                popover.Unparent()
+                sit.ReleaseWidget(popover)
+                return false
+            })
+            owner2.SyncBubbles()
+        })
+        self.SyncBubbles()
+        popover.Popup()
+    }
+
+    fn SyncDownloads(self) void {
+        const active = self.Services().Downloads().ActiveCount()
+        const any = self.Services().Downloads().SessionCount() > 0
+        self.DownloadsBubble().SetVisible(any)
+        const image = values.Must(self.DownloadsBubble().GetChild()).AsImage()
+        if !image.IsNone() {
+            values.Must(image).SetFromIconName("browser-download-active-symbolic" if active > 0 else "folder-download-symbolic")
+        }
+        self.DownloadsBubble().SetTooltipText(i18n.Fill2(TrN("%d Download, %d%%", "%d Downloads, %d%%", active), format.I32(active), format.I32(values.IntOfF64(self.Services().Downloads().OverallProgress() * 100.0))) if active > 0 else Tr("Downloads"))
+    }
+
+    fn OnDownloadCompleted(self, item DownloadItem) void {
+        if !self.base().Window.IsActive() return
+        const toast = sinty.NewLiveToast(i18n.Fill1(Tr("“%s” downloaded"), item.Name()))
+        toast.SetButtonLabel(Tr("Open"))
+        const item2 = item.Clone()
+        discard toast.OnButtonClicked(fn() void capture($item2) {
+            DownloadsOpen(item2)
+        })
+        self.base().AddLiveToast(toast)
+    }
+
+    fn SyncExtensions(self) void {
+        if self.ExtensionsBubble().IsNone() return
+        values.Must(self.ExtensionsBubble()).SetVisible(!self.Services().ExtensionManager().Extensions().IsEmpty())
+    }
+
+    fn ExtensionsPopoverForBubble(self) ExtensionsPopover {
+        if self.ExtensionsPopover().IsNull() {
+            self.SetExtensionsPopover(NewExtensionsPopover(self.Services(), values.Must(self.ExtensionsBubble()).AsWidget()))
+            const owner = self.Clone()
+            discard self.ExtensionsPopover().OnOpenUrl(fn(url String) void capture($owner) {
+                owner.Open(url, TabOpen.Foreground)
+            })
+        }
+        return self.ExtensionsPopover()
+    }
+
+    fn ShowExtensionsPopover(self) void {
+        const popover = self.ExtensionsPopoverForBubble()
+        popover.ShowList()
+        popover.base().Popup()
+    }
+
+    fn ShowExtensionPopup(self, id String) void {
+        if self.ExtensionsBubble().IsNone() || !self.base().Window.IsActive() return
+        const extension = self.Services().ExtensionManager().GetExtension(id)
+        if extension.IsNull() return
+        const popover = self.ExtensionsPopoverForBubble()
+        if !popover.ShowPopup(extension) return
+        popover.base().Popup()
+    }
+
+    fn InstallExtension(self, id String) void {
+        var packageValue = values.NoOctets()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Services().ExtensionManager().Download(id, streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            packageValue = got.Clone()
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(Tr("Couldn't download the extension"), e.Message)
+                return
+            }
+            None: {}
+        }
+        var staging Option<String> = .None
+        var preview = NoExtension()
+        var failure2 Option<values.Fault> = .None
+        while true {
+            var result String = ""
+            const got = self.Services().ExtensionManager().Inspect(packageValue, .Some(strings.Copy(id)), &result) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            staging = .Some(strings.Copy(result))
+            preview = got.Clone()
+            break
+        }
+        match failure2 {
+            Some(e): {
+                self.ShowError(Tr("Couldn't add the extension"), e.Message)
+                return
+            }
+            None: {}
+        }
+        const lines = Describe(preview)
+        ExtensionManagerRemoveTree(cells.OrEmpty(staging))
+        const body = Tr("It needs no special permissions.") if lines.Size() == 0 else Tr("It can:") + "\n• " + cells.Join("\n• ", lines)
+        const dialog = sinty.NewApplicationConfirmDialog(self.App().Native(), i18n.Fill1(Tr("Add “%s”?"), preview.Name()), "", body, Tr("Add Extension"), .Suggested)
+        dialog.Dialog.Window.SetTransientFor(self.base().Window)
+        dialog.Dialog.Window.SetModal(true)
+        if !AwaitPrimary(dialog) return
+        var failure3 Option<values.Fault> = .None
+        while true {
+            const got = self.Services().ExtensionManager().Install(packageValue, .Some(strings.Copy(id))) else fault {
+                failure3 = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure3 {
+            Some(e): {
+                self.ShowError(Tr("Couldn't add the extension"), e.Message)
+                return
+            }
+            None: {}
+        }
+        self.SyncExtensions()
+        if !self.ExtensionsBubble().IsNone() {
+            discard sinty.Reveal(values.Must(self.ExtensionsBubble()), sinty.Preset.Fade, 0)
+        }
+        const tab = self.CurrentTab()
+        if !tab.IsNull() {
+            tab.Reload(false)
+        }
+    }
+
+    fn ShowError(self, title String, message String) void {
+        const dialog = sinty.NewApplicationConfirmDialog(self.App().Native(), title, "", message, Tr("OK"), .Default)
+        dialog.Dialog.Window.SetTransientFor(self.base().Window)
+        dialog.Dialog.Window.SetModal(true)
+        dialog.Present()
+    }
+
+    fn ShowDownloadsPopover(self) void {
+        if self.DownloadsPopover().IsNone() {
+            self.SetDownloadsPopover(.Some(sit.NewPopover()))
+            values.Must(self.DownloadsPopover()).SetHasArrow(false)
+            values.Must(self.DownloadsPopover()).AddCssClass("browser-downloads-popover")
+            values.Must(self.DownloadsPopover()).SetParent(self.DownloadsBubble())
+        }
+        const box = sit.NewBox(sit.Orientation.Vertical, 8)
+        box.SetMarginTop(10)
+        box.SetMarginBottom(10)
+        box.SetMarginStart(10)
+        box.SetMarginEnd(10)
+        box.SetSizeRequest(340, -1)
+        const group = sinty.NewPreferencesGroup(Tr("Downloads"))
+        const items = self.Services().Downloads().Items()
+        for item in items.Slice(0, numeric.MinInt(items.Size(), 6)).Items() {
+            group.AddRow(DownloadRowBuild(item, self.Services().Downloads()).AsWidget())
+        }
+        box.Append(group.AsWidget())
+        const all = sit.NewButtonWithLabel(Tr("Show All Downloads"))
+        const owner = self.Clone()
+        discard all.OnClicked(fn() void capture($owner) {
+            values.Must(owner.DownloadsPopover()).Popdown()
+            owner.OpenLibrary(AddressDownloads())
+        })
+        box.Append(all)
+        values.Must(self.DownloadsPopover()).SetChild(box)
+        values.Must(self.DownloadsPopover()).Popup()
+    }
+
+    fn OpenLibrary(self, page String) void {
+        for tab in self.AllTabs().Items() {
+            if tab.Uri() == page {
+                self.FocusTab(tab)
+                tab.RefreshNative()
+                return
+            }
+        }
+        const tab2 = self.CurrentTab()
+        if !tab2.IsNull() && tab2.IsNewTab() {
+            tab2.Load(page)
+            return
+        }
+        discard self.AddTab(.Some(strings.Copy(page)), NoBrowserTile(), -1, true)
+    }
+
+    fn ShowTabMenu(self, tab BrowserTab, anchor sit.WidgetRef) void {
+        const tile = self.TileOf(tab)
+        if tile.IsNull() return
+        const menu = sinty.NewContextMenu(anchor)
+        const owner = self.Clone()
+        const tab2 = tab.Clone()
+        menu.AddItem(Tr("New Tab to the Right"), "tab-new-symbolic", fn() void capture($owner, $tab2) {
+            owner.OpenFrom(tab2, AddressNewTab(), TabOpen.Foreground)
+        })
+        const tab3 = tab.Clone()
+        menu.AddItem(Tr("Reload"), "view-refresh-symbolic", fn() void capture($tab3) {
+            tab3.Reload(false)
+        })
+        const owner2 = self.Clone()
+        const tab4 = tab.Clone()
+        menu.AddItem(Tr("Duplicate"), "edit-copy-symbolic", fn() void capture($owner2, $tab4) {
+            owner2.OpenFrom(tab4, tab4.Uri(), TabOpen.Foreground)
+        })
+        const tile2 = tile.Clone()
+        const tab5 = tab.Clone()
+        const owner3 = self.Clone()
+        menu.AddItem(Tr("Unpin Tab") if tab.Pinned() else Tr("Pin Tab"), "view-pin-symbolic", fn() void capture($tile2, $tab5, $owner3) {
+            tile2.SetPinned(tab5, !tab5.Pinned())
+            owner3.QueueSave()
+        })
+        if tab.PlayingAudio() || tab.Muted() {
+            const tab6 = tab.Clone()
+            menu.AddItem(Tr("Unmute Tab") if tab.Muted() else Tr("Mute Tab"), "audio-volume-muted-symbolic", fn() void capture($tab6) {
+                tab6.ToggleMute()
+            })
+        }
+        menu.AddSeparator()
+        const owner4 = self.Clone()
+        const tab6 = tab.Clone()
+        menu.AddItem(Tr("Add to New Group"), "folder-new-symbolic", fn() void capture($owner4, $tab6) {
+            owner4.AddToNewGroup(tab6)
+        })
+        for g in self.Groups().Values().Items() {
+            if g.IdValue() == tab.GroupId() continue
+            const targetGroup = g.Clone()
+            const owner5 = self.Clone()
+            const tab7 = tab.Clone()
+            const targetGroup2 = targetGroup.Clone()
+            menu.AddItem(i18n.Fill1(Tr("Add to %s"), g.Name()), "folder-symbolic", fn() void capture($owner5, $tab7, $targetGroup2) {
+                owner5.SetGroup(tab7, targetGroup2.IdValue())
+            })
+        }
+        if tab.GroupId() != "" {
+            const owner5 = self.Clone()
+            const tab7 = tab.Clone()
+            menu.AddItem(Tr("Remove from Group"), "edit-clear-symbolic", fn() void capture($owner5, $tab7) {
+                owner5.SetGroup(tab7, "")
+            })
+            const currentGroup = self.Group(tab.GroupId())
+            if !currentGroup.IsNull() {
+                self.AddGroupItems(menu, currentGroup, anchor)
+            }
+        }
+        menu.AddSeparator()
+        if self.Webapp().IsNull() {
+            const owner5 = self.Clone()
+            const tile3 = tile.Clone()
+            const tab7 = tab.Clone()
+            menu.AddItem(Tr("Move to New Tile"), "view-dual-symbolic", fn() void capture($owner5, $tile3, $tab7) {
+                owner5.FocusTile(tile3)
+                if tile3.Tabs().Size() > 1 {
+                    owner5.Split(sinty.TileZone.Right, .None, tab7)
+                }
+            })
+            const tile4 = tile.Clone()
+            const tab8 = tab.Clone()
+            const owner6 = self.Clone()
+            menu.AddItem(Tr("Move to New Window"), "window-new-symbolic", fn() void capture($tile4, $tab8, $owner6) {
+                tile4.DetachTab(tab8)
+                owner6.UpdateCounts()
+                discard owner6.App().WindowWithTab(tab8, owner6.IsPrivate())
+            })
+        }
+        menu.AddSeparator()
+        const tile3 = tile.Clone()
+        const tab7 = tab.Clone()
+        const owner5 = self.Clone()
+        menu.AddItem(Tr("Close Other Tabs"), "edit-clear-all-symbolic", fn() void capture($tile3, $tab7, $owner5) {
+            for other in tile3.Tabs().Copy().Items() {
+                if !other.Same(tab7) && !other.Pinned() {
+                    owner5.CloseTab(other)
+                }
+            }
+        })
+        const owner6 = self.Clone()
+        const tab8 = tab.Clone()
+        menu.AddItem(Tr("Close Tab"), "window-close-symbolic", fn() void capture($owner6, $tab8) {
+            owner6.CloseTab(tab8)
+        })
+        self.AddClosedItems(menu)
+        discard menu.Popover.OnClosed(fn() void capture(menu) {
+            discard sit.AddIdle(200, fn() bool capture(menu) {
+                menu.Popover.Unparent()
+                sit.ReleaseWidget(menu.Popover)
+                return false
+            })
+        })
+        menu.Popup()
+    }
+
+    fn NewTabIn(self, tile BrowserTile) void {
+        if !self.Webapp().IsNull() return
+        self.FocusTile(tile)
+        const tab = self.AddTab(.Some(AddressNewTab()), tile, -1, true)
+        tile.Select(tab)
+        const owner = self.Clone()
+        discard sit.AddIdle(200, fn() bool capture($owner) {
+            owner.Url().BeginEditing(.None)
+            return false
+        })
+    }
+
+    fn ShowStripMenu(self, tile BrowserTile, anchor sit.WidgetRef, x f64, y f64) void {
+        const menu = sinty.NewContextMenu(anchor)
+        const rect = sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }
+        menu.Popover.SetPointingTo(.Some(rect))
+        const owner = self.Clone()
+        const tile2 = tile.Clone()
+        menu.AddItem(Tr("New Tab"), "tab-new-symbolic", fn() void capture($owner, $tile2) {
+            owner.NewTabIn(tile2)
+        })
+        const owner2 = self.Clone()
+        menu.AddItem(Tr("Search Tabs…"), "system-search-symbolic", fn() void capture($owner2) { discard owner2.OpenTabSearch() })
+        self.AddClosedItems(menu)
+        discard menu.Popover.OnClosed(fn() void capture(menu) {
+            discard sit.AddIdle(200, fn() bool capture(menu) {
+                menu.Popover.Unparent()
+                sit.ReleaseWidget(menu.Popover)
+                return false
+            })
+        })
+        menu.Popup()
+    }
+
+    fn AddClosedItems(self, menu sinty.ContextMenu) void {
+        if self.IsPrivate() || self.Services().Closed().IsEmpty() return
+        menu.AddSeparator()
+        const owner = self.Clone()
+        menu.AddItem(Tr("Reopen Closed Tab"), "edit-undo-symbolic", fn() void capture($owner) {
+            values.Must(owner.base().Window.AsApplicationWindow()).ActivateAction("reopen-tab", .None)
+        })
+        const recent = menu.AddSubmenu(Tr("Recently Closed"), "document-open-recent-symbolic")
+        var shown = 0
+        for item in self.Services().Closed().Items() {
+            const closedItem = item.Clone()
+            const owner2 = self.Clone()
+            const closedItem2 = closedItem.Clone()
+            recent.AddItem(item.Title() if item.Title() != "" else AddressDisplay(.Some(item.Url())), "web-browser-symbolic", fn() void capture($owner2, $closedItem2) {
+                owner2.Reopen(closedItem2)
+            })
+            shown += 1
+            if shown >= 10 break
+        }
+    }
+
+    fn AddGroupItems(self, menu sinty.ContextMenu, g TabGroup, anchor sit.WidgetRef) void {
+        const owner = self.Clone()
+        const g2 = g.Clone()
+        menu.AddItem(Tr("Rename Group"), "document-edit-symbolic", fn() void capture($owner, $g2, anchor) {
+            owner.RenameGroup(g2, anchor)
+        })
+        const owner2 = self.Clone()
+        const g3 = g.Clone()
+        menu.AddItem(Tr("Ungroup Tabs"), "edit-clear-all-symbolic", fn() void capture($owner2, $g3) {
+            owner2.Ungroup(g3)
+        })
+        const owner3 = self.Clone()
+        const g4 = g.Clone()
+        menu.AddItem(Tr("Close Group"), "window-close-symbolic", fn() void capture($owner3, $g4) {
+            owner3.CloseGroup(g4)
+        })
+    }
+
+    fn ShowGroupMenu(self, g TabGroup, anchor sit.WidgetRef) void {
+        const host Option<sit.WidgetRef> = .Some(self.PopoverHost(anchor))
+        const menu = sinty.NewContextMenu(values.Must(host))
+        self.PointAt(menu.Popover, values.Must(host), anchor)
+        const owner = self.Clone()
+        const g2 = g.Clone()
+        menu.AddItem(Tr("New Tab in Group"), "tab-new-symbolic", fn() void capture($owner, $g2) {
+            owner.NewTabInGroup(g2)
+        })
+        menu.AddSeparator()
+        self.AddGroupItems(menu, g, anchor)
+        discard menu.Popover.OnClosed(fn() void capture(menu) {
+            discard sit.AddIdle(200, fn() bool capture(menu) {
+                menu.Popover.Unparent()
+                sit.ReleaseWidget(menu.Popover)
+                return false
+            })
+        })
+        menu.Popup()
+    }
+
+    fn PopoverHost(self, anchor sit.WidgetRef) sit.WidgetRef {
+        const sidebar = self.TabSidebar() else { return anchor }
+        return sidebar.Root.AsWidget() if anchor.IsAncestor(sidebar.Root) else anchor
+    }
+
+    fn PointAt(self, popover sit.Popover, host sit.WidgetRef, anchor sit.WidgetRef) void {
+        if sameWidget(host, anchor) return
+        const bounds = anchor.ComputeBounds(host) else { return }
+        popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(bounds.X) Y = values.IntOfF64(bounds.Y) Width = values.IntOfF64(bounds.Width) Height = values.IntOfF64(bounds.Height) }))
+    }
+
+    fn NewTabInGroup(self, g TabGroup) void {
+        var last = NoBrowserTab()
+        for t in self.AllTabs().Items() {
+            if t.GroupId() == g.IdValue() {
+                last = t.Clone()
+            }
+        }
+        if last.IsNull() return
+        self.OpenFrom(last, AddressNewTab(), TabOpen.Foreground)
+    }
+
+    fn Ungroup(self, g TabGroup) void {
+        for t in self.AllTabs().Items() {
+            if t.GroupId() == g.IdValue() {
+                t.SetGroupId("")
+            }
+        }
+        self.PruneGroups()
+        for t2 in self.Tiles().Values().Items() {
+            t2.SyncAll()
+        }
+        self.QueueSidebar()
+        self.QueueSave()
+    }
+
+    fn CloseGroup(self, g TabGroup) void {
+        for t in self.AllTabs().Items() {
+            if t.GroupId() == g.IdValue() && !t.Pinned() {
+                self.CloseTab(t)
+            }
+        }
+    }
+
+    fn OpenTabSearch(self) void {
+        if !self.Webapp().IsNull() return
+        if self.Immersive() {
+            self.ApplyImmersive(false)
+        }
+        if self.TabSearch().IsNone() {
+            self.SetTabSearch(.Some(sinty.NewOverlaySearch()))
+            values.Must(self.TabSearch()).Root.AddCssClass("browser-tab-search")
+            values.Must(self.TabSearch()).SetPlaceholder(Tr("Search Tabs"))
+            values.Must(self.TabSearch()).SetEmptyText(Tr("No open or recently closed tab matches"))
+            const results = self.FindScroll(values.Must(self.TabSearch()).Root.AsWidget())
+            if !results.IsNone() {
+                const place = values.Must(results)
+                place.SetSizeRequest(place.GetSizeRequest()[0], -1)
+                values.Must(results).SetPropagateNaturalHeight(true)
+                values.Must(results).SetMaxContentHeight(360)
+            }
+            const owner = self.Clone()
+            discard values.Must(self.TabSearch()).OnCloseRequested(fn() void capture($owner) { discard owner.CloseTabSearch() })
+            const owner2 = self.Clone()
+            discard values.Must(self.TabSearch()).OnItemActivated(fn(value1 String) void capture($owner2) { discard owner2.OnTabSearchPick(value1) })
+            const focus = sit.NewEventControllerFocus()
+            const owner4 = self.Clone()
+            discard focus.OnLeave(fn() void capture($owner4) {
+                const owner3 = owner4.Clone()
+                discard sit.AddIdle(200, fn() bool capture($owner3) {
+                    if !owner3.TabSearch().IsNone() && values.Must(owner3.TabSearch()).Root.GetVisible() && !owner3.base().Window.GetFocus().IsNone() && !values.Must(owner3.base().Window.GetFocus()).IsAncestor(values.Must(owner3.TabSearch()).Root) {
+                        owner3.CloseTabSearch()
+                    }
+                    return false
+                })
+            })
+            values.Must(self.TabSearch()).Root.AddController(focus)
+            self.RootOverlay().AddOverlay(values.Must(self.TabSearch()).Root)
+        }
+        const search = values.Must(self.TabSearch())
+        search.ClearItems()
+        const current = self.CurrentTab()
+        const ordered = self.TilesInOrder()
+        var index = 1
+        for tile in ordered.Items() {
+            var chosen String = ""
+            if ordered.Size() > 1 {
+                const before = index
+                index += 1
+                chosen = i18n.Fill1(Tr("Tile %d"), format.I32(before))
+            } else {
+                chosen = Tr("Open Tabs")
+            }
+            const category = strings.Copy(chosen)
+            for tab in tile.Tabs().Items() {
+                const icon = "object-select-symbolic" if tab.Same(current) else ("view-pin-symbolic" if tab.Pinned() else ("tab-new-symbolic" if tab.IsNewTab() else "web-browser-symbolic"))
+                search.AddItem(sinty.OverlaySearchItem { Id = "tab:" + tab.TabId() IconName = strings.Copy(icon) Title = tab.DisplayTitle() Subtitle = AddressFullDisplay(.Some(tab.Uri())) Hotkey = "" Category = strings.Copy(category) })
+            }
+        }
+        if !self.IsPrivate() {
+            var shown = 0
+            for item in self.Services().Closed().Items() {
+                search.AddItem(sinty.OverlaySearchItem {
+                    Id = "closed:" + format.I32(shown)
+                    IconName = "edit-undo-symbolic"
+                    Title = item.Title() if item.Title() != "" else AddressDisplay(.Some(item.Url()))
+                    Subtitle = i18n.Fill1(Tr("Recently closed, %s"), AddressFullDisplay(.Some(item.Url())))
+                    Hotkey = ""
+                    Category = Tr("Recently Closed")
+                })
+                shown += 1
+                if shown >= 10 break
+            }
+        }
+        values.Must(self.TabSearch()).SetTopOffset((0 if self.base().ForceSsd() || self.base().LegacyTitlebar() else sinty.ViewEdgeInsetHeight()) + 10)
+        values.Must(self.TabSearch()).ClearText()
+        values.Must(self.TabSearch()).Open("")
+        discard sinty.Reveal(values.Must(self.TabSearch()).Root, sinty.Preset.Fade, 0)
+    }
+
+    fn FindScroll(self, root sit.WidgetRef) Option<sit.ScrolledWindow> {
+        var child = root.GetFirstChild()
+        while !child.IsNone() {
+            if !values.Must(child).AsScrolledWindow().IsNone() return values.Must(child).AsScrolledWindow()
+            const found = self.FindScroll(values.Must(child))
+            if !found.IsNone() return found
+            child = values.Must(child).GetNextSibling()
+        }
+        return .None
+    }
+
+    fn CloseTabSearch(self) void {
+        if self.TabSearch().IsNone() || !values.Must(self.TabSearch()).Root.GetVisible() return
+        values.Must(self.TabSearch()).Close()
+        self.CurrentTabDo(NewTabCallback(fn(t BrowserTab) void {
+            t.FocusPage()
+        }))
+    }
+
+    fn OnTabSearchPick(self, id String) void {
+        values.Must(self.TabSearch()).Close()
+        if strings.StartsWith(id, "tab:") {
+            const tab = self.FindTab(cells.Substring(id, 4, -1))
+            if !tab.IsNull() {
+                self.FocusTab(tab)
+            }
+        } else {
+            if strings.StartsWith(id, "closed:") {
+                const n = numeric.ParseInt(cells.Substring(id, 7, -1))
+                if n >= 0 && n < self.Services().Closed().Size() {
+                    self.Reopen(self.Services().Closed().At(n))
+                }
+            }
+        }
+    }
+
+    fn AddToNewGroup(self, tab BrowserTab) void {
+        self.SetGroupCounter(self.GroupCounter() + 1)
+        const id = values.NewUuid()
+        const color = TabGroupColors().At(self.Groups().Size() % TabGroupColors().Size())
+        self.Groups().Set(strings.Copy(id), NewTabGroup(id, i18n.Fill1(Tr("Group %d"), format.I32(self.GroupCounter())), color))
+        self.SetGroup(tab, id)
+    }
+
+    fn AttachTogether(self, tab BrowserTab, together BrowseTogether) void {
+        tab.SetTogether(together.Clone())
+        const owner = self.Clone()
+        discard together.OnMessage(fn(text String) void capture($owner) {
+            owner.base().AddLiveToast(sinty.NewLiveToast(text))
+        })
+        const tab2 = tab.Clone()
+        const together2 = together.Clone()
+        const owner2 = self.Clone()
+        discard together.OnEnded(fn() void capture($tab2, $together2, $owner2) {
+            if tab2.Together().Same(together2) {
+                tab2.SetTogether(NoBrowseTogether())
+            }
+            owner2.base().AddLiveToast(sinty.NewLiveToast(Tr("Page no longer shared")))
+        })
+    }
+
+    fn AskSharedNote(self, tab BrowserTab) void {
+        const dialog = sinty.NewApplicationConfirmDialog(self.App().Native(), Tr("Add a Shared Note"), "", Tr("Everyone browsing with you sees the selected text highlighted with your note."), Tr("Add"), .Suggested)
+        dialog.Dialog.Window.SetTransientFor(self.base().Window)
+        const entry = sit.NewEntry()
+        entry.SetPlaceholderText(Tr("Note (optional)"))
+        dialog.CustomArea().Append(entry)
+        discard entry.OnActivate(fn() void capture(dialog) {
+            dialog.Answer(.Primary)
+        })
+        const tab3 = tab.Clone()
+        dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($tab3, entry, dialog) {
+            if isPrimary(r) && !tab3.Together().IsNull() {
+                const tab2 = tab3.Clone()
+                fibers.Start(fn() void capture($tab2, entry) {
+                    tab2.Together().AddNote(cells.Strip(entry.GetText()))
+                })
+            }
+            dialog.CloseDialog()
+        })
+        dialog.Dialog.OpenDialog()
+        discard entry.GrabFocus()
+    }
+
+    fn RenameGroup(self, g TabGroup, anchor sit.WidgetRef) void {
+        const popover = sit.NewPopover()
+        popover.SetHasArrow(false)
+        popover.AddCssClass("browser-bookmark-popover")
+        const box = sit.NewBox(sit.Orientation.Vertical, 10)
+        box.SetMarginTop(12)
+        box.SetMarginBottom(12)
+        box.SetMarginStart(12)
+        box.SetMarginEnd(12)
+        box.SetSizeRequest(280, -1)
+        const heading = sit.NewLabel(Tr("Rename Group"))
+        heading.AddCssClass("heading")
+        heading.SetXalign(0)
+        box.Append(heading)
+        const name = sit.NewEntry()
+        name.SetText(g.Name())
+        name.SetPlaceholderText(Tr("Group Name"))
+        box.Append(name)
+        const colors = sit.NewBox(sit.Orientation.Horizontal, 6)
+        const picked = values.NewTextVar(g.Color())
+        const swatches = cells.NewList<sit.ToggleButton>(fn(value sit.ToggleButton) sit.ToggleButton { value }, fn(left sit.ToggleButton, right sit.ToggleButton) bool { false })
+        for color in TabGroupColors().Items() {
+            const swatch = sit.NewToggleButton()
+            swatch.AddCssClass("browser-group-swatch")
+            swatch.SetTooltipText(Tr("Group Color"))
+            const dot = sit.NewBox(sit.Orientation.Horizontal, 0)
+            dot.AddCssClass("browser-group-dot")
+            dot.SetHalign(sit.Align.Center)
+            dot.SetValign(sit.Align.Center)
+            const css = sit.NewCssProvider()
+            css.LoadFromString(".browser-group-dot { background-color: " + color + "; }")
+            dot.AddStyleProvider(css, sit.StyleProviderPriorityUser() + 2)
+            swatch.SetChild(dot)
+            swatch.SetActive(color == g.Color())
+            const valueValue = strings.Copy(color)
+            const picked2 = picked.Clone()
+            const valueValue2 = strings.Copy(valueValue)
+            const swatches2 = swatches.Clone()
+            discard swatch.OnToggled(fn() void capture(swatch, $picked2, $valueValue2, $swatches2) {
+                if !swatch.GetActive() {
+                    if strings.Equal(picked2.Get(), valueValue2) {
+                        swatch.SetActive(true)
+                    }
+                    return
+                }
+                picked2.Set(strings.Copy(valueValue2))
+                for other in swatches2.Items() {
+                    if !sameWidget(other, swatch) {
+                        other.SetActive(false)
+                    }
+                }
+            })
+            swatches.Add(swatch)
+            colors.Append(swatch)
+        }
+        box.Append(colors)
+        const buttons = sit.NewBox(sit.Orientation.Horizontal, 8)
+        buttons.SetHalign(sit.Align.End)
+        const done = sit.NewButtonWithLabel(Tr("Done"))
+        done.AddCssClass("suggested-action")
+        discard done.OnClicked(fn() void capture(popover) {
+            popover.Popdown()
+        })
+        buttons.Append(done)
+        box.Append(buttons)
+        popover.SetChild(box)
+        const host = self.PopoverHost(anchor)
+        popover.SetParent(host)
+        self.PointAt(popover, host, anchor)
+        discard name.OnActivate(fn() void capture(popover) {
+            popover.Popdown()
+        })
+        const owner = self.Clone()
+        const g2 = g.Clone()
+        const picked2 = picked.Clone()
+        discard popover.OnClosed(fn() void capture(name, $owner, $g2, $picked2, popover) {
+            const text = cells.Strip(name.GetText())
+            if owner.Groups().Has(g2.IdValue()) && (text != "" && !strings.Equal(text, g2.Name()) || !strings.Equal(picked2.Get(), g2.Color())) {
+                if text != "" {
+                    g2.SetName(strings.Copy(text))
+                }
+                g2.SetColor(picked2.Get())
+                for t in owner.Tiles().Values().Items() {
+                    t.SyncAll()
+                }
+                owner.QueueSidebar()
+                owner.QueueSave()
+            }
+            discard sit.AddIdle(200, fn() bool capture(popover) {
+                popover.Unparent()
+                sit.ReleaseWidget(popover)
+                return false
+            })
+        })
+        popover.Popup()
+        discard name.GrabFocus()
+    }
+
+    fn RenameCurrentGroup(self) void {
+        const tab = self.CurrentTab()
+        if tab.IsNull() return
+        const g = self.Group(tab.GroupId())
+        if g.IsNull() return
+        const tile = self.TileOf(tab)
+        var anchor = tile.ChipFor(tab) if !tile.IsNull() else .None
+        if anchor.IsNone() || !values.Must(anchor).GetMapped() {
+            anchor = .Some(self.Url().base().AsWidget())
+        }
+        self.RenameGroup(g, values.Must(anchor))
+    }
+
+    fn SetGroup(self, tab BrowserTab, id String) void {
+        tab.SetGroupId(strings.Copy(id))
+        const tile = self.TileOf(tab)
+        if !tile.IsNull() && id != "" {
+            var last = -1
+            for i in range(0, tile.Tabs().Size(), 1) {
+                if tile.Tabs().At(i).GroupId() == id && !tile.Tabs().At(i).Same(tab) {
+                    last = i
+                }
+            }
+            if last >= 0 {
+                tile.MoveTab(tab, last + (1 if tile.Tabs().IndexOf(tab) > last else 0))
+            }
+        }
+        self.PruneGroups()
+        for t in self.Tiles().Values().Items() {
+            t.SyncAll()
+        }
+        self.QueueSidebar()
+        self.QueueSave()
+    }
+
+    fn PruneGroups(self) void {
+        const used = cells.TextSet()
+        for tab in self.AllTabs().Items() {
+            if tab.GroupId() != "" {
+                discard used.Add(tab.GroupId())
+            }
+        }
+        for key in self.Groups().Keys().Items() {
+            if !used.Has(key) {
+                discard self.Groups().Unset(key)
+            }
+        }
+    }
+
+    fn ApplyVerticalTabs(self, vertical bool) void {
+        if !self.Webapp().IsNull() return
+        self.SetVerticalTabs(vertical)
+        if vertical {
+            self.EnsureSidebar()
+        }
+        self.base().SetSidebarVisible(vertical)
+        self.RebuildLayout()
+        const actionValue = values.Must(self.base().Window.AsApplicationWindow()).LookupAction("vertical-tabs")
+        if !actionValue.IsNone() {
+            values.Must(actionValue).SetState(appcore.VariantBoolean(vertical).Value())
+        }
+        self.QueueSidebar()
+    }
+
+    fn EnsureSidebar(self) void {
+        if !self.TabSidebar().IsNone() return
+        self.SetTabSidebar(.Some(sinty.NewAppSidebar(250)))
+        values.Must(self.TabSidebar()).Root.AddCssClass("browser-tab-sidebar")
+        self.base().SetSidebar(values.Must(self.TabSidebar()).Root)
+        self.base().SetSidebarVisible(self.VerticalTabs())
+        self.QueueSidebar()
+    }
+
+    fn QueueSidebar(self) void {
+        if self.TabSidebar().IsNone() || self.SidebarSource() != 0 return
+        const owner = self.Clone()
+        self.SetSidebarSource(sit.AddIdle(200, fn() bool capture($owner) {
+            owner.SetSidebarSource(0)
+            owner.RebuildSidebar()
+            return false
+        }))
+    }
+
+    fn RebuildSidebar(self) void {
+        if self.TabSidebar().IsNone() return
+        const box = values.Must(self.TabSidebar()).Content
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = box.GetFirstChild()
+            if !(!child.IsNone()) break
+            box.Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
+        }
+        const newRow = sinty.NewSidebarRow("tab-new-symbolic", Tr("New Tab"))
+        const owner = self.Clone()
+        discard newRow.Button.OnClicked(fn() void capture($owner) {
+            values.Must(owner.base().Window.AsApplicationWindow()).ActivateAction("new-tab", .None)
+        })
+        box.Append(newRow.Button)
+        const tileList = self.TilesInOrder()
+        var index = 1
+        for tile in tileList.Items() {
+            const pinned = sit.NewFlowBox()
+            pinned.SetSelectionMode(sit.SelectionMode.None)
+            pinned.SetMaxChildrenPerLine(5)
+            pinned.SetMinChildrenPerLine(5)
+            pinned.AddCssClass("browser-pinned-grid")
+            var anyPinned = false
+            if tileList.Size() > 1 {
+                const before = index
+                index += 1
+                box.Append(sinty.NewSidebarSectionLabel(i18n.Fill1(Tr("Tile %d"), format.I32(before))))
+            }
+            var currentGroup = ""
+            for tab in tile.Tabs().Items() {
+                if tab.Pinned() {
+                    anyPinned = true
+                    const button = sit.NewButton()
+                    button.AddCssClass("browser-pinned-tab")
+                    if tab.Same(tile.Active()) {
+                        button.AddCssClass("active")
+                    }
+                    button.SetTooltipText(tab.DisplayTitle())
+                    const image Option<sit.Image> = .Some(sit.NewImageFromPaintable(values.Must(tab.Favicon())) if !tab.Favicon().IsNone() else sit.NewImageFromIconName("web-browser-symbolic"))
+                    values.Must(image).SetPixelSize(16)
+                    button.SetChild(values.Must(image))
+                    const t = tab.Clone()
+                    const owner2 = self.Clone()
+                    const t2 = t.Clone()
+                    discard button.OnClicked(fn() void capture($owner2, $t2) {
+                        owner2.FocusTab(t2)
+                    })
+                    pinned.Append(button)
+                    continue
+                }
+                if anyPinned && pinned.GetParent().IsNone() {
+                    box.Append(pinned)
+                }
+                if tab.GroupId() != currentGroup {
+                    const leaving = currentGroup != ""
+                    currentGroup = tab.GroupId()
+                    const g = self.Group(tab.GroupId())
+                    if g.IsNull() && leaving {
+                        const gap = sit.NewSeparator(sit.Orientation.Horizontal)
+                        gap.AddCssClass("browser-group-end")
+                        box.Append(gap)
+                    }
+                    if !g.IsNull() {
+                        const label = sinty.NewSidebarSectionLabel(g.Name())
+                        label.AddCssClass("browser-group-label")
+                        label.SetTooltipText(Tr("Rename Group"))
+                        const renameClick = sit.NewGestureClick()
+                        const renamed = g.Clone()
+                        const owner2 = self.Clone()
+                        const renamed2 = renamed.Clone()
+                        discard renameClick.OnReleased(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture($owner2, $renamed2, label) {
+                            owner2.RenameGroup(renamed2, label.AsWidget())
+                        })
+                        label.AddController(renameClick)
+                        const groupMenu = sit.NewGestureClick()
+                        groupMenu.SetButton(3)
+                        const owner3 = self.Clone()
+                        const renamed3 = renamed.Clone()
+                        discard groupMenu.OnPressed(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture($owner3, $renamed3, label) {
+                            owner3.ShowGroupMenu(renamed3, label.AsWidget())
+                        })
+                        label.AddController(groupMenu)
+                        const dot = sit.NewBox(sit.Orientation.Horizontal, 0)
+                        dot.AddCssClass("browser-group-dot")
+                        dot.SetValign(sit.Align.Center)
+                        dot.SetHalign(sit.Align.Start)
+                        const css = sit.NewCssProvider()
+                        css.LoadFromString(".browser-group-dot { background-color: " + g.Color() + "; }")
+                        dot.AddStyleProvider(css, sit.StyleProviderPriorityApplication())
+                        label.Prepend(dot)
+                        box.Append(label)
+                    }
+                }
+                box.Append(self.SidebarTabRow(tab, tile))
+            }
+            if anyPinned && pinned.GetParent().IsNone() {
+                box.Append(pinned)
+            }
+        }
+    }
+
+    fn SidebarTabRow(self, tab BrowserTab, tile BrowserTile) sit.WidgetRef {
+        const row = sit.NewBox(sit.Orientation.Horizontal, 8)
+        row.AddCssClass("browser-sidebar-tab")
+        if tab.Same(tile.Active()) {
+            row.AddCssClass("active")
+        }
+        var icon Option<sit.Image> = .None
+        if tab.Loading() && tab.Materialized() {
+            icon = .Some(sit.NewImageFromIconName("content-loading-symbolic"))
+        } else {
+            if !tab.Favicon().IsNone() {
+                icon = .Some(sit.NewImageFromPaintable(values.Must(tab.Favicon())))
+            } else {
+                icon = .Some(sit.NewImageFromIconName("tab-new-symbolic" if tab.IsNewTab() else "web-browser-symbolic"))
+            }
+        }
+        values.Must(icon).SetPixelSize(16)
+        row.Append(values.Must(icon))
+        const label = sit.NewLabel(tab.DisplayTitle())
+        label.SetEllipsize(sit.EllipsizeMode.End)
+        label.SetXalign(0)
+        label.SetHexpand(true)
+        row.Append(label)
+        const close = sit.NewButtonFromIconName("window-close-symbolic")
+        close.AddCssClass("flat")
+        close.AddCssClass("browser-sidebar-close")
+        close.SetTooltipText(Tr("Close Tab"))
+        const owner = self.Clone()
+        const tab2 = tab.Clone()
+        discard close.OnClicked(fn() void capture($owner, $tab2) {
+            owner.CloseTab(tab2)
+        })
+        row.Append(close)
+        const click = sit.NewGestureClick()
+        const owner2 = self.Clone()
+        const tab3 = tab.Clone()
+        discard click.OnReleased(fn(n i32, x f64, y f64) void capture(row, close, $owner2, $tab3) {
+            const picked = row.Pick(x, y, sit.PickFlagsDefault())
+            if !picked.IsNone() && (sameWidget(values.Must(picked), close) || values.Must(picked).IsAncestor(close)) return
+            owner2.FocusTab(tab3)
+        })
+        row.AddController(click)
+        const secondary = sit.NewGestureClick()
+        secondary.SetButton(3)
+        const owner3 = self.Clone()
+        const tab4 = tab.Clone()
+        discard secondary.OnPressed(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture($owner3, $tab4, row) {
+            owner3.ShowTabMenu(tab4, row.AsWidget())
+        })
+        row.AddController(secondary)
+        const middle = sit.NewGestureClick()
+        middle.SetButton(2)
+        const owner4 = self.Clone()
+        const tab5 = tab.Clone()
+        discard middle.OnReleased(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture($owner4, $tab5) {
+            owner4.CloseTab(tab5)
+        })
+        row.AddController(middle)
+        return row.AsWidget()
+    }
+
+    fn EnterKiosk(self) void {
+        self.SetKiosk(true)
+        for t in self.AllTabs().Items() {
+            t.SetAutoRecover(true)
+        }
+        self.ApplyImmersive(true)
+        self.base().Window.Fullscreen()
+    }
+
+    fn ApplyImmersive(self, on bool) void {
+        if self.Immersive() == on || self.Kiosk() && !on return
+        self.SetImmersive(on)
+        self.base().SetBubblesHidden(on)
+        self.base().SetTvHeadHidden(on)
+        self.PageRoot().SetMarginTop(0 if on || self.base().ForceSsd() || self.base().LegacyTitlebar() else sinty.ViewEdgeInsetHeight())
+        if on {
+            self.PageRoot().AddCssClass("immersive")
+        } else {
+            self.PageRoot().RemoveCssClass("immersive")
+        }
+        if on && !self.TabSidebar().IsNone() {
+            self.base().SetSidebarVisible(false)
+        } else {
+            if !on && self.VerticalTabs() {
+                self.base().SetSidebarVisible(true)
+            }
+        }
+        self.RebuildLayout()
+        if on && !self.WebFullscreen() && !self.Kiosk() {
+            const toast = sinty.NewLiveToast(Tr("Press Esc to leave reading mode"))
+            toast.SetTimeout(3)
+            self.base().AddLiveToast(toast)
+        }
+    }
+
+    fn ToggleFullscreen(self) void {
+        if self.Kiosk() return
+        if self.Immersive() if self.base().FullscreenLocked() else self.base().Window.IsFullscreen() {
+            discard self.base().LeaveFullscreen()
+            self.ApplyImmersive(false)
+        } else {
+            self.base().Window.Fullscreen()
+            self.ApplyImmersive(true)
+        }
+    }
+
+    fn OnKey(self, keyval u32, keycode u32, stateValue u32) bool {
+        if keyval == sit.KeyEscape() {
+            if self.Immersive() && !self.WebFullscreen() && !self.Kiosk() {
+                discard self.base().LeaveFullscreen()
+                self.ApplyImmersive(false)
+                return true
+            }
+            const tab = self.CurrentTab()
+            if !tab.IsNull() && tab.FindOpen() {
+                tab.CloseFind()
+                return true
+            }
+            if !tab.IsNull() && tab.Loading() && !self.Url().Entry().HasFocus() {
+                tab.Stop()
+                return false
+            }
+        }
+        const ctrl = (stateValue & sit.ModifierTypeControlMask()) != 0
+        const shift = (stateValue & sit.ModifierTypeShiftMask()) != 0
+        if ctrl && (keyval == sit.KeyTab() || keyval == sit.KeyISO_Left_Tab()) {
+            self.CycleTab(-1 if shift || keyval == sit.KeyISO_Left_Tab() else 1)
+            return true
+        }
+        if ctrl && (keyval == sit.KeyPage_Down() || keyval == sit.KeyPage_Up()) {
+            self.CycleTab(1 if keyval == sit.KeyPage_Down() else -1)
+            return true
+        }
+        return false
+    }
+
+    fn CycleTab(self, delta i32) void {
+        const tile = self.FocusedTile()
+        if tile.IsNull() || tile.Tabs().Size() < 2 || tile.Active().IsNull() return
+        const index = (tile.Tabs().IndexOf(tile.Active()) + delta + tile.Tabs().Size()) % tile.Tabs().Size()
+        tile.Select(tile.Tabs().At(index))
+        tile.Tabs().At(index).FocusPage()
+    }
+
+    fn SelectIndex(self, n i32) void {
+        const tile = self.FocusedTile()
+        if tile.IsNull() || tile.Tabs().IsEmpty() return
+        const index = tile.Tabs().Size() - 1 if n >= 9 else n - 1
+        if index >= 0 && index < tile.Tabs().Size() {
+            tile.Select(tile.Tabs().At(index))
+            tile.Tabs().At(index).FocusPage()
+        }
+    }
+
+    fn AddSimple(self, name String, callback TabCallback) void {
+        const actionValue = sit.NewSimpleAction(name, .None)
+        const owner = self.Clone()
+        const callback2 = callback.Clone()
+        const chosen = fn(parameter appcore.Variant) void capture($owner, $callback2) {
+            const tab = owner.CurrentTab()
+            if !tab.IsNull() {
+                callback2.Call(tab)
+            }
+        }
+        discard actionValue.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(actionValue)
+    }
+
+    fn AddPlain(self, name String, $run fn() void) void {
+        const actionValue = sit.NewSimpleAction(name, .None)
+        discard actionValue.OnActivate(fn(value Option<gvariant.Variant>) void capture($run) {
+            discard value
+            run()
+        })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(actionValue)
+    }
+
+    fn InstallActions(self) void {
+        const owner2 = self.Clone()
+        self.AddPlain("new-tab", fn() void capture($owner2) {
+            if !owner2.Webapp().IsNull() return
+            const tab = owner2.AddTab(.Some(AddressNewTab()), NoBrowserTile(), -1, true)
+            if !owner2.FocusedTile().IsNull() {
+                owner2.FocusedTile().Select(tab)
+            }
+            const owner = owner2.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner) {
+                owner.Url().BeginEditing(.None)
+                return false
+            })
+        })
+        const owner3 = self.Clone()
+        self.AddSimple("close-tab", NewTabCallback(fn(t BrowserTab) void capture($owner3) {
+            owner3.CloseTab(t)
+        }))
+        const owner4 = self.Clone()
+        self.AddPlain("reopen-tab", fn() void capture($owner4) {
+            if owner4.IsPrivate() return
+            const item = owner4.Services().PopClosed()
+            if !item.IsNull() {
+                const tab = owner4.AddTab(.Some(item.Url()), NoBrowserTile(), -1, true)
+                if item.Pinned() && !owner4.FocusedTile().IsNull() {
+                    owner4.FocusedTile().SetPinned(tab, true)
+                }
+            }
+        })
+        self.AddSimple("reload", NewTabCallback(fn(t BrowserTab) void {
+            t.Reload(false)
+        }))
+        self.AddSimple("reload-hard", NewTabCallback(fn(t BrowserTab) void {
+            t.Reload(true)
+        }))
+        self.AddSimple("stop", NewTabCallback(fn(t BrowserTab) void {
+            t.Stop()
+        }))
+        self.AddSimple("back", NewTabCallback(fn(t BrowserTab) void {
+            t.GoBack()
+        }))
+        self.AddSimple("forward", NewTabCallback(fn(t BrowserTab) void {
+            t.GoForward()
+        }))
+        const owner5 = self.Clone()
+        self.AddPlain("focus-address", fn() void capture($owner5) {
+            if owner5.Immersive() {
+                owner5.ApplyImmersive(false)
+            }
+            owner5.Url().BeginEditing(.None)
+        })
+        const owner6 = self.Clone()
+        self.AddPlain("search-web", fn() void capture($owner6) {
+            if owner6.Immersive() {
+                owner6.ApplyImmersive(false)
+            }
+            owner6.Url().BeginEditing(.Some("? "))
+        })
+        self.AddSimple("find", NewTabCallback(fn(t BrowserTab) void {
+            t.OpenFind()
+        }))
+        self.AddSimple("find-next", NewTabCallback(fn(t BrowserTab) void {
+            t.FindNext()
+        }))
+        self.AddSimple("find-previous", NewTabCallback(fn(t BrowserTab) void {
+            t.FindPrevious()
+        }))
+        self.AddSimple("zoom-in", NewTabCallback(fn(t BrowserTab) void {
+            t.ZoomStep(1)
+        }))
+        self.AddSimple("zoom-out", NewTabCallback(fn(t BrowserTab) void {
+            t.ZoomStep(-1)
+        }))
+        self.AddSimple("zoom-reset", NewTabCallback(fn(t BrowserTab) void {
+            t.ZoomStep(0)
+        }))
+        const owner7 = self.Clone()
+        self.AddPlain("bookmark", fn() void capture($owner7) { owner7.ToggleBookmark() })
+        const owner8 = self.Clone()
+        self.AddPlain("show-bookmarks", fn() void capture($owner8) {
+            owner8.OpenLibrary(AddressBookmarks())
+        })
+        const owner9 = self.Clone()
+        self.AddPlain("show-history", fn() void capture($owner9) {
+            owner9.OpenLibrary(AddressHistory())
+        })
+        const owner10 = self.Clone()
+        self.AddPlain("show-downloads", fn() void capture($owner10) {
+            owner10.OpenLibrary(AddressDownloads())
+        })
+        const owner11 = self.Clone()
+        self.AddSimple("reader", NewTabCallback(fn(t BrowserTab) void capture($owner11) {
+            t.ToggleReader()
+            if t.ReaderActive() && !owner11.Immersive() {
+                owner11.ApplyImmersive(true)
+            } else {
+                if !t.ReaderActive() && owner11.Immersive() && !owner11.base().Window.IsFullscreen() {
+                    owner11.ApplyImmersive(false)
+                }
+            }
+        }))
+        const owner12 = self.Clone()
+        self.AddPlain("reading-mode", fn() void capture($owner12) {
+            owner12.ApplyImmersive(!owner12.Immersive())
+        })
+        const filling = self.Clone()
+        self.AddPlain("fullscreen", fn() void capture($filling) { filling.base().ToggleFullscreen() })
+        const owner13 = self.Clone()
+        self.AddSimple("print", NewTabCallback(fn(t BrowserTab) void capture($owner13) {
+            owner13.App().PrintTab(owner13, t)
+        }))
+        self.AddSimple("sketch", NewTabCallback(fn(t BrowserTab) void {
+            const t2 = t.Clone()
+            fibers.Start(fn() void capture($t2) {
+                t2.ToggleSketch()
+            })
+        }))
+        const sharing = self.Clone()
+        self.AddSimple("share", NewTabCallback(fn(t BrowserTab) void capture($sharing) {
+            if AddressIsInternal(.Some(t.Uri())) return
+            var links = texts.NewList()
+            links.Append(t.Uri())
+            discard services.ShareUris(sharing.base().Window, links, t.DisplayTitle())
+        }))
+        const owner14 = self.Clone()
+        self.AddSimple("browse-together", NewTabCallback(fn(t BrowserTab) void capture($owner14) {
+            if AddressIsInternal(.Some(t.Uri())) || t.IsPrivate() || t.IsNewTab() {
+                owner14.base().AddLiveToast(sinty.NewLiveToast(Tr("Open a web page to browse it together")))
+                return
+            }
+            if t.Together().IsNull() {
+                owner14.AttachTogether(t, BrowseTogetherHost(t))
+            }
+            t.Together().Invite(t.base().AsWidget())
+        }))
+        self.AddSimple("stop-together", NewTabCallback(fn(t BrowserTab) void {
+            if !t.Together().IsNull() {
+                t.Together().Stop()
+            }
+        }))
+        const owner15 = self.Clone()
+        self.AddSimple("shared-note", NewTabCallback(fn(t BrowserTab) void capture($owner15) {
+            if t.Together().IsNull() {
+                owner15.base().AddLiveToast(sinty.NewLiveToast(Tr("Browse the page together first")))
+                return
+            }
+            owner15.AskSharedNote(t)
+        }))
+        const sending = self.Clone()
+        self.AddSimple("send-page", NewTabCallback(fn(t BrowserTab) void capture($sending) {
+            if AddressIsInternal(.Some(t.Uri())) || t.IsNewTab() return
+            const telling = sending.Clone()
+            collab.SendTo(t.base().AsWidget(), "Page", t.DisplayTitle(), BrowseTogetherPayloadFor(t), t.Uri(), collab.NewSent(fn(person collab.Person) void capture($telling) {
+                telling.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(Tr("Sent to %s"), person.Name())))
+            }))
+        }))
+        self.AddSimple("devtools", NewTabCallback(fn(t BrowserTab) void {
+            t.ShowInspector()
+        }))
+        self.AddSimple("inspect-element", NewTabCallback(fn(t BrowserTab) void {
+            t.InspectElement()
+        }))
+        self.AddSimple("mute-tab", NewTabCallback(fn(t BrowserTab) void {
+            t.ToggleMute()
+        }))
+        const owner16 = self.Clone()
+        self.AddSimple("pin-tab", NewTabCallback(fn(t BrowserTab) void capture($owner16) {
+            const tile = owner16.TileOf(t)
+            if !tile.IsNull() {
+                tile.SetPinned(t, !t.Pinned())
+            }
+            owner16.QueueSave()
+        }))
+        const owner17 = self.Clone()
+        self.AddSimple("group-tab", NewTabCallback(fn(t BrowserTab) void capture($owner17) {
+            owner17.AddToNewGroup(t)
+        }))
+        const owner18 = self.Clone()
+        self.AddPlain("rename-group", fn() void capture($owner18) { owner18.RenameCurrentGroup() })
+        const owner19 = self.Clone()
+        self.AddPlain("fill-password", fn() void capture($owner19) { owner19.FillPassword() })
+        const owner20 = self.Clone()
+        self.AddPlain("new-tile", fn() void capture($owner20) { owner20.NewTile() })
+        const owner21 = self.Clone()
+        self.AddPlain("split-right", fn() void capture($owner21) {
+            owner21.Split(sinty.TileZone.Right, .None, NoBrowserTab())
+        })
+        const owner22 = self.Clone()
+        self.AddPlain("split-down", fn() void capture($owner22) {
+            owner22.Split(sinty.TileZone.Bottom, .None, NoBrowserTab())
+        })
+        const owner23 = self.Clone()
+        self.AddPlain("close-tile", fn() void capture($owner23) { owner23.CloseTile() })
+        const owner24 = self.Clone()
+        self.AddPlain("detach-tile", fn() void capture($owner24) { owner24.DetachTile() })
+        const owner25 = self.Clone()
+        self.AddPlain("focus-left", fn() void capture($owner25) {
+            owner25.FocusDirection(.Left)
+        })
+        const owner26 = self.Clone()
+        self.AddPlain("focus-right", fn() void capture($owner26) {
+            owner26.FocusDirection(.Right)
+        })
+        const owner27 = self.Clone()
+        self.AddPlain("focus-up", fn() void capture($owner27) {
+            owner27.FocusDirection(.Up)
+        })
+        const owner28 = self.Clone()
+        self.AddPlain("focus-down", fn() void capture($owner28) {
+            owner28.FocusDirection(.Down)
+        })
+        const owner29 = self.Clone()
+        self.AddPlain("move-left", fn() void capture($owner29) {
+            owner29.MoveDirection(.Left)
+        })
+        const owner30 = self.Clone()
+        self.AddPlain("move-right", fn() void capture($owner30) {
+            owner30.MoveDirection(.Right)
+        })
+        const owner31 = self.Clone()
+        self.AddPlain("move-up", fn() void capture($owner31) {
+            owner31.MoveDirection(.Up)
+        })
+        const owner32 = self.Clone()
+        self.AddPlain("move-down", fn() void capture($owner32) {
+            owner32.MoveDirection(.Down)
+        })
+        const owner33 = self.Clone()
+        self.AddPlain("next-tab", fn() void capture($owner33) {
+            owner33.CycleTab(1)
+        })
+        const owner34 = self.Clone()
+        self.AddPlain("previous-tab", fn() void capture($owner34) {
+            owner34.CycleTab(-1)
+        })
+        const owner35 = self.Clone()
+        self.AddPlain("search-tabs", fn() void capture($owner35) { owner35.OpenTabSearch() })
+        const reopenClosed = sit.NewSimpleAction("reopen-closed", .Some("i"))
+        const owner36 = self.Clone()
+        const chosen = fn(p appcore.Variant) void capture($owner36) {
+            const n = p.GetInt32()
+            if !owner36.IsPrivate() && n >= 0 && n < owner36.Services().Closed().Size() {
+                owner36.Reopen(owner36.Services().Closed().At(n))
+            }
+        }
+        discard reopenClosed.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
+        reopenClosed.SetEnabled(!self.IsPrivate())
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(reopenClosed)
+        const owner37 = self.Clone()
+        self.AddPlain("install-webapp", fn() void capture($owner37) {
+            const tab = owner37.CurrentTab()
+            if !tab.IsNull() {
+                WebAppsInstallDialog(owner37, tab)
+            }
+        })
+        const owner38 = self.Clone()
+        self.AddPlain("close", fn() void capture($owner38) {
+            owner38.base().Window.Close()
+        })
+        const selectValue = sit.NewSimpleAction("select-tab", .Some("i"))
+        const owner39 = self.Clone()
+        const chosen2 = fn(p appcore.Variant) void capture($owner39) {
+            owner39.SelectIndex(p.GetInt32())
+        }
+        discard selectValue.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(givenVariant(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(selectValue)
+        const linkTab = sit.NewSimpleAction("open-link-tab", .Some("s"))
+        const owner40 = self.Clone()
+        const chosen3 = fn(p appcore.Variant) void capture($owner40) {
+            owner40.OpenFrom(owner40.CurrentTab(), p.GetString(), TabOpen.Background)
+        }
+        discard linkTab.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(givenVariant(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(linkTab)
+        const linkTile = sit.NewSimpleAction("open-link-tile", .Some("s"))
+        const owner41 = self.Clone()
+        const chosen4 = fn(p appcore.Variant) void capture($owner41) {
+            owner41.Split(sinty.TileZone.Right, .Some(p.GetString()), NoBrowserTab())
+        }
+        discard linkTile.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(givenVariant(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(linkTile)
+        const vertical = sit.NewSimpleActionStateful("vertical-tabs", .None, appcore.VariantBoolean(self.VerticalTabs()).Value())
+        const owner42 = self.Clone()
+        const chosen5 = fn(parameter appcore.Variant) void capture($owner42) {
+            discard owner42.Services().Settings().SetString("tabs-layout", "horizontal" if owner42.VerticalTabs() else "vertical")
+        }
+        discard vertical.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen5) { chosen5(givenVariant(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(vertical)
+        self.SetEnabled("reopen-tab", !self.Services().Closed().IsEmpty() && !self.IsPrivate())
+    }
+
+    fn QueueSave(self) void {
+        if self.IsPrivate() || !self.Webapp().IsNull() return
+        if self.SaveSource() != 0 return
+        const owner = self.Clone()
+        self.SetSaveSource(sit.AddTimeout(0, 600, fn() bool capture($owner) {
+            owner.SetSaveSource(0)
+            owner.EmitSessionChanged()
+            return false
+        }))
+    }
+
+    fn WriteSession(self, builder jsondoc.Builder) void {
+        builder.BeginObject()
+        builder.SetMemberName("tiles")
+        builder.BeginArray()
+        for tile in self.TilesInOrder().Items() {
+            builder.BeginObject()
+            builder.SetMemberName("id")
+            builder.AddStringValue(tile.TileId())
+            builder.SetMemberName("active")
+            builder.AddIntValue(i64.From(tile.Tabs().IndexOf(tile.Active())) if !tile.Active().IsNull() else 0)
+            builder.SetMemberName("focused")
+            builder.AddBooleanValue(tile.Same(self.FocusedTile()))
+            builder.SetMemberName("tabs")
+            builder.BeginArray()
+            for tab in tile.Tabs().Items() {
+                builder.BeginObject()
+                builder.SetMemberName("id")
+                builder.AddStringValue(tab.TabId())
+                builder.SetMemberName("url")
+                builder.AddStringValue(cells.Or(tab.SessionUri(), ""))
+                builder.SetMemberName("title")
+                builder.AddStringValue(tab.Title())
+                builder.SetMemberName("pinned")
+                builder.AddBooleanValue(tab.Pinned())
+                builder.SetMemberName("group")
+                builder.AddStringValue(tab.GroupId())
+                builder.EndObject()
+            }
+            builder.EndArray()
+            builder.EndObject()
+        }
+        builder.EndArray()
+        builder.SetMemberName("layout")
+        builder.AddValue(appcore.TileTreeNode(self.Tree()))
+        builder.SetMemberName("groups")
+        builder.BeginArray()
+        for g in self.Groups().Values().Items() {
+            builder.BeginObject()
+            builder.SetMemberName("id")
+            builder.AddStringValue(g.IdValue())
+            builder.SetMemberName("name")
+            builder.AddStringValue(g.Name())
+            builder.SetMemberName("color")
+            builder.AddStringValue(g.Color())
+            builder.EndObject()
+        }
+        builder.EndArray()
+        builder.EndObject()
+    }
+
+    fn RestoreSession(self, saved jsondoc.Object) bool {
+        if saved.HasMember("groups") {
+            const list = saved.GetArrayMember("groups")
+            var i u32 = 0
+            while i < list.GetLength() {
+                const g = list.GetObjectElement(i)
+                if g.IsNull() || !g.HasMember("id") {
+                    i = values.AddU32(i, 1)
+                    continue
+                }
+                const id = g.GetStringMember("id")
+                self.Groups().Set(strings.Copy(id), NewTabGroup(id, g.GetStringMemberWithDefault("name", Tr("Group")), g.GetStringMemberWithDefault("color", TabGroupColors().At(0))))
+                self.SetGroupCounter(self.GroupCounter() + 1)
+                i = values.AddU32(i, 1)
+            }
+        }
+        if !saved.HasMember("tiles") return false
+        const savedTiles = saved.GetArrayMember("tiles")
+        var ids = cells.Texts()
+        var toFocus = NoBrowserTile()
+        var i u32 = 0
+        while i < savedTiles.GetLength() {
+            const st = savedTiles.GetObjectElement(i)
+            if st.IsNull() || !st.HasMember("tabs") {
+                i = values.AddU32(i, 1)
+                continue
+            }
+            const tile = self.CreateTile(.Some(st.GetStringMemberWithDefault("id", values.NewUuid())))
+            const savedTabs = st.GetArrayMember("tabs")
+            var j u32 = 0
+            while j < savedTabs.GetLength() {
+                const s = savedTabs.GetObjectElement(j)
+                if s.IsNull() {
+                    j = values.AddU32(j, 1)
+                    continue
+                }
+                const u = s.GetStringMemberWithDefault("url", "")
+                if u == "" {
+                    j = values.AddU32(j, 1)
+                    continue
+                }
+                const tid = s.GetStringMemberWithDefault("id", "")
+                const tab = NewBrowserTab(self.Services(), self.Profile(), .None, .None, false, .Some(strings.Copy(tid)) if tid != "" && self.FindTab(tid).IsNull() else .None)
+                tab.Restore(u, s.GetStringMemberWithDefault("title", ""))
+                tab.SetPinned(s.GetBooleanMemberWithDefault("pinned", false))
+                const gid = s.GetStringMemberWithDefault("group", "")
+                tab.SetGroupId(strings.Copy(gid) if self.Groups().Has(gid) else "")
+                self.ConnectTab(tab)
+                tile.AddTab(tab, -1, false)
+                j = values.AddU32(j, 1)
+            }
+            if tile.Tabs().IsEmpty() {
+                discard self.Tiles().Unset(tile.TileId())
+                i = values.AddU32(i, 1)
+                continue
+            }
+            const active = values.IntOfI64(st.GetIntMemberWithDefault("active", 0))
+            tile.Select(tile.Tabs().At(numeric.ClampInt(active, 0, tile.Tabs().Size() - 1)))
+            ids.Add(tile.TileId())
+            if st.GetBooleanMemberWithDefault("focused", false) {
+                toFocus = tile.Clone()
+            }
+            i = values.AddU32(i, 1)
+        }
+        if ids.Size() == 0 return false
+        const restored Option<sinty.TileTree> = appcore.TileTreeFromNode(saved.GetMember("layout"), ids) if saved.HasMember("layout") else .None
+        match restored {
+            Some(tree): self.SetTree(tree)
+            None: {
+                for id in ids.Items() { self.addToTree(id) }
+            }
+        }
+        self.RebuildLayout()
+        const found = toFocus.Clone()
+        self.FocusTile(found.Clone() if !found.IsNull() else values.ValueOr<BrowserTile>(self.Tiles().Get(ids.At(0)), NoBrowserTile()))
+        self.PruneGroups()
+        for t in self.Tiles().Values().Items() {
+            t.SyncAll()
+        }
+        self.UpdateCounts()
+        return true
+    }
+
+    fn StartBlank(self) void {
+        discard self.AddTab(.Some(AddressNewTab()), NoBrowserTile(), -1, true)
+    }
+
+    fn SaveMigration(self) appcore.Variant {
+        const builder = jsondoc.NewBuilder()
+        self.WriteSession(builder)
+        const generator = jsondoc.NewGenerator()
+        generator.SetRoot(builder.GetRoot())
+        const d = appcore.NewVariantDict(appcore.NoVariant())
+        d.InsertValue("private", appcore.VariantBoolean(self.IsPrivate()))
+        d.InsertValue("immersive", appcore.VariantBoolean(self.Immersive() && !self.Kiosk()))
+        d.InsertValue("session", appcore.VariantString(generator.ToData()))
+        var loaded = cells.Texts()
+        for tile in self.TilesInOrder().Items() {
+            for tab in tile.Tabs().Items() {
+                if tab.Materialized() {
+                    loaded.Add(tab.TabId())
+                }
+            }
+        }
+        d.InsertValue("loaded", appcore.VariantStrv(loaded))
+        return d.End()
+    }
+
+    fn RestoreMigration(self, data appcore.Variant) bool {
+        const d = appcore.NewVariantDict(data)
+        const text = d.LookupValue("session", "s")
+        if text.IsNull() return false
+        const parser = jsondoc.NewParser()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = parser.LoadFromData(text.GetString()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                return false
+            }
+            None: {}
+        }
+        const root = parser.GetRoot()
+        if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object || !self.RestoreSession(root.GetObject()) return false
+        const loaded = d.LookupValue("loaded", "as")
+        if !loaded.IsNull() {
+            for id in loaded.GetStrv().Items() {
+                const tab = self.FindTab(id)
+                if !tab.IsNull() {
+                    tab.Materialize()
+                }
+            }
+        }
+        const reading = d.LookupValue("immersive", "b")
+        if !reading.IsNull() && reading.GetBoolean() {
+            self.ApplyImmersive(true)
+        }
+        return true
+    }
+}
+
+fn NoBrowserWindow() BrowserWindow { BrowserWindow { native = .None cell = cells.NullCell<browserWindowData>() } }
+
+fn browserWindowFields() browserWindowData {
+
+    browserWindowData {
+        app = NoBrowserApp().Weak()
+        tree = sinty.NewTileTree()
+        paneds = cells.NewList<sit.Paned>(fn(value sit.Paned) sit.Paned { value }, fn(left sit.Paned, right sit.Paned) bool { sameWidget(left, right) })
+        tiles = cells.TextMap<BrowserTile>(fn(value BrowserTile) BrowserTile { value.Clone() })
+        groups = cells.TextMap<TabGroup>(fn(value TabGroup) TabGroup { value.Clone() })
+        focusedTile = NoBrowserTile()
+        pageRoot = .None
+        tilesBox = .None
+        url = NoUrlBubble()
+        backBubble = .None
+        forwardBubble = .None
+        reloadBubble = .None
+        downloadsBubble = .None
+        extensionsBubble = .None
+        extensionsPopover = NoExtensionsPopover()
+        openInBrowser = .None
+        rootOverlay = .None
+        tabSearch = .None
+        downloadsPopover = .None
+        tabSidebar = .None
+        sidebarSource = 0
+        saveSource = 0
+        immersive = false
+        webFullscreen = false
+        verticalTabs = false
+        groupCounter = 0
+        passwordOrigin = ""
+        passwordKnown = false
+        passwordLookup = 0
+        closing = cells.NewSet<BrowserTab>(fn(value BrowserTab) BrowserTab { value.Clone() }, fn(left BrowserTab, right BrowserTab) bool { left.Same(right) }, fn(value BrowserTab) u64 { value.Id() })
+        services = NoServices()
+        profile = NoProfile()
+        isPrivate = false
+        webapp = NoWebAppInfo()
+        kiosk = false
+        sessionChangedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshBrowserWindow(app BrowserApp) BrowserWindow {
+    const base = app.Host().NewWindow("", 1180, 800)
+    BrowserWindow { native = .Some(base) cell = cells.NewCell(browserWindowFields()) }
+}
+
+fn panedSpan(paned sit.Paned, horizontal bool) i32 { paned.GetWidth() if horizontal else paned.GetHeight() }
+
+fn NewBrowserWindow(app BrowserApp, servicesValue Services, isPrivate bool, webapp WebAppInfo) BrowserWindow {
+    const made = freshBrowserWindow(app)
+    made.SetApp(app)
+    made.SetServices(servicesValue.Clone())
+    made.SetIsPrivate(isPrivate)
+    made.SetWebapp(webapp.Clone())
+    made.SetProfile(servicesValue.MainProfile() if !webapp.IsNull() else (servicesValue.AcquirePrivate() if isPrivate else servicesValue.MainProfile()))
+    const owner = made.Clone()
+    discard made.base().OnFormFactorChanged(fn(previous sinty.FormFactorKind) void capture($owner) {
+        owner.RebuildLayout()
+    })
+    made.base().SetTitle(webapp.Name() if !webapp.IsNull() else (Tr("Private Browsing") if isPrivate else Tr("Browser")))
+    made.base().Window.AddCssClass("browser-window")
+    if isPrivate {
+        made.base().Window.AddCssClass("private")
+    }
+    if !webapp.IsNull() {
+        made.base().Window.AddCssClass("webapp")
+        made.base().SetTvHeadHidden(true)
+    }
+    const owner2 = made.Clone()
+    made.SetBackBubble(made.base().AddBubbleIcon("go-previous-symbolic", Tr("Back"), fn() void capture($owner2) {
+        owner2.CurrentTabDo(NewTabCallback(fn(t BrowserTab) void {
+            t.GoBack()
+        }))
+    }))
+    const owner3 = made.Clone()
+    made.SetForwardBubble(made.base().AddBubbleIcon("go-next-symbolic", Tr("Forward"), fn() void capture($owner3) {
+        owner3.CurrentTabDo(NewTabCallback(fn(t BrowserTab) void {
+            t.GoForward()
+        }))
+    }))
+    const owner4 = made.Clone()
+    made.SetReloadBubble(made.base().AddBubbleIcon("view-refresh-symbolic", Tr("Reload"), fn() void capture($owner4) {
+        const tab = owner4.CurrentTab()
+        if tab.IsNull() return
+        if tab.Loading() {
+            tab.Stop()
+        } else {
+            tab.Reload(false)
+        }
+    }))
+    made.base().SetBubblePriority(made.BackBubble(), 30)
+    made.base().SetBubblePriority(made.ReloadBubble(), 20)
+    made.SetUrl(NewUrlBubble(servicesValue))
+    made.Url().SetIsPrivate(isPrivate)
+    const owner5 = made.Clone()
+    discard made.Url().OnActivated(fn(u String, mode TabOpen) void capture($owner5) {
+        owner5.Open(u, mode)
+    })
+    const owner6 = made.Clone()
+    discard made.Url().OnSwitchToTab(fn(id String) void capture($owner6) {
+        const tab = owner6.FindTab(id)
+        if !tab.IsNull() {
+            owner6.FocusTab(tab)
+        }
+    })
+    const owner7 = made.Clone()
+    discard made.Url().OnEscaped(fn() void capture($owner7) {
+        owner7.CurrentTabDo(NewTabCallback(fn(t BrowserTab) void {
+            t.FocusPage()
+        }))
+    })
+    const owner8 = made.Clone()
+    made.Url().SetTabMatcher(NewTabMatcher(fn(value1 String) cells.List<Suggestion> capture($owner8) { owner8.MatchTabs(value1) }))
+    const owner9 = made.Clone()
+    discard made.Url().SecurityButton().OnClicked(fn() void capture($owner9) { discard owner9.ShowSitePopover() })
+    const owner10 = made.Clone()
+    discard made.Url().ReaderButton().OnClicked(fn() void capture($owner10) {
+        owner10.CurrentTabDo(NewTabCallback(fn(t BrowserTab) void {
+            t.ToggleReader()
+        }))
+    })
+    const owner11 = made.Clone()
+    discard made.Url().SketchButton().OnClicked(fn() void capture($owner11) {
+        owner11.CurrentTabDo(NewTabCallback(fn(t BrowserTab) void {
+            const t2 = t.Clone()
+            fibers.Start(fn() void capture($t2) {
+                t2.ToggleSketch()
+            })
+        }))
+    })
+    const owner12 = made.Clone()
+    discard made.Url().BookmarkButton().OnClicked(fn() void capture($owner12) { discard owner12.ToggleBookmark() })
+    const owner13 = made.Clone()
+    discard made.Url().ZoomButton().OnClicked(fn() void capture($owner13) {
+        owner13.CurrentTabDo(NewTabCallback(fn(t BrowserTab) void {
+            t.ZoomStep(0)
+        }))
+    })
+    const owner14 = made.Clone()
+    discard made.Url().PasswordButton().OnClicked(fn() void capture($owner14) {
+        owner14.FillPassword()
+    })
+    made.base().AddBubbleWidget(made.Url().base())
+    made.base().SetBubblePriority(made.Url().base(), sinty.BubblePriorityPinned())
+    if !webapp.IsNull() {
+        const owner15 = made.Clone()
+        made.SetOpenInBrowser(.Some(made.base().AddBubbleIcon("web-browser-symbolic", Tr("Open in Browser"), fn() void capture($owner15) {
+            const tab = owner15.CurrentTab()
+            if !tab.IsNull() && !AddressIsInternal(.Some(tab.Uri())) {
+                owner15.App().OpenInMainBrowser(tab.Uri())
+            }
+        })))
+    }
+    if !isPrivate && webapp.IsNull() {
+        const owner15 = made.Clone()
+        made.SetExtensionsBubble(.Some(made.base().AddBubbleIcon("application-x-addon-symbolic", Tr("Extensions"), fn() void capture($owner15) { discard owner15.ShowExtensionsPopover() })))
+        const owner16 = made.Clone()
+        discard servicesValue.ExtensionManager().OnChanged(fn() void capture($owner16) { discard owner16.SyncExtensions() })
+        const owner17 = made.Clone()
+        discard servicesValue.Extensions().OnActionChanged(fn(id String) void capture($owner17) {
+            owner17.SyncExtensions()
+        })
+        const owner18 = made.Clone()
+        discard servicesValue.Extensions().OnPopupRequested(fn(value1 String) void capture($owner18) { discard owner18.ShowExtensionPopup(value1) })
+        made.SyncExtensions()
+    }
+    const owner15 = made.Clone()
+    made.SetDownloadsBubble(made.base().AddBubbleIcon("folder-download-symbolic", Tr("Downloads"), fn() void capture($owner15) { discard owner15.ShowDownloadsPopover() }))
+    made.DownloadsBubble().SetVisible(false)
+    made.DownloadsBubble().AddCssClass("browser-downloads-bubble")
+    const owner16 = made.Clone()
+    discard servicesValue.Downloads().OnChanged(fn() void capture($owner16) { discard owner16.SyncDownloads() })
+    const owner17 = made.Clone()
+    discard servicesValue.Downloads().OnStarted(fn(item DownloadItem) void capture($owner17) {
+        if !owner17.base().Window.IsActive() return
+        owner17.DownloadsBubble().SetVisible(true)
+        discard sinty.Reveal(owner17.DownloadsBubble(), sinty.Preset.Fade, 0)
+    })
+    const owner18 = made.Clone()
+    discard servicesValue.Downloads().OnCompleted(fn(value1 DownloadItem) void capture($owner18) { discard owner18.OnDownloadCompleted(value1) })
+    made.SetPageRoot(sit.NewBox(sit.Orientation.Vertical, 0))
+    made.PageRoot().AddCssClass("browser-root")
+    made.SetTilesBox(sit.NewBox(sit.Orientation.Horizontal, 0))
+    made.TilesBox().SetHexpand(true)
+    made.TilesBox().SetVexpand(true)
+    made.TilesBox().AddCssClass("browser-tiles")
+    made.PageRoot().Append(made.TilesBox())
+    made.SetRootOverlay(sit.NewOverlay())
+    made.RootOverlay().SetChild(made.PageRoot())
+    made.base().SetContent(made.RootOverlay())
+    sinty.ApplyViewEdge(made.PageRoot())
+    made.SetVerticalTabs(webapp.IsNull() && servicesValue.Settings().GetString("tabs-layout") == "vertical")
+    if made.VerticalTabs() {
+        made.EnsureSidebar()
+    }
+    const owner19 = made.Clone()
+    const servicesValue2 = servicesValue.Clone()
+    discard servicesValue.Settings().OnChanged("tabs-layout", fn(key String) void capture($owner19, $servicesValue2) {
+        owner19.ApplyVerticalTabs(servicesValue2.Settings().GetString("tabs-layout") == "vertical")
+    })
+    const owner20 = made.Clone()
+    const servicesValue3 = servicesValue.Clone()
+    discard servicesValue.OnClosedChanged(fn() void capture($owner20, $servicesValue3, isPrivate) {
+        const actionValue = values.Must(owner20.base().Window.AsApplicationWindow()).LookupAction("reopen-tab")
+        if !actionValue.IsNone() {
+            values.Must(actionValue).SetEnabled(!servicesValue3.Closed().IsEmpty() && !isPrivate)
+        }
+    })
+    const owner21 = made.Clone()
+    discard servicesValue.Store().OnBookmarksChanged(fn() void capture($owner21) {
+        owner21.SyncBubbles()
+    })
+    made.InstallActions()
+    const keys = sit.NewEventControllerKey()
+    keys.SetPropagationPhase(sit.PropagationPhase.Capture)
+    const owner22 = made.Clone()
+    discard keys.OnKeyPressed(fn(value1 u32, value2 u32, value3 u32) bool capture($owner22) { owner22.OnKey(value1, value2, value3) })
+    made.base().Window.AddController(keys)
+    const owner23 = made.Clone()
+    discard made.base().Window.OnNotify("fullscreened", fn() void capture($owner23) {
+        if !owner23.base().Window.IsFullscreen() && owner23.Kiosk() {
+            owner23.base().Window.Fullscreen()
+            return
+        }
+        if !owner23.base().Window.IsFullscreen() && owner23.Immersive() && !owner23.WebFullscreen() {
+            owner23.ApplyImmersive(false)
+        }
+    })
+    const webapp2 = webapp.Clone()
+    const owner24 = made.Clone()
+    const servicesValue4 = servicesValue.Clone()
+    discard made.base().Window.OnCloseRequest(fn() bool capture(isPrivate, $webapp2, $owner24, $servicesValue4) {
+        if !isPrivate && webapp2.IsNull() {
+            owner24.App().SaveSession()
+        }
+        if isPrivate {
+            servicesValue4.ReleasePrivate()
+        }
+        return false
+    })
+    made
+}

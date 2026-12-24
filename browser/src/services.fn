@@ -1,0 +1,222 @@
+package browser
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.values
+import std.text as strings
+
+struct closedTabData {
+    url String
+    title String
+    pinned bool
+}
+
+struct ClosedTab implements cells.Handle<ClosedTab> {
+    cell cells.Cell<closedTabData>
+
+    fn Clone(self) ClosedTab { ClosedTab { cell = self.cell.Clone() } }
+
+    fn Same(self, other ClosedTab) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Url(self) String { cells.Read(self.cell, fn(data closedTabData) String { strings.Copy(data.url) }) }
+
+    fn SetUrl(self, value String) void { self.cell.Edit(fn(&data closedTabData) void capture(value) { data.url = strings.Copy(value) }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data closedTabData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data closedTabData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Pinned(self) bool { cells.Read(self.cell, fn(data closedTabData) bool { data.pinned }) }
+
+    fn SetPinned(self, value bool) void { self.cell.Edit(fn(&data closedTabData) void capture(value) { data.pinned = value }) }
+}
+
+fn NoClosedTab() ClosedTab { ClosedTab { cell = cells.NullCell<closedTabData>() } }
+
+fn closedTabFields() closedTabData {
+
+    closedTabData {
+        url = ""
+        title = ""
+        pinned = false
+    }
+}
+
+fn freshClosedTab() ClosedTab {
+
+    ClosedTab { cell = cells.NewCell(closedTabFields()) }
+}
+
+fn NewClosedTab(url String, title String, pinned bool) ClosedTab {
+    const made = freshClosedTab()
+    made.SetUrl(strings.Copy(url))
+    made.SetTitle(strings.Copy(title))
+    made.SetPinned(pinned)
+    made
+}
+
+struct servicesData {
+    closed cells.List<ClosedTab>
+    privateProfile Profile
+    privateUsers i32
+    settings appcore.Settings
+    store Store
+    blocker ContentBlocker
+    downloads Downloads
+    mainProfile Profile
+    extensionManager ExtensionManager
+    extensions ExtensionHost
+    closedChangedEvent cells.Signal<bool>
+}
+
+struct Services implements cells.Handle<Services> {
+    cell cells.Cell<servicesData>
+
+    fn Clone(self) Services { Services { cell = self.cell.Clone() } }
+
+    fn Same(self, other Services) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Closed(self) cells.List<ClosedTab> { cells.Read(self.cell, fn(data servicesData) cells.List<ClosedTab> { data.closed.Clone() }) }
+
+    fn SetClosed(self, value cells.List<ClosedTab>) void { self.cell.Edit(fn(&data servicesData) void capture(value) { data.closed = value.Clone() }) }
+
+    fn PrivateProfile(self) Profile { cells.Read(self.cell, fn(data servicesData) Profile { data.privateProfile.Clone() }) }
+
+    fn SetPrivateProfile(self, value Profile) void { self.cell.Edit(fn(&data servicesData) void capture(value) { data.privateProfile = value.Clone() }) }
+
+    fn PrivateUsers(self) i32 { cells.Read(self.cell, fn(data servicesData) i32 { data.privateUsers }) }
+
+    fn SetPrivateUsers(self, value i32) void { self.cell.Edit(fn(&data servicesData) void capture(value) { data.privateUsers = value }) }
+
+    fn Settings(self) appcore.Settings { cells.Read(self.cell, fn(data servicesData) appcore.Settings { data.settings.Clone() }) }
+
+    fn SetSettings(self, value appcore.Settings) void { self.cell.Edit(fn(&data servicesData) void capture(value) { data.settings = value.Clone() }) }
+
+    fn Store(self) Store { cells.Read(self.cell, fn(data servicesData) Store { data.store.Clone() }) }
+
+    fn SetStore(self, value Store) void { self.cell.Edit(fn(&data servicesData) void capture(value) { data.store = value.Clone() }) }
+
+    fn Blocker(self) ContentBlocker { cells.Read(self.cell, fn(data servicesData) ContentBlocker { data.blocker.Clone() }) }
+
+    fn SetBlocker(self, value ContentBlocker) void { self.cell.Edit(fn(&data servicesData) void capture(value) { data.blocker = value.Clone() }) }
+
+    fn Downloads(self) Downloads { cells.Read(self.cell, fn(data servicesData) Downloads { data.downloads.Clone() }) }
+
+    fn SetDownloads(self, value Downloads) void { self.cell.Edit(fn(&data servicesData) void capture(value) { data.downloads = value.Clone() }) }
+
+    fn MainProfile(self) Profile { cells.Read(self.cell, fn(data servicesData) Profile { data.mainProfile.Clone() }) }
+
+    fn SetMainProfile(self, value Profile) void { self.cell.Edit(fn(&data servicesData) void capture(value) { data.mainProfile = value.Clone() }) }
+
+    fn ExtensionManager(self) ExtensionManager { cells.Read(self.cell, fn(data servicesData) ExtensionManager { data.extensionManager.Clone() }) }
+
+    fn SetExtensionManager(self, value ExtensionManager) void { self.cell.Edit(fn(&data servicesData) void capture(value) { data.extensionManager = value.Clone() }) }
+
+    fn Extensions(self) ExtensionHost { cells.Read(self.cell, fn(data servicesData) ExtensionHost { data.extensions.Clone() }) }
+
+    fn SetExtensions(self, value ExtensionHost) void { self.cell.Edit(fn(&data servicesData) void capture(value) { data.extensions = value.Clone() }) }
+
+    fn OnClosedChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data servicesData) cells.Signal<bool> { data.closedChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitClosedChanged(self) void { cells.Read(self.cell, fn(data servicesData) cells.Signal<bool> { data.closedChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetClosedChanged(self, id u64) void { cells.Read(self.cell, fn(data servicesData) cells.Signal<bool> { data.closedChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data servicesData) cells.Signal<bool> { data.closedChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn AcquirePrivate(self) Profile {
+        if self.PrivateProfile().IsNull() {
+            self.SetPrivateProfile(NewProfile("private", true, self.Store(), self.Settings(), false))
+            self.Downloads().Watch(self.PrivateProfile().Session(), false)
+        }
+        self.SetPrivateUsers(self.PrivateUsers() + 1)
+        return self.PrivateProfile()
+    }
+
+    fn ReleasePrivate(self) void {
+        if self.PrivateUsers() > 0 {
+            self.SetPrivateUsers(self.PrivateUsers() - 1)
+        }
+        if self.PrivateUsers() == 0 {
+            self.SetPrivateProfile(NoProfile())
+        }
+    }
+
+    fn Engine(self) SearchEngine {
+        return SearchEngineLookup(self.Settings().GetString("search-engine"), self.Settings().GetString("custom-search-url"), self.Settings().GetString("custom-suggest-url"))
+    }
+
+    fn RememberClosed(self, url String, title String, pinned bool) void {
+        if url == "" || url == AddressNewTab() return
+        self.Closed().Insert(0, NewClosedTab(url, title, pinned))
+        while self.Closed().Size() > 25 {
+            discard self.Closed().RemoveAt(self.Closed().Size() - 1)
+        }
+        self.EmitClosedChanged()
+    }
+
+    fn PopClosed(self) ClosedTab {
+        if self.Closed().IsEmpty() return NoClosedTab()
+        const tab = self.Closed().RemoveAt(0)
+        self.EmitClosedChanged()
+        return tab
+    }
+}
+
+fn NoServices() Services { Services { cell = cells.NullCell<servicesData>() } }
+
+fn servicesFields() servicesData {
+
+    servicesData {
+        closed = cells.Handles<ClosedTab>()
+        privateProfile = NoProfile()
+        privateUsers = 0
+        settings = appcore.NoSettings()
+        store = NoStore()
+        blocker = NoContentBlocker()
+        downloads = NoDownloads()
+        mainProfile = NoProfile()
+        extensionManager = NoExtensionManager()
+        extensions = NoExtensionHost()
+        closedChangedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshServices() Services {
+
+    Services { cell = cells.NewCell(servicesFields()) }
+}
+
+fn NewServices(settings appcore.Settings, profileId String, automation bool) Services {
+    const made = freshServices()
+    made.SetSettings(settings.Clone())
+    var dir = values.JoinPath([values.UserDataDirectory(), "singularity", "browser"])
+    if profileId != "default" {
+        dir = values.JoinPath([strings.Copy(dir), "profiles", strings.Copy(profileId)])
+    }
+    made.SetStore(NewStore(.Some(values.JoinPath([strings.Copy(dir), "browser.db"])), false))
+    made.SetBlocker(NewContentBlocker(settings))
+    made.SetDownloads(NewDownloads(made.Store()))
+    made.SetMainProfile(NewProfile("automation" if automation else strings.Copy(profileId), false, made.Store(), settings, automation))
+    made.Downloads().Watch(made.MainProfile().Session(), true)
+    made.SetExtensionManager(NewExtensionManager(values.JoinPath([strings.Copy(dir), "extensions"])))
+    made.ExtensionManager().SetUserAgent("Singularity-Browser/" + Version())
+    made.SetExtensions(NewExtensionHost(made.ExtensionManager(), made.MainProfile()))
+    made
+}
+
+fn ServicesAccentHex() String {
+    const hex = sinty.CurrentAccentHex()
+    return strings.Copy(hex) if hex != "" else "#3584e4"
+}

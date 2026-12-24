@@ -1,0 +1,379 @@
+package browser
+
+import sinty
+import sinty.cells
+import sinty.collab
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.values
+import sit
+import std.text as strings
+
+struct browseTogetherData {
+    tab weakBrowserTab
+    record collab.Record
+    page collab.Document
+    notes collab.Document
+    form collab.Document
+    positions cells.Map<String, f64>
+    places cells.Map<String, String>
+    pageReady bool
+    session collab.Session
+    following String
+    peopleChangedEvent cells.Signal<bool>
+    endedEvent cells.Signal<bool>
+    messageEvent cells.Signal<String>
+}
+
+/// One page several people read at once: its address, its fields and its notes.
+struct BrowseTogether implements cells.Handle<BrowseTogether> {
+    cell cells.Cell<browseTogetherData>
+
+    fn Clone(self) BrowseTogether { BrowseTogether { cell = self.cell.Clone() } }
+
+    fn Same(self, other BrowseTogether) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Tab(self) BrowserTab { cells.Read(self.cell, fn(data browseTogetherData) BrowserTab { data.tab.Get() }) }
+
+    fn record(self) collab.Record { cells.Read(self.cell, fn(data browseTogetherData) collab.Record { data.record.Clone() }) }
+
+    fn page(self) collab.Document { cells.Read(self.cell, fn(data browseTogetherData) collab.Document { data.page.Clone() }) }
+
+    fn notes(self) collab.Document { cells.Read(self.cell, fn(data browseTogetherData) collab.Document { data.notes.Clone() }) }
+
+    fn form(self) collab.Document { cells.Read(self.cell, fn(data browseTogetherData) collab.Document { data.form.Clone() }) }
+
+    fn positions(self) cells.Map<String, f64> { cells.Read(self.cell, fn(data browseTogetherData) cells.Map<String, f64> { data.positions.Clone() }) }
+
+    fn places(self) cells.Map<String, String> { cells.Read(self.cell, fn(data browseTogetherData) cells.Map<String, String> { data.places.Clone() }) }
+
+    fn PageReady(self) bool { cells.Read(self.cell, fn(data browseTogetherData) bool { data.pageReady }) }
+
+    fn SetPageReady(self, value bool) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.pageReady = value }) }
+
+    fn Session(self) collab.Session { cells.Read(self.cell, fn(data browseTogetherData) collab.Session { data.session.Clone() }) }
+
+    fn Following(self) String { cells.Read(self.cell, fn(data browseTogetherData) String { strings.Copy(data.following) }) }
+
+    fn SetFollowing(self, value String) void { self.cell.Edit(fn(&data browseTogetherData) void capture(value) { data.following = strings.Copy(value) }) }
+
+    fn peopleChanged(self) cells.Signal<bool> { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<bool> { data.peopleChangedEvent.Clone() }) }
+
+    fn ended(self) cells.Signal<bool> { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<bool> { data.endedEvent.Clone() }) }
+
+    fn message(self) cells.Signal<String> { cells.Read(self.cell, fn(data browseTogetherData) cells.Signal<String> { data.messageEvent.Clone() }) }
+
+    fn OnPeopleChanged(self, $handler fn() void) u64 { self.peopleChanged().Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn OnEnded(self, $handler fn() void) u64 { self.ended().Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn OnMessage(self, $handler fn(String) void) u64 { self.message().Connect($handler) }
+
+    fn EmitMessage(self, text String) void { self.message().Emit(text) }
+
+    fn People(self) cells.List<String> { self.Session().People() }
+
+    fn Invite(self, anchor sit.WidgetRef) void {
+        const owner = self.Clone()
+        self.Session().PickAndShare(anchor, collab.NewPersonPicked(fn(person collab.Person) void capture($owner) {
+            owner.EmitMessage(i18n.Fill1(Tr("Invitation sent to %s"), person.Name()))
+        }))
+    }
+
+    fn Stop(self) void {
+        self.Run("window.__sintyTogether.stop()")
+        const session = self.Session()
+        fibers.Start(fn() void capture($session) { session.Stop() })
+    }
+
+    fn Follow(self, name String) void {
+        self.SetFollowing("" if self.Following() == name else strings.Copy(name))
+        const followed = self.Following()
+        if followed == "" || !self.positions().Has(followed) return
+        const url = cells.OrEmpty(self.places().Get(followed))
+        if BrowseTogetherIsWeb(.Some(strings.Copy(url))) && url != self.Tab().Uri() {
+            self.Tab().Load(url)
+            return
+        }
+        self.scrollTo(followed)
+    }
+
+    fn scrollTo(self, name String) void {
+        self.Run("window.__sintyTogether.scroll(" + togetherNumber(values.ValueOr<f64>(self.positions().Get(name), 0.0)) + ")")
+    }
+
+    fn Navigated(self, url String) void {
+        self.SetPageReady(false)
+        const page = self.page()
+        if !BrowseTogetherIsWeb(.Some(strings.Copy(url))) || cells.IsText(page.Get("url"), url) return
+        page.Set("url", .Some(strings.Copy(url)))
+        page.Set("title", .Some(self.Tab().DisplayTitle()))
+    }
+
+    fn AddNote(self, comment String) void {
+        const quote = self.selection()
+        if quote == "" {
+            self.EmitMessage(Tr("Select some text on the page first"))
+            return
+        }
+        const note = jsondoc.NewObject()
+        note.SetStringMember("url", self.Tab().Uri())
+        note.SetStringMember("quote", quote)
+        note.SetStringMember("comment", comment)
+        note.SetStringMember("author", values.RealName() if values.RealName() != "Unknown" else values.UserName())
+        self.notes().Set(values.NewUuid(), .Some(collab.SharedEncode(note)))
+        self.pushNotes()
+    }
+
+    fn selection(self) String {
+        const webPage = self.Tab().View() else { return "" }
+        match EvaluateIn(webPage, "window.__sintyTogether.selection()", .Some(BrowseTogetherWorld())) {
+            Ok(value): cells.Strip(value.Text())
+            Err(problem): {
+                values.Warn("together: " + problem.Message)
+                ""
+            }
+        }
+    }
+
+    /// Returns the quoted text of each note of the page, by note.
+    fn PageNotes(self) cells.Map<String, String> {
+        const found = cells.TextTable().Ordered(cells.CompareTexts)
+        const notes = self.notes().Values()
+        for key in notes.Keys().Items() {
+            const note = collab.SharedDecode(notes.At(key))
+            if note.IsNull() || note.GetStringMemberWithDefault("url", "") != self.Tab().Uri() continue
+            found.Set(strings.Copy(key), note.GetStringMemberWithDefault("quote", ""))
+        }
+        found
+    }
+
+    fn RemoveNote(self, id String) void {
+        self.notes().Set(id, .None)
+        self.pushNotes()
+    }
+
+    /// Handles a message of the script in the page.
+    fn Receive(self, data String) void {
+        const message = collab.SharedDecode(data)
+        if message.IsNull() return
+        const kind = message.GetStringMemberWithDefault("t", "")
+        if kind == "ready" { self.startPage() }
+        if kind == "field" {
+            self.form().Set(self.Tab().Uri() + "\n" + message.GetStringMemberWithDefault("k", ""), .Some(message.GetStringMemberWithDefault("v", "")))
+        }
+        if kind == "scroll" { self.sendPosition(message.GetDoubleMember("y") if message.HasMember("y") else 0.0) }
+        if kind == "unnote" { self.RemoveNote(message.GetStringMemberWithDefault("id", "")) }
+    }
+
+    fn startPage(self) void {
+        self.SetPageReady(true)
+        self.Run("window.__sintyTogether.start()")
+        const fields = jsondoc.NewObject()
+        const prefix = self.Tab().Uri() + "\n"
+        const given = self.form().Values()
+        for key in given.Keys().Items() {
+            if strings.StartsWith(key, prefix) { fields.SetStringMember(cells.Substring(key, cells.Length(prefix), -1), given.At(key)) }
+        }
+        self.Run("window.__sintyTogether.fields(" + collab.SharedEncode(fields) + ")")
+        self.pushNotes()
+        self.pushPeople()
+    }
+
+    fn sendPosition(self, y f64) void {
+        const place = jsondoc.NewObject()
+        place.SetDoubleMember("y", y)
+        place.SetStringMember("url", self.Tab().Uri())
+        self.record().SetPresence(place)
+    }
+
+    fn pushNotes(self) void {
+        if !self.PageReady() return
+        const list = jsondoc.NewArray()
+        const notes = self.notes().Values()
+        for key in notes.Keys().Items() {
+            const note = collab.SharedDecode(notes.At(key))
+            if note.IsNull() || note.GetStringMemberWithDefault("url", "") != self.Tab().Uri() continue
+            note.SetStringMember("id", key)
+            list.AddObjectElement(note)
+        }
+        self.Run("window.__sintyTogether.notes(" + togetherList(list) + ")")
+    }
+
+    fn pushPeople(self) void {
+        if !self.PageReady() return
+        const list = jsondoc.NewArray()
+        const positions = self.positions()
+        const places = self.places()
+        for name in positions.Keys().Items() {
+            if cells.OrEmpty(places.Get(name)) != self.Tab().Uri() continue
+            const person = jsondoc.NewObject()
+            person.SetStringMember("name", name)
+            person.SetStringMember("color", sinty.PresenceColorsForId(name))
+            person.SetDoubleMember("y", positions.At(name))
+            list.AddObjectElement(person)
+        }
+        self.Run("window.__sintyTogether.people(" + togetherList(list) + ")")
+    }
+
+    fn Run(self, code String) void {
+        const tab = self.Tab()
+        if tab.IsNull() return
+        const webPage = tab.View() else { return }
+        const script = "window.__sintyTogether && " + code
+        fibers.Start(fn() void capture(webPage, $script) {
+            match EvaluateIn(webPage, script, .Some(BrowseTogetherWorld())) {
+                Ok(_): {}
+                Err(problem): values.Debug("together: " + problem.Message)
+            }
+        })
+    }
+
+    fn pageMoved(self, key String, value Option<String>) void {
+        if key != "url" || !BrowseTogetherIsWeb(cells.CopyOption(value)) return
+        const url = cells.OrEmpty(value)
+        if url != self.Tab().Uri() { self.Tab().Load(url) }
+    }
+
+    fn fieldChanged(self, key String, value Option<String>) void {
+        const prefix = self.Tab().Uri() + "\n"
+        const field = cells.Substring(key, cells.Length(prefix), -1) if strings.StartsWith(key, prefix) else ""
+        if field == "" return
+        self.Run("window.__sintyTogether.field(" + BrowseTogetherJsString(field) + ", " + BrowseTogetherJsString(cells.OrEmpty(value)) + ")")
+    }
+
+    fn personMoved(self, author String, place jsondoc.Object) void {
+        self.positions().Set(strings.Copy(author), place.GetDoubleMember("y") if place.HasMember("y") else 0.0)
+        self.places().Set(strings.Copy(author), place.GetStringMemberWithDefault("url", ""))
+        self.pushPeople()
+        if author == self.Following() && cells.OrEmpty(self.places().Get(author)) == self.Tab().Uri() { self.scrollTo(author) }
+    }
+
+    fn personJoined(self, name String) void {
+        self.EmitMessage(i18n.Fill1(Tr("%s is browsing with you"), name))
+        self.sendPosition(0.0)
+        self.pushPeople()
+        self.peopleChanged().Emit(true)
+    }
+
+    fn personLeft(self, name String) void {
+        discard self.positions().Unset(name)
+        discard self.places().Unset(name)
+        if self.Following() == name { self.SetFollowing("") }
+        self.EmitMessage(i18n.Fill1(Tr("%s stopped browsing with you"), name))
+        self.pushPeople()
+        self.peopleChanged().Emit(true)
+    }
+
+    fn watch(self) void {
+        const moving = self.Clone()
+        discard self.page().OnChanged(fn(key String, value Option<String>, _author String) void capture($moving) { moving.pageMoved(key, value) })
+        const noting = self.Clone()
+        discard self.notes().OnChanged(fn(_key String, _value Option<String>, _author String) void capture($noting) { noting.pushNotes() })
+        const filling = self.Clone()
+        discard self.form().OnChanged(fn(key String, value Option<String>, _author String) void capture($filling) { filling.fieldChanged(key, value) })
+        const reading = self.Clone()
+        discard self.record().OnPresence(fn(author String, place jsondoc.Object) void capture($reading) { reading.personMoved(author, place) })
+        const joining = self.Clone()
+        discard self.Session().OnPersonJoined(fn(name String) void capture($joining) { joining.personJoined(name) })
+        const leaving = self.Clone()
+        discard self.Session().OnPersonLeft(fn(name String) void capture($leaving) { leaving.personLeft(name) })
+        const closing = self.Clone()
+        discard self.Session().OnClosed(fn() void capture($closing) {
+            closing.Run("window.__sintyTogether.stop()")
+            closing.ended().Emit(true)
+        })
+    }
+}
+
+fn NoBrowseTogether() BrowseTogether { BrowseTogether { cell = cells.NullCell<browseTogetherData>() } }
+
+fn newBrowseTogether(tab BrowserTab, record collab.Record, title String) BrowseTogether {
+    const made = BrowseTogether { cell = cells.NewCell<browseTogetherData>(browseTogetherData {
+        tab = tab.Weak()
+        record = record.Clone()
+        page = record.Document("page")
+        notes = record.Document("notes")
+        form = record.Document("form")
+        positions = cells.TextMap<f64>(fn(value f64) f64 { value })
+        places = cells.TextTable()
+        pageReady = false
+        session = collab.NewSession("Page", title, record.Base())
+        following = ""
+        peopleChangedEvent = cells.NewSignal<bool>()
+        endedEvent = cells.NewSignal<bool>()
+        messageEvent = cells.NewSignal<String>()
+    }) }
+    made.watch()
+    made
+}
+
+fn BrowseTogetherWorld() String { "singularity-together" }
+
+fn BrowseTogetherHandler() String { "singularityTogether" }
+
+fn newTogetherRecord() collab.Record {
+    const record = collab.NewRecord()
+    record.Add("page", collab.NewDocument().Base())
+    record.Add("notes", collab.NewDocument().Base())
+    record.Add("form", collab.NewDocument().Base())
+    record
+}
+
+fn BrowseTogetherHost(tab BrowserTab) BrowseTogether {
+    const record = newTogetherRecord()
+    const start = cells.TextTable()
+    start.Set("url", tab.Uri())
+    start.Set("title", tab.DisplayTitle())
+    record.Document("page").LoadValues(start)
+    const together = newBrowseTogether(tab, record, tab.DisplayTitle())
+    together.startPage()
+    together
+}
+
+fn BrowseTogetherJoin(tab BrowserTab, sessionId String, title String, snapshot String, from String) BrowseTogether {
+    const record = newTogetherRecord()
+    record.Load(snapshot)
+    const together = newBrowseTogether(tab, record, title)
+    together.Session().Join(sessionId, from)
+    const url = cells.OrEmpty(record.Document("page").Get("url"))
+    if BrowseTogetherIsWeb(.Some(strings.Copy(url))) && url != tab.Uri() { tab.Load(url) } else { together.startPage() }
+    together
+}
+
+fn togetherList(list jsondoc.Array) String {
+    var node = jsondoc.NewNode(jsondoc.NodeType.Array)
+    node.SetArray(list)
+    jsondoc.ToString(node, false)
+}
+
+fn togetherNumber(value f64) String { values.RealText(value) }
+
+fn BrowseTogetherPayloadFor(tab BrowserTab) String {
+    const page = jsondoc.NewObject()
+    page.SetStringMember("url", tab.Uri())
+    page.SetStringMember("title", tab.DisplayTitle())
+    collab.SharedEncode(page)
+}
+
+fn BrowseTogetherIsWeb(url Option<String>) bool {
+    if url.IsNone() return false
+    const scheme = platform.UriPeekScheme(cells.OrEmpty(url))
+    return cells.IsText(scheme, "https") || cells.IsText(scheme, "http")
+}
+
+fn BrowseTogetherJsString(s String) String {
+    var node = jsondoc.NewNode(jsondoc.NodeType.Value)
+    node.SetString(s)
+    return values.Replaced(values.Replaced(values.Replaced(jsondoc.ToString(node, false), "<", "\\u003c"), " ", "\\u2028"), " ", "\\u2029")
+}
+
+fn BrowseTogetherScript() String {
+    return "(function () {\n  if (window.__sintyTogether) return;\n  var post = function (m) { window.webkit.messageHandlers.singularityTogether.postMessage (JSON.stringify (m)); };\n  var active = false, applying = false, notes = [], people = [], bar = null, timer = 0;\n  var SKIP = ['password', 'hidden', 'file', 'submit', 'button', 'reset', 'image'];\n  function fields () { return Array.prototype.slice.call (document.querySelectorAll ('input,textarea,select')); }\n  function keyOf (el) {\n    if (!el || !el.tagName) return null;\n    var tag = el.tagName.toLowerCase ();\n    if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') return null;\n    var type = (el.type || '').toLowerCase ();\n    if (SKIP.indexOf (type) >= 0) return null;\n    var ac = (el.getAttribute ('autocomplete') || '').toLowerCase ();\n    if (ac.indexOf ('cc-') >= 0 || ac.indexOf ('password') >= 0 || ac === 'one-time-code') return null;\n    var form = el.form ? Array.prototype.indexOf.call (document.forms, el.form) : -1;\n    var name = el.name || el.id || ('#' + fields ().indexOf (el));\n    if (type === 'radio') name += '=' + el.value;\n    return form + '|' + tag + '|' + name;\n  }\n  function valueOf (el) {\n    var type = (el.type || '').toLowerCase ();\n    if (type === 'checkbox' || type === 'radio') return el.checked ? '1' : '0';\n    return el.value;\n  }\n  function setValue (el, v) {\n    var type = (el.type || '').toLowerCase ();\n    if (type === 'checkbox' || type === 'radio') {\n      el.checked = v === '1';\n    } else {\n      var proto = Object.getPrototypeOf (el);\n      var desc = Object.getOwnPropertyDescriptor (proto, 'value');\n      if (desc && desc.set) desc.set.call (el, v); else el.value = v;\n    }\n    el.dispatchEvent (new Event ('input', { bubbles: true }));\n    el.dispatchEvent (new Event ('change', { bubbles: true }));\n  }\n  function onEdit (e) {\n    if (!active || applying) return;\n    var k = keyOf (e.target);\n    if (k) post ({ t: 'field', k: k, v: valueOf (e.target) });\n  }\n  document.addEventListener ('input', onEdit, true);\n  document.addEventListener ('change', onEdit, true);\n  function ratio () {\n    var max = Math.max (1, document.documentElement.scrollHeight - window.innerHeight);\n    return Math.min (1, Math.max (0, window.scrollY / max));\n  }\n  window.addEventListener ('scroll', function () {\n    if (!active || applying) return;\n    clearTimeout (timer);\n    timer = setTimeout (function () { post ({ t: 'scroll', y: ratio () }); }, 120);\n  }, { passive: true });\n  function clearMarks () {\n    document.querySelectorAll ('mark[data-sinty-note]').forEach (function (m) {\n      var parent = m.parentNode;\n      while (m.firstChild) parent.insertBefore (m.firstChild, m);\n      parent.removeChild (m);\n      parent.normalize ();\n    });\n  }\n  function textNodes () {\n    var list = [], walker = document.createTreeWalker (document.body, NodeFilter.SHOW_TEXT, {\n      acceptNode: function (n) {\n        var p = n.parentNode;\n        if (!p || p.closest ('script,style,noscript,textarea,[data-sinty-bar]')) return NodeFilter.FILTER_REJECT;\n        return NodeFilter.FILTER_ACCEPT;\n      }\n    });\n    var n;\n    while ((n = walker.nextNode ())) list.push (n);\n    return list;\n  }\n  function mark (note) {\n    var nodes = textNodes (), whole = '', starts = [];\n    nodes.forEach (function (n) { starts.push (whole.length); whole += n.data; });\n    var at = whole.indexOf (note.quote);\n    if (at < 0) return;\n    var end = at + note.quote.length;\n    var title = note.author + (note.comment ? ': ' + note.comment : '');\n    for (var i = nodes.length - 1; i >= 0; i--) {\n      var s = starts[i], e = s + nodes[i].data.length;\n      if (e <= at || s >= end) continue;\n      var node = nodes[i];\n      var from = Math.max (0, at - s), to = Math.min (node.data.length, end - s);\n      if (to < node.data.length) node.splitText (to);\n      if (from > 0) node = node.splitText (from);\n      var m = document.createElement ('mark');\n      m.setAttribute ('data-sinty-note', note.id);\n      m.title = title;\n      m.style.cssText = 'background:rgba(255,213,79,.55);color:inherit;border-radius:2px;cursor:help;';\n      node.parentNode.insertBefore (m, node);\n      m.appendChild (node);\n    }\n  }\n  function render () {\n    clearMarks ();\n    if (!active) return;\n    notes.forEach (mark);\n  }\n  function drawPeople () {\n    if (bar) bar.remove ();\n    bar = null;\n    if (!active || people.length === 0) return;\n    bar = document.createElement ('div');\n    bar.setAttribute ('data-sinty-bar', '');\n    bar.style.cssText = 'position:fixed;top:0;right:0;bottom:0;width:0;z-index:2147483647;pointer-events:none;';\n    people.forEach (function (p) {\n      var chip = document.createElement ('div');\n      chip.textContent = p.name;\n      chip.title = p.name;\n      chip.style.cssText = 'position:absolute;right:6px;transform:translateY(-50%);pointer-events:auto;cursor:pointer;white-space:nowrap;font:600 12px system-ui,sans-serif;color:#fff;padding:3px 8px;border-radius:999px;box-shadow:0 1px 3px rgba(0,0,0,.3);background:' + p.color + ';top:' + (8 + p.y * (window.innerHeight - 16)) + 'px;';\n      chip.addEventListener ('click', function () { api.scroll (p.y); });\n      bar.appendChild (chip);\n    });\n    document.documentElement.appendChild (bar);\n  }\n  var api = {\n    start: function () { active = true; render (); drawPeople (); },\n    stop: function () { active = false; notes = []; people = []; render (); drawPeople (); },\n    field: function (k, v) {\n      applying = true;\n      fields ().forEach (function (el) { if (keyOf (el) === k && valueOf (el) !== v) setValue (el, v); });\n      applying = false;\n    },\n    fields: function (map) { for (var k in map) api.field (k, map[k]); },\n    scroll: function (y) {\n      applying = true;\n      var max = Math.max (0, document.documentElement.scrollHeight - window.innerHeight);\n      window.scrollTo ({ top: y * max, behavior: 'smooth' });\n      setTimeout (function () { applying = false; }, 600);\n    },\n    notes: function (list) { notes = list; render (); },\n    people: function (list) { people = list; drawPeople (); },\n    selection: function () { return window.getSelection ().toString (); }\n  };\n  window.__sintyTogether = api;\n  window.addEventListener ('resize', drawPeople);\n  post ({ t: 'ready' });\n}) ();"
+}

@@ -1,0 +1,261 @@
+package browser
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.values
+import sinty.webview
+import std.text as strings
+
+struct extensionTabOpenerData {
+    run fn(String, bool) BrowserTab
+}
+
+struct ExtensionTabOpener implements cells.Handle<ExtensionTabOpener> {
+    cell cells.Cell<extensionTabOpenerData>
+
+    fn Clone(self) ExtensionTabOpener { ExtensionTabOpener { cell = self.cell.Clone() } }
+
+    fn Same(self, other ExtensionTabOpener) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, uri String, active bool) BrowserTab { cells.Read(self.cell, fn(data extensionTabOpenerData) BrowserTab capture(uri, active) { runExtensionTabOpener(data.run, uri, active) }) }
+}
+
+fn NoExtensionTabOpener() ExtensionTabOpener { ExtensionTabOpener { cell = cells.NullCell<extensionTabOpenerData>() } }
+
+fn NewExtensionTabOpener($run fn(String, bool) BrowserTab) ExtensionTabOpener { ExtensionTabOpener { cell = cells.NewCell<extensionTabOpenerData>(extensionTabOpenerData { run = run }) } }
+
+fn runExtensionTabOpener(call fn(String, bool) BrowserTab, uri String, active bool) BrowserTab { call(uri, active) }
+
+struct extensionHostData {
+    manager ExtensionManager
+    profile Profile
+    engineIds cells.Map<String, String>
+    opener ExtensionTabOpener
+    actionChangedEvent cells.Signal<String>
+    popupRequestedEvent cells.Signal<String>
+}
+
+struct ExtensionHost implements cells.Handle<ExtensionHost> {
+    cell cells.Cell<extensionHostData>
+
+    fn Clone(self) ExtensionHost { ExtensionHost { cell = self.cell.Clone() } }
+
+    fn Same(self, other ExtensionHost) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Manager(self) ExtensionManager { cells.Read(self.cell, fn(data extensionHostData) ExtensionManager { data.manager.Clone() }) }
+
+    fn SetManager(self, value ExtensionManager) void { self.cell.Edit(fn(&data extensionHostData) void capture(value) { data.manager = value.Clone() }) }
+
+    fn Profile(self) Profile { cells.Read(self.cell, fn(data extensionHostData) Profile { data.profile.Clone() }) }
+
+    fn SetProfile(self, value Profile) void { self.cell.Edit(fn(&data extensionHostData) void capture(value) { data.profile = value.Clone() }) }
+
+    fn EngineIds(self) cells.Map<String, String> { cells.Read(self.cell, fn(data extensionHostData) cells.Map<String, String> { data.engineIds.Clone() }) }
+
+    fn SetEngineIds(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data extensionHostData) void capture(value) { data.engineIds = value.Clone() }) }
+
+    fn Opener(self) ExtensionTabOpener { cells.Read(self.cell, fn(data extensionHostData) ExtensionTabOpener { data.opener.Clone() }) }
+
+    fn SetOpener(self, value ExtensionTabOpener) void { self.cell.Edit(fn(&data extensionHostData) void capture(value) { data.opener = value.Clone() }) }
+
+    fn OnActionChanged(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data extensionHostData) cells.Signal<String> { data.actionChangedEvent.Clone() }).Connect($handler) }
+
+    fn EmitActionChanged(self, id String) void { cells.Read(self.cell, fn(data extensionHostData) cells.Signal<String> { data.actionChangedEvent.Clone() }).Emit(id) }
+
+    fn ForgetActionChanged(self, id u64) void { cells.Read(self.cell, fn(data extensionHostData) cells.Signal<String> { data.actionChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnPopupRequested(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data extensionHostData) cells.Signal<String> { data.popupRequestedEvent.Clone() }).Connect($handler) }
+
+    fn EmitPopupRequested(self, id String) void { cells.Read(self.cell, fn(data extensionHostData) cells.Signal<String> { data.popupRequestedEvent.Clone() }).Emit(id) }
+
+    fn ForgetPopupRequested(self, id u64) void { cells.Read(self.cell, fn(data extensionHostData) cells.Signal<String> { data.popupRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data extensionHostData) cells.Signal<String> { data.actionChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data extensionHostData) cells.Signal<String> { data.popupRequestedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn BadgeFor(self, id String) Option<String> {
+        const actionValue = self.ActionOf(id)
+        if actionValue.IsNull() || !actionValue.HasMember("badge") return .None
+        return .Some(actionValue.GetStringMember("badge"))
+    }
+
+    fn PopupUrl(self, id String) Option<String> {
+        const actionValue = self.ActionOf(id)
+        if actionValue.IsNull() || !actionValue.HasMember("popup") return .None
+        const popup = actionValue.GetStringMember("popup")
+        return .Some(strings.Copy(popup)) if popup != "" else .None
+    }
+
+    fn PageUrl(self, extension Extension, path String) Option<String> {
+        const engine = self.EngineIds().Get(extension.IdValue())
+        if engine.IsNone() return .None
+        var relative = strings.Copy(path)
+        while strings.StartsWith(relative, "/") {
+            relative = cells.Substring(relative, 1, -1)
+        }
+        return .Some("fotone-extension://" + cells.OrEmpty(engine) + "/" + relative)
+    }
+
+    fn ActionClicked(self, extension Extension) void {
+        const engine = self.EngineIds().Get(extension.IdValue())
+        if !engine.IsNone() {
+            webview.ClickWebExtension(cells.OrEmpty(engine))
+        }
+    }
+
+    fn CreatePageView(self) webview.WebView {
+        var options = webview.NewWebViewOptions()
+        options.Session = self.Profile().Session()
+        options.Context = self.Profile().Context()
+        options.Settings = self.Profile().WebSettings()
+        webview.NewWebViewWith(options)
+    }
+
+    fn ActionOf(self, id String) jsondoc.Object {
+        const engine = self.EngineIds().Get(id)
+        if engine.IsNone() return jsondoc.NoObject()
+        const text = webview.WebExtensionAction(cells.OrEmpty(engine))
+        if text.IsNone() return jsondoc.NoObject()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = jsondoc.FromText(cells.OrEmpty(text)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const node = got.Clone()
+            if !node.IsNull() && node.GetNodeType() == jsondoc.NodeType.Object return node.GetObject()
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("Extension action could not be read: " + e.Message)
+            }
+            None: {}
+        }
+        return jsondoc.NoObject()
+    }
+
+    fn Sync(self) void {
+        const wanted = cells.TextSet()
+        for extension in self.Manager().Extensions().Items() {
+            if !self.Manager().IsEnabled(extension.IdValue()) continue
+            discard wanted.Add(extension.IdValue())
+            if self.EngineIds().Has(extension.IdValue()) continue
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = InstallExtension(extension.Path()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                self.EngineIds().Set(extension.IdValue(), strings.Copy(got))
+                break
+            }
+            match failure {
+                Some(e): {
+                    values.Warn("Extension " + extension.IdValue() + " could not be started: " + e.Message)
+                }
+                None: {}
+            }
+        }
+        for id in self.EngineIds().Keys().Copy().Items() {
+            if wanted.Has(id) continue
+            webview.RemoveWebExtension(cells.OrEmpty(self.EngineIds().Get(id)))
+            discard self.EngineIds().Unset(id)
+        }
+        self.EmitActionChanged("")
+    }
+
+    fn BrowserId(self, engine String) Option<String> {
+        const table = self.EngineIds()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if entry == engine return .Some(strings.Copy(key))
+        }
+        return .None
+    }
+}
+
+fn NoExtensionHost() ExtensionHost { ExtensionHost { cell = cells.NullCell<extensionHostData>() } }
+
+fn extensionHostFields() extensionHostData {
+
+    extensionHostData {
+        manager = NoExtensionManager()
+        profile = NoProfile()
+        engineIds = cells.TextTable()
+        opener = NoExtensionTabOpener()
+        actionChangedEvent = cells.NewSignal<String>()
+        popupRequestedEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshExtensionHost() ExtensionHost {
+
+    ExtensionHost { cell = cells.NewCell(extensionHostFields()) }
+}
+
+fn NewExtensionHost(manager ExtensionManager, profile Profile) ExtensionHost {
+    const made = freshExtensionHost()
+    made.SetManager(manager.Clone())
+    made.SetProfile(profile.Clone())
+    SetExtensionHostCurrent(made.Clone())
+    discard webview.OnWebExtensionOpenTab(ExtensionHostOpenTab)
+    discard webview.OnWebExtensionCloseTab(ExtensionHostCloseTab)
+    discard webview.OnWebExtensionActivateTab(ExtensionHostActivateTab)
+    discard webview.OnWebExtensionActionChanged(ExtensionHostEngineActionChanged)
+    discard webview.OnWebExtensionOpenPopup(ExtensionHostEngineOpenPopup)
+    const owner = made.Clone()
+    discard manager.OnChanged(fn() void capture($owner) { owner.Sync() })
+    made.Sync()
+    made
+}
+
+@threadlocal
+var extensionHostCurrentKept ExtensionHost = NoExtensionHost()
+
+fn ExtensionHostCurrent() ExtensionHost { extensionHostCurrentKept.With(fn(value ExtensionHost) ExtensionHost { value.Clone() }) }
+
+fn SetExtensionHostCurrent(fresh ExtensionHost) void {
+    extensionHostCurrentKept.Edit(fn(&value ExtensionHost) void capture(fresh) { value = fresh.Clone() })
+}
+
+
+fn ExtensionHostOpenTab(uri String, active bool) u64 {
+    if ExtensionHostCurrent().IsNull() || ExtensionHostCurrent().Opener().IsNull() return 0
+    const tab = ExtensionHostCurrent().Opener().Call(uri, active)
+    if tab.IsNull() return 0
+    const frame = tab.Frame() else { return 0 }
+    frame.Page()
+}
+
+fn ExtensionHostCloseTab(page u64) void {
+    const tab = BrowserTabOfPage(page)
+    if !tab.IsNull() { tab.EmitCloseRequested() }
+}
+
+fn ExtensionHostActivateTab(page u64) void {
+    const tab = BrowserTabOfPage(page)
+    if !tab.IsNull() { tab.EmitActivateRequested() }
+}
+
+fn ExtensionHostEngineActionChanged(id String) void {
+    if ExtensionHostCurrent().IsNull() return
+    const owner = ExtensionHostCurrent().BrowserId(id) else { return }
+    ExtensionHostCurrent().EmitActionChanged(owner)
+}
+
+fn ExtensionHostEngineOpenPopup(id String) void {
+    if ExtensionHostCurrent().IsNull() return
+    const owner = ExtensionHostCurrent().BrowserId(id) else { return }
+    ExtensionHostCurrent().EmitPopupRequested(owner)
+}

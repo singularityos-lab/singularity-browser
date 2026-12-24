@@ -1,0 +1,278 @@
+package browser
+
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.platform
+import sinty.values
+import sinty.webview
+import std.format
+import std.text as strings
+
+struct contentBlockerData {
+    settings appcore.Settings
+    filterStore Option<webview.WebFilterStore>
+    listsDir String
+    filters cells.Map<String, webview.WebFilter>
+    retired cells.Set<String>
+    http appcore.HttpSession
+    refreshing bool
+    ruleTotal i32
+    status String
+    changedEvent cells.Signal<bool>
+}
+
+struct ContentBlocker implements cells.Handle<ContentBlocker> {
+    cell cells.Cell<contentBlockerData>
+
+    fn Clone(self) ContentBlocker { ContentBlocker { cell = self.cell.Clone() } }
+
+    fn Same(self, other ContentBlocker) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Settings(self) appcore.Settings { cells.Read(self.cell, fn(data contentBlockerData) appcore.Settings { data.settings.Clone() }) }
+
+    fn SetSettings(self, value appcore.Settings) void { self.cell.Edit(fn(&data contentBlockerData) void capture(value) { data.settings = value.Clone() }) }
+
+    fn FilterStore(self) webview.WebFilterStore { cells.Read(self.cell, fn(data contentBlockerData) webview.WebFilterStore { values.Must(data.filterStore) }) }
+
+    fn SetFilterStore(self, value webview.WebFilterStore) void { self.cell.Edit(fn(&data contentBlockerData) void capture(value) { data.filterStore = .Some(value) }) }
+
+    fn ListsDir(self) String { cells.Read(self.cell, fn(data contentBlockerData) String { strings.Copy(data.listsDir) }) }
+
+    fn SetListsDir(self, value String) void { self.cell.Edit(fn(&data contentBlockerData) void capture(value) { data.listsDir = strings.Copy(value) }) }
+
+    fn Filters(self) cells.Map<String, webview.WebFilter> { cells.Read(self.cell, fn(data contentBlockerData) cells.Map<String, webview.WebFilter> { data.filters.Clone() }) }
+
+    fn SetFilters(self, value cells.Map<String, webview.WebFilter>) void { self.cell.Edit(fn(&data contentBlockerData) void capture(value) { data.filters = value.Clone() }) }
+
+    fn Retired(self) cells.Set<String> { cells.Read(self.cell, fn(data contentBlockerData) cells.Set<String> { data.retired.Clone() }) }
+
+    fn SetRetired(self, value cells.Set<String>) void { self.cell.Edit(fn(&data contentBlockerData) void capture(value) { data.retired = value.Clone() }) }
+
+    fn Http(self) appcore.HttpSession { cells.Read(self.cell, fn(data contentBlockerData) appcore.HttpSession { data.http.Clone() }) }
+
+    fn SetHttp(self, value appcore.HttpSession) void { self.cell.Edit(fn(&data contentBlockerData) void capture(value) { data.http = value.Clone() }) }
+
+    fn Refreshing(self) bool { cells.Read(self.cell, fn(data contentBlockerData) bool { data.refreshing }) }
+
+    fn SetRefreshing(self, value bool) void { self.cell.Edit(fn(&data contentBlockerData) void capture(value) { data.refreshing = value }) }
+
+    fn RuleTotal(self) i32 { cells.Read(self.cell, fn(data contentBlockerData) i32 { data.ruleTotal }) }
+
+    fn SetRuleTotal(self, value i32) void { self.cell.Edit(fn(&data contentBlockerData) void capture(value) { data.ruleTotal = value }) }
+
+    fn Status(self) String { cells.Read(self.cell, fn(data contentBlockerData) String { strings.Copy(data.status) }) }
+
+    fn SetStatus(self, value String) void { self.cell.Edit(fn(&data contentBlockerData) void capture(value) { data.status = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data contentBlockerData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data contentBlockerData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data contentBlockerData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data contentBlockerData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Enabled(self) bool {
+        return self.Settings().GetBoolean("content-blocker")
+    }
+
+    fn Apply(self, manager webview.WebContent, allowedOnSite bool) void {
+        for id in self.Retired().Keys().Items() {
+            manager.RemoveFilterNamed(id)
+        }
+        for id in self.Filters().Keys().Items() {
+            manager.RemoveFilterNamed(id)
+        }
+        if !self.Enabled() || allowedOnSite return
+        for filter in self.Filters().Values().Items() {
+            manager.AddFilter(filter)
+        }
+    }
+
+    fn Start(self) void {
+        for url in self.Settings().GetStrv("filter-lists").Items() {
+            const id = ContentBlockerIdentifierFor(url)
+            match LoadFilter(self.FilterStore(), id) {
+                Ok(filter): { self.Filters().Set(strings.Copy(id), $filter) }
+                Err(problem): { discard problem }
+            }
+        }
+        if !self.Filters().IsEmpty() {
+            self.EmitChanged()
+        }
+        if self.IsStale() {
+            self.Refresh(false)
+        }
+    }
+
+    fn IsStale(self) bool {
+        const days = i64.From(self.Settings().GetInt("filter-update-days"))
+        var stale = false
+        for url in self.Settings().GetStrv("filter-lists").Items() {
+            if !self.Filters().Has(ContentBlockerIdentifierFor(url)) return true
+            const info = platform.QueryInfo(platform.FileForPath(self.ListPath(url)), true) else {
+                stale = true
+                continue
+            }
+            const age = platform.DateTimeNowUtc().Difference(info.GetModificationDateTime())
+            if age > days * 86400000000 {
+                stale = true
+            }
+        }
+        stale
+    }
+
+    fn ListPath(self, url String) String {
+        return values.JoinPath([self.ListsDir(), ContentBlockerIdentifierFor(url) + ".txt"])
+    }
+
+    fn Refresh(self, force bool) void {
+        discard force
+        if self.Refreshing() return
+        self.SetRefreshing(true)
+        self.SetStatus(Tr("Updating filter lists"))
+        const wanted = cells.TextSet()
+        var total = 0
+        for url in self.Settings().GetStrv("filter-lists").Items() {
+            const id = ContentBlockerIdentifierFor(url)
+            discard wanted.Add(strings.Copy(id))
+            total += self.compileList(url, id)
+        }
+        for id in self.Filters().Keys().Copy().Items() {
+            if wanted.Has(id) continue
+            discard self.Filters().Unset(id)
+            discard self.Retired().Add(strings.Copy(id))
+            discard RemoveFilter(self.FilterStore(), id)
+        }
+        if total > 0 {
+            self.SetRuleTotal(total)
+        }
+        self.SetStatus("")
+        self.SetRefreshing(false)
+        self.EmitChanged()
+    }
+
+    /// The list as the server has it, or the copy on disk when nothing of it is loaded yet.
+    fn listText(self, url String, id String) Option<String> {
+        match self.Download(url) {
+            Some(found): { return .Some(found) }
+            None: {}
+        }
+        if self.Filters().Has(id) return .None
+        const kept = values.ReadFile(self.ListPath(url)) else { return .None }
+        .Some(kept.Text())
+    }
+
+    fn compileList(self, url String, id String) i32 {
+        const list = self.listText(url, id) else { return 0 }
+        const compiler = NewFilterCompiler()
+        compiler.AddList(list)
+        const filter = SaveFilter(self.FilterStore(), id, compiler.ToJson()) else problem {
+            values.Warn("Filter list " + url + " could not be compiled: " + problem.Message)
+            return 0
+        }
+        self.Filters().Set(strings.Copy(id), $filter)
+        values.Debug("Filter list " + url + ": " + format.I32(compiler.RuleCount()) + " rules, " + format.I32(compiler.Stats().Skipped()) + " skipped")
+        compiler.RuleCount()
+    }
+
+    fn Download(self, url String) Option<String> {
+        var failure Option<values.Fault> = .None
+        while true {
+            var text Option<String> = .None
+            if strings.StartsWith(url, "file://") {
+                var data = values.NoOctets()
+                const got = appcore.LoadContentsAsync(platform.FileForUri(url)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                data = got
+                text = .Some(data.Text())
+            } else {
+                const message = appcore.NewHttpMessage("GET", url)
+                const got = appcore.ReadBody(self.Http(), message, i64.From(64 * 1024 * 1024)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const bytes = got.Clone()
+                if message.StatusCode() != 200 return .None
+                text = .Some(BytesToString(bytes))
+            }
+            if !values.IsUtf8(cells.OrEmpty(text)) return .None
+            const done = values.WriteFile(self.ListPath(url), values.OctetsOfText(cells.OrEmpty(text))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            return text
+        }
+        match failure {
+            Some(e): {
+                values.Warn("Filter list " + url + " could not be downloaded: " + e.Message)
+                return .None
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+}
+
+fn NoContentBlocker() ContentBlocker { ContentBlocker { cell = cells.NullCell<contentBlockerData>() } }
+
+fn contentBlockerFields() contentBlockerData {
+
+    contentBlockerData {
+        settings = appcore.NoSettings()
+        filterStore = .None
+        listsDir = ""
+        filters = cells.TextMap<webview.WebFilter>(fn(value webview.WebFilter) webview.WebFilter { value })
+        retired = cells.TextSet()
+        http = appcore.NoHttpSession()
+        refreshing = false
+        ruleTotal = 0
+        status = ""
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshContentBlocker() ContentBlocker {
+
+    ContentBlocker { cell = cells.NewCell(contentBlockerFields()) }
+}
+
+fn NewContentBlocker(settings appcore.Settings) ContentBlocker {
+    const made = freshContentBlocker()
+    made.SetSettings(settings.Clone())
+    const data = values.JoinPath([values.UserDataDirectory(), "singularity", "browser"])
+    made.SetListsDir(values.JoinPath([values.UserCacheDirectory(), "singularity", "browser", "filter-lists"]))
+    discard values.MakePrivateDirectories(made.ListsDir())
+    const storeDir = values.JoinPath([strings.Copy(data), "content-filters"])
+    discard values.MakePrivateDirectories(storeDir)
+    made.SetFilterStore(webview.NewWebFilterStore(storeDir))
+    made.SetHttp(appcore.NewHttpSession())
+    made.Http().SetTimeout(60)
+    made.Http().SetUserAgent("Singularity-Browser/" + Version())
+    const owner = made.Clone()
+    discard settings.OnChanged("content-blocker", fn(key String) void capture($owner) {
+        owner.EmitChanged()
+    })
+    const owner3 = made.Clone()
+    discard settings.OnChanged("filter-lists", fn(key String) void capture($owner3) {
+        const owner2 = owner3.Clone()
+        fibers.Start(fn() void capture($owner2) {
+            owner2.Refresh(true)
+        })
+    })
+    made
+}
+
+fn ContentBlockerIdentifierFor(url String) String {
+    return "list-" + cells.Substring(platform.ComputeForText(platform.ChecksumType.Sha256, url), 0, 16)
+}

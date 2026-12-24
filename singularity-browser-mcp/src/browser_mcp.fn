@@ -1,0 +1,478 @@
+package main
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.streams
+import sinty.values
+import std.format
+import std.text
+
+fn Version() String { "0.1.0" }
+
+fn property(kind String, description String) jsondoc.Object {
+    const made = jsondoc.NewObject()
+    made.SetStringMember("type", kind)
+    made.SetStringMember("description", description)
+    made
+}
+
+fn addTool(list jsondoc.Array, name String, description String, properties jsondoc.Object, required cells.List<String>) void {
+    const wanted = jsondoc.NewArray()
+    for item in required.Items() { wanted.AddStringElement(item) }
+    const schema = jsondoc.NewObject()
+    schema.SetStringMember("type", "object")
+    schema.SetObjectMember("properties", properties)
+    schema.SetArrayMember("required", wanted)
+    const made = jsondoc.NewObject()
+    made.SetStringMember("name", name)
+    made.SetStringMember("description", description)
+    made.SetObjectMember("inputSchema", schema)
+    list.AddObjectElement(made)
+}
+
+fn targetProperties() jsondoc.Object {
+    const made = jsondoc.NewObject()
+    made.SetObjectMember("ref", property("string", "Element reference from browser_snapshot, such as e12"))
+    made.SetObjectMember("selector", property("string", "CSS selector, used when no ref is given"))
+    made
+}
+
+/// Describes every tool.
+fn Tools() jsondoc.Array {
+    const list = jsondoc.NewArray()
+    const none = cells.Texts()
+    const nav = jsondoc.NewObject()
+    nav.SetObjectMember("url", property("string", "Address to open"))
+    addTool(list, "browser_navigate", "Open a URL in the current tab and wait for it to load", nav, cells.TextsOf(["url"]))
+    addTool(list, "browser_back", "Go back in the current tab", jsondoc.NewObject(), none)
+    addTool(list, "browser_forward", "Go forward in the current tab", jsondoc.NewObject(), none)
+    addTool(list, "browser_reload", "Reload the current tab", jsondoc.NewObject(), none)
+    addTool(list, "browser_snapshot", "Title, address, visible text and the interactive elements of the page, each with a ref for the other tools", jsondoc.NewObject(), none)
+    addTool(list, "browser_click", "Click an element", targetProperties(), none)
+    addTool(list, "browser_hover", "Move the pointer over an element", targetProperties(), none)
+    const typing = targetProperties()
+    typing.SetObjectMember("text", property("string", "Text to type"))
+    typing.SetObjectMember("clear", property("boolean", "Empty the field first"))
+    typing.SetObjectMember("submit", property("boolean", "Press Enter after typing"))
+    addTool(list, "browser_type", "Type text into an editable element", typing, cells.TextsOf(["text"]))
+    const key = jsondoc.NewObject()
+    key.SetObjectMember("key", property("string", "Key name such as Enter, Tab, Escape, ArrowDown, or a single character"))
+    addTool(list, "browser_press_key", "Press a key on the focused element", key, cells.TextsOf(["key"]))
+    const items = jsondoc.NewObject()
+    items.SetStringMember("type", "string")
+    const options = property("array", "Option values or labels to select")
+    options.SetObjectMember("items", items)
+    const choice = targetProperties()
+    choice.SetObjectMember("values", options)
+    addTool(list, "browser_select_option", "Select options in a list box", choice, cells.TextsOf(["values"]))
+    addTool(list, "browser_screenshot", "PNG image of the visible part of the page", jsondoc.NewObject(), none)
+    const script = jsondoc.NewObject()
+    script.SetObjectMember("function", property("string", "JavaScript function to run in the page, for example () => document.title"))
+    addTool(list, "browser_evaluate", "Run JavaScript in the page and return its JSON result", script, cells.TextsOf(["function"]))
+    const waiting = jsondoc.NewObject()
+    waiting.SetObjectMember("text", property("string", "Text to wait for"))
+    waiting.SetObjectMember("selector", property("string", "CSS selector to wait for"))
+    waiting.SetObjectMember("seconds", property("number", "Longest wait, 10 by default"))
+    addTool(list, "browser_wait_for", "Wait until text or an element appears, or for a number of seconds", waiting, none)
+    const tabs = jsondoc.NewObject()
+    tabs.SetObjectMember("action", property("string", "list, new, select or close"))
+    tabs.SetObjectMember("index", property("integer", "Tab index for select and close"))
+    tabs.SetObjectMember("url", property("string", "Address for a new tab"))
+    addTool(list, "browser_tabs", "List, open, switch to or close tabs", tabs, cells.TextsOf(["action"]))
+    const size = jsondoc.NewObject()
+    size.SetObjectMember("width", property("integer", "Window width"))
+    size.SetObjectMember("height", property("integer", "Window height"))
+    addTool(list, "browser_resize", "Resize the browser window", size, cells.TextsOf(["width", "height"]))
+    addTool(list, "browser_close", "End the browser session", jsondoc.NewObject(), none)
+    list
+}
+
+/// Makes the answer of a tool from a text.
+fn TextResult(value String, failed bool) jsondoc.Object {
+    const part = jsondoc.NewObject()
+    part.SetStringMember("type", "text")
+    part.SetStringMember("text", value)
+    const content = jsondoc.NewArray()
+    content.AddObjectElement(part)
+    const made = jsondoc.NewObject()
+    made.SetArrayMember("content", content)
+    made.SetBooleanMember("isError", failed)
+    made
+}
+
+/// Returns the code WebDriver gives to a named key, or 0.
+fn keyCode(name String) u32 {
+    if name == "enter" || name == "return" return 0xE007
+    if name == "tab" return 0xE004
+    if name == "escape" || name == "esc" return 0xE00C
+    if name == "backspace" return 0xE003
+    if name == "delete" return 0xE017
+    if name == "arrowup" || name == "up" return 0xE013
+    if name == "arrowdown" || name == "down" return 0xE015
+    if name == "arrowleft" || name == "left" return 0xE012
+    if name == "arrowright" || name == "right" return 0xE014
+    if name == "pageup" return 0xE00E
+    if name == "pagedown" return 0xE00F
+    if name == "home" return 0xE011
+    if name == "end" return 0xE010
+    0
+}
+
+/// Returns the character WebDriver uses for a named key, or the key itself.
+fn KeyValue(key String) String {
+    const name = values.AsciiDown(key)
+    if name == "space" return " "
+    const code = keyCode(name)
+    if code == 0 return text.Copy(key)
+    cells.CharText(code)
+}
+
+fn textMember(object jsondoc.Object, name String) String { object.GetStringMemberWithDefault(name, "") }
+
+/// Answers the requests of an assistant by driving the browser.
+struct BrowserMcp {
+    driver WebDriverClient
+    refs cells.Map<String, String>
+
+    fn element(self, arguments jsondoc.Object) Result<String, values.Fault> {
+        const known = textMember(arguments, "ref")
+        if known != "" {
+            const found = self.refs.Get(known) else { return .Err(driverFault("Unknown ref " + known + ", take a new browser_snapshot")) }
+            return .Ok(found)
+        }
+        const selector = textMember(arguments, "selector")
+        if selector == "" return .Err(driverFault("Give a ref or a selector"))
+        self.driver.Find(selector)
+    }
+
+    fn press(self, key String) Result<bool, values.Fault> {
+        const keys = jsondoc.NewArray()
+        for kind in cells.TextsOf(["keyDown", "keyUp"]).Items() {
+            const step = jsondoc.NewObject()
+            step.SetStringMember("type", kind)
+            step.SetStringMember("value", KeyValue(key))
+            keys.AddObjectElement(step)
+        }
+        self.driver.Actions(oneSource("key", "keyboard", keys))
+    }
+
+    fn hover(self, id String) Result<bool, values.Fault> {
+        const move = jsondoc.NewObject()
+        move.SetStringMember("type", "pointerMove")
+        move.SetIntMember("duration", 0)
+        move.SetObjectMember("origin", ElementReference(id))
+        move.SetIntMember("x", 0)
+        move.SetIntMember("y", 0)
+        const moves = jsondoc.NewArray()
+        moves.AddObjectElement(move)
+        self.driver.Actions(oneSource("pointer", "mouse", moves))
+    }
+
+    /// Answers with a line and the page as it is now.
+    fn pageResult(self, line String) Result<jsondoc.Object, values.Fault> {
+        const title = self.driver.Call("GET", "/title", "") else fault { return .Err(fault) }
+        const address = self.driver.Call("GET", "/url", "") else fault { return .Err(fault) }
+        .Ok(TextResult(line + "Page: " + title.Text() + "\nAddress: " + address.Text(), false))
+    }
+
+    fn after(self, method String, path String, body String, line String) Result<jsondoc.Object, values.Fault> {
+        const done = self.driver.Call(method, path, body) else fault { return .Err(fault) }
+        discard done
+        self.pageResult(line)
+    }
+
+    fn navigate(self, address String) Result<jsondoc.Object, values.Fault> {
+        const opened = self.driver.Call("POST", "/url", member("url", address)) else fault { return .Err(fault) }
+        discard opened
+        self.refs.Clear()
+        self.pageResult("")
+    }
+
+    fn snapshot(self) Result<jsondoc.Object, values.Fault> {
+        const answer = self.driver.Execute(SnapshotScript(), jsondoc.NewArray()) else fault { return .Err(fault) }
+        const page = answer.GetObject()
+        self.refs.Clear()
+        var shown = "Page: " + page.GetStringMember("title") + "\nAddress: " + page.GetStringMember("url") + "\n\nElements:\n"
+        const lines = page.GetArrayMember("lines")
+        const elements = page.GetArrayMember("elements")
+        var index u32 = 0
+        while index < lines.GetLength() && index < elements.GetLength() {
+            const id = "e" + format.U32(index + 1)
+            self.refs.Set(text.Copy(id), elements.GetObjectElement(index).GetStringMember(ElementKey()))
+            shown += "[" + id + "] " + lines.GetStringElement(index) + "\n"
+            index += 1
+        }
+        .Ok(TextResult(shown + "\nText:\n" + page.GetStringMember("text"), false))
+    }
+
+    fn typeText(self, arguments jsondoc.Object) Result<jsondoc.Object, values.Fault> {
+        const target = self.element(arguments) else fault { return .Err(fault) }
+        if arguments.GetBooleanMemberWithDefault("clear", false) {
+            const cleared = self.driver.Call("POST", "/element/" + target + "/clear", "") else fault { return .Err(fault) }
+            discard cleared
+        }
+        const ending = KeyValue("enter") if arguments.GetBooleanMemberWithDefault("submit", false) else ""
+        self.after("POST", "/element/" + target + "/value", member("text", textMember(arguments, "text") + ending), "Typed\n")
+    }
+
+    fn selectOption(self, arguments jsondoc.Object) Result<jsondoc.Object, values.Fault> {
+        const target = self.element(arguments) else fault { return .Err(fault) }
+        const given = jsondoc.NewArray()
+        given.AddObjectElement(ElementReference(target))
+        given.AddArrayElement(arguments.GetArrayMember("values"))
+        const chosen = self.driver.Execute(SelectScript(), given) else fault { return .Err(fault) }
+        .Ok(TextResult("Selected " + jsondoc.ToString(chosen, false), false))
+    }
+
+    fn screenshot(self) Result<jsondoc.Object, values.Fault> {
+        const picture = self.driver.Call("GET", "/screenshot", "") else fault { return .Err(fault) }
+        const image = jsondoc.NewObject()
+        image.SetStringMember("type", "image")
+        image.SetStringMember("data", picture.Text())
+        image.SetStringMember("mimeType", "image/png")
+        const content = jsondoc.NewArray()
+        content.AddObjectElement(image)
+        const made = jsondoc.NewObject()
+        made.SetArrayMember("content", content)
+        .Ok(made)
+    }
+
+    fn evaluate(self, script String) Result<jsondoc.Object, values.Fault> {
+        const answer = self.driver.Execute("return await (" + script + ")();", jsondoc.NewArray()) else fault { return .Err(fault) }
+        .Ok(TextResult("undefined" if answer.IsNull() else jsondoc.ToString(answer, true), false))
+    }
+
+    fn waitFor(self, arguments jsondoc.Object) Result<jsondoc.Object, values.Fault> {
+        const seconds = arguments.GetDoubleMemberWithDefault("seconds", 10.0)
+        const wanted = textMember(arguments, "text")
+        const selector = textMember(arguments, "selector")
+        const shown = values.General(seconds, 6) + " seconds"
+        if !arguments.HasMember("text") && !arguments.HasMember("selector") {
+            pause(values.UintOfF64(seconds * 1000.0))
+            return .Ok(TextResult("Waited " + shown, false))
+        }
+        const given = jsondoc.NewArray()
+        given.AddStringElement(wanted)
+        given.AddStringElement(selector)
+        const script = "const [t, s] = arguments; return (!t || (document.body && document.body.innerText.includes(t))) && (!s || !!document.querySelector(s));"
+        const deadline = values.MonotonicMicros() + values.LongOfF64(seconds * 1000000.0)
+        while values.MonotonicMicros() < deadline {
+            const found = self.driver.Execute(script, given) else fault { return .Err(fault) }
+            if found.GetBoolean() return self.pageResult("Found\n")
+            pause(250)
+        }
+        .Ok(TextResult("Not found within " + shown, true))
+    }
+
+    fn switchTo(self, handle String) Result<bool, values.Fault> {
+        const done = self.driver.Call("POST", "/window", member("handle", handle)) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn tabs(self, arguments jsondoc.Object) Result<jsondoc.Object, values.Fault> {
+        const wanted = textMember(arguments, "action")
+        const answer = self.driver.Call("GET", "/window/handles", "") else fault { return .Err(fault) }
+        const handles = answer.GetArray()
+        if wanted == "new" return self.newTab(arguments, handles.GetLength())
+        if wanted == "select" || wanted == "close" return self.pickTab(wanted == "close", arguments.GetIntMemberWithDefault("index", -1), handles)
+        const current = self.driver.Call("GET", "/window", "") else fault { return .Err(fault) }
+        var shown = ""
+        var index u32 = 0
+        while index < handles.GetLength() {
+            shown += format.U32(index) + (" (current)" if handles.GetStringElement(index) == current.Text() else "") + "\n"
+            index += 1
+        }
+        .Ok(TextResult(shown, false))
+    }
+
+    fn newTab(self, arguments jsondoc.Object, count u32) Result<jsondoc.Object, values.Fault> {
+        const made = self.driver.Call("POST", "/window/new", member("type", "tab")) else fault { return .Err(fault) }
+        const moved = self.switchTo(made.GetObject().GetStringMember("handle")) else fault { return .Err(fault) }
+        discard moved
+        if arguments.HasMember("url") {
+            const opened = self.driver.Call("POST", "/url", member("url", textMember(arguments, "url"))) else fault { return .Err(fault) }
+            discard opened
+        }
+        self.refs.Clear()
+        self.pageResult("Opened tab " + format.U32(count) + "\n")
+    }
+
+    fn pickTab(self, closing bool, index i64, handles jsondoc.Array) Result<jsondoc.Object, values.Fault> {
+        if index < 0 || index >= i64.From(handles.GetLength()) return .Err(driverFault("No tab " + format.I64(index)))
+        const moved = self.switchTo(handles.GetStringElement(values.UintOfI64(index))) else fault { return .Err(fault) }
+        discard moved
+        self.refs.Clear()
+        if !closing return self.pageResult("")
+        const answer = self.driver.Call("DELETE", "/window", "") else fault { return .Err(fault) }
+        const left = answer.GetArray()
+        if left.GetLength() > 0 {
+            const next = self.switchTo(left.GetStringElement(0)) else fault { return .Err(fault) }
+            discard next
+        }
+        .Ok(TextResult("Closed tab " + format.I64(index), false))
+    }
+
+    fn resize(self, arguments jsondoc.Object) Result<jsondoc.Object, values.Fault> {
+        const size = jsondoc.NewObject()
+        size.SetIntMember("width", arguments.GetIntMember("width"))
+        size.SetIntMember("height", arguments.GetIntMember("height"))
+        const done = self.driver.Call("POST", "/window/rect", objectText(size)) else fault { return .Err(fault) }
+        discard done
+        .Ok(TextResult("Resized", false))
+    }
+
+    fn click(self, arguments jsondoc.Object) Result<jsondoc.Object, values.Fault> {
+        const target = self.element(arguments) else fault { return .Err(fault) }
+        self.after("POST", "/element/" + target + "/click", "", "Clicked\n")
+    }
+
+    fn hoverOver(self, arguments jsondoc.Object) Result<jsondoc.Object, values.Fault> {
+        const target = self.element(arguments) else fault { return .Err(fault) }
+        const done = self.hover(target) else fault { return .Err(fault) }
+        discard done
+        .Ok(TextResult("Hovered", false))
+    }
+
+    fn pressKey(self, key String) Result<jsondoc.Object, values.Fault> {
+        const done = self.press(key) else fault { return .Err(fault) }
+        discard done
+        .Ok(TextResult("Pressed " + key, false))
+    }
+
+    fn close(self) jsondoc.Object {
+        self.driver.Close()
+        self.refs.Clear()
+        TextResult("Closed", false)
+    }
+
+    /// Runs a tool.
+    fn CallTool(self, name String, arguments jsondoc.Object) Result<jsondoc.Object, values.Fault> {
+        if name == "browser_navigate" return self.navigate(textMember(arguments, "url"))
+        if name == "browser_back" return self.after("POST", "/back", "", "")
+        if name == "browser_forward" return self.after("POST", "/forward", "", "")
+        if name == "browser_reload" return self.after("POST", "/refresh", "", "")
+        if name == "browser_snapshot" return self.snapshot()
+        if name == "browser_click" return self.click(arguments)
+        if name == "browser_hover" return self.hoverOver(arguments)
+        if name == "browser_type" return self.typeText(arguments)
+        if name == "browser_press_key" return self.pressKey(textMember(arguments, "key"))
+        if name == "browser_select_option" return self.selectOption(arguments)
+        if name == "browser_screenshot" return self.screenshot()
+        if name == "browser_evaluate" return self.evaluate(textMember(arguments, "function"))
+        if name == "browser_wait_for" return self.waitFor(arguments)
+        if name == "browser_tabs" return self.tabs(arguments)
+        if name == "browser_resize" return self.resize(arguments)
+        if name == "browser_close" return .Ok(self.close())
+        .Ok(TextResult("Unknown tool " + name, true))
+    }
+
+    /// Answers a method of the protocol, or nothing when it is not known.
+    fn Handle(self, method String, parameters jsondoc.Object) Option<jsondoc.Object> {
+        if method == "initialize" return .Some(greeting(parameters))
+        if method == "ping" return .Some(jsondoc.NewObject())
+        if method == "tools/list" return .Some(toolList())
+        if method != "tools/call" return .None
+        const arguments = parameters.GetObjectMember("arguments") if parameters.HasMember("arguments") else jsondoc.NewObject()
+        const answer = self.CallTool(textMember(parameters, "name"), arguments) else fault { return .Some(TextResult(fault.Message, true)) }
+        .Some(answer)
+    }
+
+    /// Answers one line of the protocol; nothing is said for a notification or for a line that is not a request.
+    fn Reply(self, line String) Option<String> {
+        if cells.Strip(line) == "" return .None
+        const root = jsondoc.Parse(line) else { return .None }
+        if root.GetNodeType() != jsondoc.NodeType.Object return .None
+        const message = root.GetObject()
+        if !message.HasMember("id") || !message.HasMember("method") return .None
+        const reply = jsondoc.NewObject()
+        reply.SetStringMember("jsonrpc", "2.0")
+        reply.SetMember("id", message.GetMember("id"))
+        const parameters = message.GetObjectMember("params") if message.HasMember("params") else jsondoc.NewObject()
+        match self.Handle(message.GetStringMember("method"), parameters) {
+            Some(result): reply.SetObjectMember("result", result)
+            None: {
+                const problem = jsondoc.NewObject()
+                problem.SetIntMember("code", -32601)
+                problem.SetStringMember("message", "method not found")
+                reply.SetObjectMember("error", problem)
+            }
+        }
+        .Some(objectText(reply))
+    }
+}
+
+fn NewBrowserMcp(driver WebDriverClient) BrowserMcp { BrowserMcp { driver = driver.Clone() refs = cells.TextTable() } }
+
+fn member(name String, value String) String {
+    const made = jsondoc.NewObject()
+    made.SetStringMember(name, value)
+    objectText(made)
+}
+
+fn oneSource(kind String, id String, steps jsondoc.Array) jsondoc.Array {
+    const source = jsondoc.NewObject()
+    source.SetStringMember("type", kind)
+    source.SetStringMember("id", id)
+    source.SetArrayMember("actions", steps)
+    const sources = jsondoc.NewArray()
+    sources.AddObjectElement(source)
+    sources
+}
+
+fn greeting(parameters jsondoc.Object) jsondoc.Object {
+    const abilities = jsondoc.NewObject()
+    abilities.SetObjectMember("tools", jsondoc.NewObject())
+    const info = jsondoc.NewObject()
+    info.SetStringMember("name", "singularity-browser")
+    info.SetStringMember("version", Version())
+    const made = jsondoc.NewObject()
+    made.SetStringMember("protocolVersion", parameters.GetStringMemberWithDefault("protocolVersion", "2025-06-18"))
+    made.SetObjectMember("capabilities", abilities)
+    made.SetObjectMember("serverInfo", info)
+    made
+}
+
+fn toolList() jsondoc.Object {
+    const made = jsondoc.NewObject()
+    made.SetArrayMember("tools", Tools())
+    made
+}
+
+/// What the command line asks for.
+struct Launch {
+    Endpoint String
+    Hidden bool
+}
+
+fn ReadLaunch(args [String]) Launch {
+    var made = Launch { Endpoint = "" Hidden = false }
+    var index usize = 1
+    while index < len(args) {
+        const word = text.Copy(args[index])
+        if word == "--webdriver" && index + 1 < len(args) {
+            index += 1
+            made.Endpoint = text.Copy(args[index])
+        }
+        if text.StartsWith(word, "--webdriver=") { made.Endpoint = cells.Substring(word, 12, -1) }
+        if word == "--undetectable" { made.Hidden = true }
+        index += 1
+    }
+    made
+}
+
+/// Answers every line of an input until it ends.
+fn Serve(server BrowserMcp, input streams.InputStream, output streams.OutputStream) Result<bool, values.Fault> {
+    while true {
+        const read = input.ReadLine(streams.NoCancellable()) else fault { return .Err(fault) }
+        const line = read else { return .Ok(true) }
+        match server.Reply(line) {
+            Some(reply): {
+                const sent = output.Send(values.OctetsOfText(reply + "\n"), streams.NoCancellable()) else fault { return .Err(fault) }
+                discard sent
+            }
+            None: {}
+        }
+    }
+    .Ok(true)
+}

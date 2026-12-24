@@ -1,0 +1,217 @@
+package browser
+
+import sinty.appcore
+import sinty.cells
+import sinty.collections as col
+import sinty.values
+import sinty.webview
+import std.text as strings
+
+struct profileSiteChanged {
+    site String
+    key String
+}
+
+struct profileData {
+    overlay cells.Map<String, String>
+    id String
+    ephemeral bool
+    automation bool
+    session webview.WebSession
+    context webview.WebContext
+    webSettings webview.WebSettings
+    store Store
+    dataDir String
+    siteChangedEvent cells.Signal<profileSiteChanged>
+}
+
+struct Profile implements cells.Handle<Profile> {
+    cell cells.Cell<profileData>
+
+    fn Clone(self) Profile { Profile { cell = self.cell.Clone() } }
+
+    fn Same(self, other Profile) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Overlay(self) cells.Map<String, String> { cells.Read(self.cell, fn(data profileData) cells.Map<String, String> { data.overlay.Clone() }) }
+
+    fn SetOverlay(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data profileData) void capture(value) { data.overlay = value.Clone() }) }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data profileData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data profileData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Ephemeral(self) bool { cells.Read(self.cell, fn(data profileData) bool { data.ephemeral }) }
+
+    fn SetEphemeral(self, value bool) void { self.cell.Edit(fn(&data profileData) void capture(value) { data.ephemeral = value }) }
+
+    fn Automation(self) bool { cells.Read(self.cell, fn(data profileData) bool { data.automation }) }
+
+    fn SetAutomation(self, value bool) void { self.cell.Edit(fn(&data profileData) void capture(value) { data.automation = value }) }
+
+    fn Session(self) webview.WebSession { cells.Read(self.cell, fn(data profileData) webview.WebSession { data.session }) }
+
+    fn SetSession(self, value webview.WebSession) void { self.cell.Edit(fn(&data profileData) void capture(value) { data.session = value }) }
+
+    fn Context(self) webview.WebContext { cells.Read(self.cell, fn(data profileData) webview.WebContext { data.context }) }
+
+    fn SetContext(self, value webview.WebContext) void { self.cell.Edit(fn(&data profileData) void capture(value) { data.context = value }) }
+
+    fn WebSettings(self) webview.WebSettings { cells.Read(self.cell, fn(data profileData) webview.WebSettings { data.webSettings }) }
+
+    fn SetWebSettings(self, value webview.WebSettings) void { self.cell.Edit(fn(&data profileData) void capture(value) { data.webSettings = value }) }
+
+    fn Store(self) Store { cells.Read(self.cell, fn(data profileData) Store { data.store.Clone() }) }
+
+    fn SetStore(self, value Store) void { self.cell.Edit(fn(&data profileData) void capture(value) { data.store = value.Clone() }) }
+
+    fn DataDir(self) String { cells.Read(self.cell, fn(data profileData) String { strings.Copy(data.dataDir) }) }
+
+    fn SetDataDir(self, value String) void { self.cell.Edit(fn(&data profileData) void capture(value) { data.dataDir = strings.Copy(value) }) }
+
+    fn OnSiteChanged(self, $handler fn(String, String) void) u64 { cells.Read(self.cell, fn(data profileData) cells.Signal<profileSiteChanged> { data.siteChangedEvent.Clone() }).Connect(fn(value profileSiteChanged) void capture($handler) { handler(value.site, value.key) }) }
+
+    fn EmitSiteChanged(self, site String, key String) void { cells.Read(self.cell, fn(data profileData) cells.Signal<profileSiteChanged> { data.siteChangedEvent.Clone() }).Emit(profileSiteChanged { site = strings.Copy(site) key = strings.Copy(key) }) }
+
+    fn ForgetSiteChanged(self, id u64) void { cells.Read(self.cell, fn(data profileData) cells.Signal<profileSiteChanged> { data.siteChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data profileData) cells.Signal<profileSiteChanged> { data.siteChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn SiteValue(self, site String, key String) Option<String> {
+        if site == "" return .None
+        const local = self.Overlay().Get(site + "\n" + key)
+        if !local.IsNone() return local
+        return self.Store().GetSite(site, key)
+    }
+
+    fn SetSiteValue(self, site String, key String, valueValue Option<String>) void {
+        if site == "" return
+        if self.Ephemeral() {
+            if valueValue.IsNone() {
+                discard self.Overlay().Unset(site + "\n" + key)
+            } else {
+                self.Overlay().Set(site + "\n" + key, cells.OrEmpty(valueValue))
+            }
+        } else {
+            self.Store().SetSite(site, key, valueValue)
+        }
+        self.EmitSiteChanged(site, key)
+    }
+
+    fn RecordVisit(self, url String, title String) void {
+        if !self.Ephemeral() {
+            self.Store().AddVisit(url, title)
+        }
+    }
+
+    fn RecordTitle(self, url String, title String) void {
+        if !self.Ephemeral() {
+            self.Store().SetTitle(url, title)
+        }
+    }
+}
+
+fn NoProfile() Profile { Profile { cell = cells.NullCell<profileData>() } }
+
+fn profileFields() profileData {
+
+    profileData {
+        overlay = cells.TextTable()
+        id = ""
+        ephemeral = false
+        automation = false
+        session = webview.DefaultWebSession()
+        context = webview.DefaultWebContext()
+        webSettings = webview.NewWebSettings()
+        store = NoStore()
+        dataDir = ""
+        siteChangedEvent = cells.NewSignal<profileSiteChanged>()
+    }
+}
+
+fn freshProfile() Profile {
+
+    Profile { cell = cells.NewCell(profileFields()) }
+}
+
+fn NewProfile(id String, ephemeral bool, store Store, settings appcore.Settings, automation bool) Profile {
+    const made = freshProfile()
+    made.SetIdValue(strings.Copy(id))
+    made.SetEphemeral(ephemeral || automation)
+    made.SetStore(store.Clone())
+    made.SetAutomation(automation)
+    var baseDir = values.JoinPath([values.UserDataDirectory(), "singularity", "browser"])
+    var cacheDir = values.JoinPath([values.UserCacheDirectory(), "singularity", "browser"])
+    if id != "default" {
+        baseDir = values.JoinPath([strings.Copy(baseDir), "profiles", strings.Copy(id)])
+        cacheDir = values.JoinPath([strings.Copy(cacheDir), "profiles", strings.Copy(id)])
+    }
+    made.SetDataDir(strings.Copy(baseDir))
+    const context = webview.NewWebContext(.Some(ProfileMemoryPressure()), "")
+    made.SetContext(context)
+    if automation { context.SetAutomationAllowed(true) }
+    made.SetSession(sessionFor(context, automation, ephemeral, baseDir, cacheDir))
+    const session = made.Session()
+    session.SetCookiePolicy(.NoThirdParty)
+    session.SetIconsEnabled(true)
+    session.SetTrackingPrevention(true)
+    context.SetCacheModel(.WebBrowser)
+    context.SetSpellChecking(true, col.NewVec<String>())
+    const known = store.Clone()
+    discard context.OnNotificationOrigins(fn() void capture($known, context) {
+        context.SetNotificationOrigins(originsWith(known, "allow"), originsWith(known, "block"))
+    })
+    const web = made.WebSettings()
+    for name in cells.TextsOf(["enable-media-stream", "enable-webrtc", "enable-smooth-scrolling", "javascript-can-open-windows-automatically", "enable-encrypted-media", "enable-webaudio"]).Items() { web.SetFlag(name, true) }
+    web.SetUserAgent("Singularity", Version())
+    web.SetFlag("enable-developer-extras", settings.GetBoolean("developer-tools"))
+    const followed = settings.Clone()
+    discard settings.OnChanged("developer-tools", fn(key String) void capture($followed, web) { web.SetFlag("enable-developer-extras", followed.GetBoolean(key)) })
+    made
+}
+
+fn ProfileMemoryLimitMb(ramKb u64) u32 {
+    const wanted = ramKb / 2048
+    if wanted < 3072 return 3072
+    if wanted > 8192 return 8192
+    values.UintOfU64(wanted)
+}
+
+fn sessionFor(context webview.WebContext, automation bool, ephemeral bool, baseDir String, cacheDir String) webview.WebSession {
+    if automation return context.AutomationSession()
+    if ephemeral return webview.NewEphemeralWebSession()
+    discard values.MakePrivateDirectories(baseDir)
+    discard values.MakePrivateDirectories(cacheDir)
+    const session = webview.NewWebSession(values.JoinPath([strings.Copy(baseDir), "website-data"]), values.JoinPath([strings.Copy(cacheDir), "website-data"]))
+    session.SetPersistentCredentials(false)
+    session.SetCookieFile(values.JoinPath([strings.Copy(baseDir), "cookies.sqlite"]), true)
+    session
+}
+
+fn originsWith(store Store, decision String) col.Vec<String> {
+    var origins = col.NewVec<String>()
+    for site in store.SitesWith("notifications", decision).Items() { origins.Push("https://" + site) }
+    origins
+}
+
+/// Half of the memory of the computer, between three and eight gigabytes.
+fn ProfileMemoryPressure() webview.WebMemoryLimits {
+    var ramKb u64 = 0
+    const known = values.ReadFile("/proc/meminfo") else { return memoryLimits(0) }
+    for line in cells.Split(known.Text(), "\n", 0).Items() {
+        if strings.StartsWith(line, "MemTotal:") {
+            ramKb = values.ParseUlong(cells.Split(cells.Strip(cells.Substring(line, 9, -1)), " ", 0).At(0))
+            break
+        }
+    }
+    memoryLimits(ramKb)
+}
+
+fn memoryLimits(ramKb u64) webview.WebMemoryLimits {
+    webview.WebMemoryLimits { Limit = ProfileMemoryLimitMb(ramKb) Conservative = 0.5 Strict = 0.75 Kill = 0.0 PollSeconds = 0.0 }
+}

@@ -1,0 +1,298 @@
+package browser
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.sqlite
+import sinty.values
+import sit.gio
+import std.format
+import std.text as strings
+
+test "classify" {
+    expect(AddressClassify("") == AddressKind.Empty)
+    expect(AddressClassify("   ") == AddressKind.Empty)
+    expect(AddressClassify("hello world") == AddressKind.Search)
+    expect(AddressClassify("singularity") == AddressKind.Search)
+    expect(AddressClassify("example.com") == AddressKind.Url)
+    expect(AddressClassify("sub.example.co.uk/path?q=1") == AddressKind.Url)
+    expect(AddressClassify("https://example.com") == AddressKind.Url)
+    expect(AddressClassify("localhost") == AddressKind.Url)
+    expect(AddressClassify("localhost:8080/api") == AddressKind.Url)
+    expect(AddressClassify("192.168.1.10") == AddressKind.Url)
+    expect(AddressClassify("10.0.0.1:3000") == AddressKind.Url)
+    expect(AddressClassify("[::1]:8080") == AddressKind.Url)
+    expect(AddressClassify("/tmp/page.html") == AddressKind.Url)
+    expect(AddressClassify("~/page.html") == AddressKind.Url)
+    expect(AddressClassify("about:history") == AddressKind.Internal)
+    expect(AddressClassify("?example.com") == AddressKind.Search)
+    expect(AddressClassify("version 1.2") == AddressKind.Search)
+    expect(AddressClassify("readme.md") == AddressKind.Url)
+    expect(AddressClassify("file.v2") == AddressKind.Search)
+    expect(AddressClassify("readme.1") == AddressKind.Search)
+    expect(AddressClassify("999.1.1.1") == AddressKind.Search)
+    expect(AddressClassify("-bad-.com") == AddressKind.Search)
+    expect(AddressClassify("define:singularity") == AddressKind.Search)
+}
+
+test "normalize" {
+    const ddg = SearchEngineLookup("duckduckgo", "", "")
+    expect(cells.IsText(AddressNormalize("example.com", ddg), "https://example.com"))
+    expect(!cells.IsText(AddressNormalize("  example.com/a b ", ddg), "https://example.com/a b"))
+    expect(cells.IsText(AddressNormalize("localhost:8000/x", ddg), "http://localhost:8000/x"))
+    expect(cells.IsText(AddressNormalize("127.0.0.1", ddg), "http://127.0.0.1"))
+    expect(cells.IsText(AddressNormalize("printer.local", ddg), "http://printer.local"))
+    expect(cells.IsText(AddressNormalize("app.test:81", ddg), "http://app.test:81"))
+    expect(cells.IsText(AddressNormalize("http://example.com/x", ddg), "http://example.com/x"))
+    expect(cells.IsText(AddressNormalize("hello world", ddg), "https://duckduckgo.com/?q=hello%20world"))
+    expect(cells.IsText(AddressNormalize("?example.com", ddg), "https://duckduckgo.com/?q=example.com"))
+    expect(cells.IsText(AddressNormalize("c++ & rust", ddg), "https://duckduckgo.com/?q=c%2B%2B%20%26%20rust"))
+    expect(cells.IsText(AddressNormalize("About:History", ddg), "about:history"))
+    expect(cells.IsText(AddressNormalize("/tmp/a b.html", ddg), "file:///tmp/a%20b.html"))
+    expect(AddressNormalize("", ddg).IsNone())
+    const custom = SearchEngineLookup("custom", "http://127.0.0.1:9/search?q=%s", "http://127.0.0.1:9/s?q=%s")
+    expect(custom.IdValue() == "custom")
+    expect(custom.UrlFor("a b") == "http://127.0.0.1:9/search?q=a%20b")
+    expect(cells.IsText(custom.SuggestionsFor("x"), "http://127.0.0.1:9/s?q=x"))
+    expect(SearchEngineLookup("custom", "no placeholder", "").IdValue() == "duckduckgo")
+    expect(SearchEngineLookup("unknown", "", "").IdValue() == "duckduckgo")
+}
+
+test "uri helpers" {
+    expect(cells.IsText(AddressOriginOf(.Some("https://Example.com:443/a?b")), "https://example.com"))
+    expect(cells.IsText(AddressOriginOf(.Some("http://localhost:8080/x")), "http://localhost:8080"))
+    expect(AddressOriginOf(.Some("about:blank")).IsNone())
+    expect(AddressSiteKey(.Some("https://www.example.com/")) == "example.com")
+    expect(AddressSiteKey(.Some("https://docs.example.com/")) == "docs.example.com")
+    expect(AddressDisplay(.Some("https://www.example.com/deep/path")) == "example.com")
+    expect(AddressDisplay(.Some("about:newtab")) == "")
+    expect(AddressFullDisplay(.Some("https://www.example.com/")) == "example.com")
+    expect(AddressFullDisplay(.Some("https://example.com/a%20b")) == "example.com/a b")
+    expect(AddressIsSecure(.Some("https://x.org")))
+    expect(AddressIsSecure(.Some("http://localhost:1/")))
+    expect(!AddressIsSecure(.Some("http://x.org")))
+    expect(AddressIsIpv4("1.2.3.4"))
+    expect(!AddressIsIpv4("1.2.3.256"))
+    const s = AddressParseSuggestions("[\"q\",[\"alpha\",\"beta\"]]")
+    expect(s.Size() == 2 && s.At(0) == "alpha" && s.At(1) == "beta")
+    const p = AddressParseSuggestions("[{\"phrase\":\"gamma\"},{\"phrase\":\"delta\"}]")
+    expect(p.Size() == 2 && p.At(1) == "delta")
+    expect(AddressParseSuggestions("not json").Size() == 0)
+}
+
+test "store downloads" {
+    const dir = testFolder()
+    const path = testPath(dir, "d.db")
+    const store = NewStore(.Some(strings.Copy(path)), false)
+    const first = store.AddDownload("a.pdf", "/downloads/a.pdf", "https://example.com/a.pdf", 1200, "done", "")
+    const second = store.AddDownload("b.zip", "/downloads/b.zip", "https://example.com/b.zip", 0, "failed", "Network error")
+    discard store.AddDownload("c.iso", "/downloads/c.iso", "", 0, "cancelled", "")
+    expect(first > 0 && second > first)
+    const reopened = NewStore(.Some(strings.Copy(path)), false)
+    const saved = reopened.Downloads()
+    expect(saved.Size() == 3)
+    expect(saved.At(0).Name() == "c.iso" && saved.At(0).State() == "cancelled")
+    expect(saved.At(1).Error() == "Network error" && saved.At(1).Source() == "https://example.com/b.zip")
+    expect(saved.At(2).IdValue() == first && saved.At(2).Size() == 1200 && saved.At(2).Destination() == "/downloads/a.pdf")
+    expect(saved.At(2).Finished() > 0)
+    reopened.RemoveDownload(second)
+    expect(NewStore(.Some(strings.Copy(path)), false).Downloads().Size() == 2)
+    for i in range(0, StoreDownloadsKept() + 5, 1) {
+        const name = "f" + format.I32(i)
+        discard reopened.AddDownload(name, "/downloads/" + name, "", 1, "done", "")
+    }
+    const trimmed = reopened.Downloads()
+    expect(trimmed.Size() == StoreDownloadsKept())
+    expect(trimmed.At(0).Name() == "f" + format.I32(StoreDownloadsKept() + 4))
+    const memory = NewStore(.None, false)
+    expect(memory.Downloads().Size() == 0)
+    ExtensionManagerRemoveTree(dir)
+}
+
+test "store" {
+    const dir = testFolder()
+    const store = NewStore(.Some(testPath(dir, "b.db")), false)
+    store.AddVisit("https://example.com/a", "Example A")
+    store.AddVisit("https://example.com/a", "")
+    store.AddVisit("https://www.example.com/b", "Example B")
+    store.AddVisit("https://other.org/", "Other")
+    store.AddVisit("about:newtab", "ignored")
+    store.AddVisit("javascript:alert(1)", "ignored")
+    const found = store.SearchHistory("example", 10)
+    expect(found.Size() == 2)
+    expect(found.At(0).Title() == "Example A" && found.At(0).Visits() == 2)
+    expect(store.SearchHistory("100%", 10).Size() == 0)
+    expect(store.SearchHistory("oth", 10).At(0).Url() == "https://other.org/")
+    const top = store.TopSites(8)
+    expect(top.Size() == 2)
+    expect(top.At(0).Url() == "https://example.com/a")
+    store.SetTitle("https://other.org/", "Other Site")
+    expect(store.SearchHistory("Other Site", 1).Size() == 1)
+    store.RemoveHistory("https://other.org/")
+    expect(store.RecentHistory(10, 0).Size() == 2)
+
+    const folder = store.AddFolder(StoreRoot(), "Work")
+    const sub = store.AddFolder(folder, "Deep")
+    const b1 = store.AddBookmark(folder, "Docs", "https://docs.example.com/")
+    discard store.AddBookmark(sub, "Deeper", "https://deep.example.com/")
+    discard store.AddBookmark(StoreRoot(), "Home", "https://home.example.com/")
+    expect(store.Children(folder).Size() == 2)
+    expect(store.CountBookmarks() == 3)
+    expect(store.BookmarkForUrl("https://docs.example.com/").IdValue() == b1)
+    expect(store.SearchBookmarks("deep", 5).Size() == 1)
+    expect(store.Folders().Size() == 2)
+    store.UpdateBookmark(b1, "Documentation", "https://docs.example.com/", StoreRoot())
+    expect(store.Bookmark(b1).Parent() == StoreRoot())
+    store.RemoveBookmark(folder)
+    expect(store.CountBookmarks() == 2)
+    expect(store.Folders().Size() == 0)
+
+    store.SetSite("example.com", "camera", .Some("allow"))
+    store.SetSite("example.com", "zoom", .Some("1.25"))
+    store.SetSite("other.org", "camera", .Some("block"))
+    expect(cells.IsText(store.GetSite("example.com", "camera"), "allow"))
+    expect(store.SitesWith("camera", "block").At(0) == "other.org")
+    store.SetSite("example.com", "camera", .None)
+    expect(store.GetSite("example.com", "camera").IsNone())
+    expect(store.GetSite("", "camera").IsNone())
+    store.ClearHistory(0)
+    expect(store.RecentHistory(10, 0).Size() == 0)
+    ExtensionManagerRemoveTree(dir)
+}
+
+fn makePlaces(path String) bool {
+    var db = sqlite.NilDatabase()
+    if sqlite.Open(path, &db) != 0 return false
+    const sql = "\nCREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT);\nCREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, position INTEGER, title TEXT, guid TEXT);\nINSERT INTO moz_places VALUES (1, 'https://www.mozilla.org/'), (2, 'https://example.com/fx'), (3, 'place:sort=8'), (4, 'https://tagged.example/');\nINSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, 0, '', 'root________');\nINSERT INTO moz_bookmarks VALUES (2, 2, NULL, 1, 0, 'menu', 'menu________');\nINSERT INTO moz_bookmarks VALUES (3, 2, NULL, 1, 1, 'toolbar', 'toolbar_____');\nINSERT INTO moz_bookmarks VALUES (4, 2, NULL, 1, 2, 'tags', 'tags________');\nINSERT INTO moz_bookmarks VALUES (5, 2, NULL, 1, 3, 'unfiled', 'unfiled_____');\nINSERT INTO moz_bookmarks VALUES (6, 1, 1, 3, 0, 'Mozilla', 'aaaaaaaaaaaa');\nINSERT INTO moz_bookmarks VALUES (7, 2, NULL, 3, 1, 'Projects', 'bbbbbbbbbbbb');\nINSERT INTO moz_bookmarks VALUES (8, 1, 2, 7, 0, 'Example FX', 'cccccccccccc');\nINSERT INTO moz_bookmarks VALUES (9, 1, 3, 2, 0, 'Smart Folder', 'dddddddddddd');\nINSERT INTO moz_bookmarks VALUES (10, 1, 4, 4, 0, 'Tag entry', 'eeeeeeeeeeee');\n"
+    db.Exec(sql) == 0
+}
+
+test "import firefox" {
+    const dir = testFolder()
+    const root = testPath(dir, ".mozilla/firefox")
+    const profile = testPath(root, "abcd.default-release")
+    discard values.MakeDirectories(profile)
+    expect(makePlaces(testPath(profile, "places.sqlite")))
+    expect(wroteText(testPath(root, "profiles.ini"), "[Profile0]\nName=default-release\nIsRelative=1\nPath=abcd.default-release\nDefault=1\n\n[General]\nStartWithLastProfile=1\n"))
+    const sources = BookmarkImportDetect(.Some(strings.Copy(dir)))
+    expect(sources.Size() == 1)
+    expect(sources.At(0).Firefox() && sources.At(0).Name() == "Firefox")
+    const tree = importedOr(sources.At(0).Read())
+    expect(tree.Count() == 2)
+    const toolbar = tree.Children().At(1)
+    expect(toolbar.IsFolder() && toolbar.Children().Size() == 2)
+    expect(toolbar.Children().At(0).Url() == "https://www.mozilla.org/")
+    expect(toolbar.Children().At(1).Title() == "Projects" && toolbar.Children().At(1).Children().At(0).Url() == "https://example.com/fx")
+    const store = NewStore(.None, false)
+    const folder = store.AddFolder(StoreRoot(), "Imported")
+    expect(store.ImportTree(tree, folder) == 2)
+    expect(!store.BookmarkForUrl("https://example.com/fx").IsNull())
+    expect(store.BookmarkForUrl("https://tagged.example/").IsNull())
+    ExtensionManagerRemoveTree(dir)
+}
+
+test "import chromium" {
+    const tree = importedOr(BookmarkImportFromChromium(fixturePath("chrome-Bookmarks")))
+    expect(tree.Count() == 3)
+    expect(tree.Children().Size() == 3)
+    const bar = tree.Children().At(0)
+    expect(bar.Children().At(0).Title() == "Singularity")
+    expect(bar.Children().At(1).IsFolder() && bar.Children().At(1).Children().Size() == 1)
+    const store = NewStore(.None, false)
+    expect(store.ImportTree(tree, StoreRoot()) == 3)
+    expect(store.Folders().Size() == 3)
+    expect(importedOr(BookmarkImportFromChromium(fixturePath("article.html"))).IsNull())
+}
+
+test "filter regex" {
+    expect(cells.IsText(FilterCompilerToRegex("||ads.example.com^"), "^[a-z][a-z0-9+.-]*://([^/?#]*\\.)?ads\\.example\\.com[/:?=&]?"))
+    expect(cells.IsText(FilterCompilerToRegex("/banner/*/img^"), "\\/banner\\/.*\\/img[/:?=&]?"))
+    expect(cells.IsText(FilterCompilerToRegex("|https://track."), "^https:\\/\\/track\\."))
+    expect(cells.IsText(FilterCompilerToRegex("swf|"), "swf$"))
+    expect(cells.IsText(FilterCompilerToRegex("*tracker.js*"), "tracker\\.js"))
+    expect(FilterCompilerToRegex("ab").IsNone())
+    expect(FilterCompilerToRegex("a(b)c").IsNone())
+    expect(FilterCompilerToRegex("").IsNone())
+}
+
+fn importedOr(result Result<ImportedBookmark, values.Fault>) ImportedBookmark {
+    match result {
+        Ok(tree): tree.Clone()
+        Err(_): NoImportedBookmark()
+    }
+}
+
+test "accented hosts and rules" {
+    expect(AddressLooksLikeHost("caffè.example"))
+    expect(!AddressLooksLikeHost("caff_e.example"))
+    const c = NewFilterCompiler()
+    c.AddList("||ads.example.com^\n/pubblicità/banner\n")
+    expect(c.Stats().Blocking() == 1)
+    expect(c.Stats().Skipped() == 1)
+}
+
+test "filter compile" {
+    const c = NewFilterCompiler()
+    c.AddList("[Adblock Plus 2.0]\n! comment\n||ads.example.com^$third-party\n/tracker/pixel.gif$image\n@@||ads.example.com/allowed^\n##.ad-banner\n##div[id^=\"sponsor\"]\nexample.com,~shop.example.com##.promo\nnews.example##.popup-overlay\nexample.org#@#.ad\n||evil.example^$csp=script-src 'none'\n/regex[0-9]+/\n||media.example^$~script,~image\n||x.example^$domain=a.example|b.example\n||y.example^$domain=a.example|~b.example\n")
+    const root = jsondoc.Parse(c.ToJson()) else {
+        expect(false)
+        return
+    }
+    const rules = root.GetArray()
+    expect(c.Stats().Blocking() == 4)
+    expect(c.Stats().Exceptions() == 1)
+    expect(c.Stats().Hiding() == 3)
+    expect(c.Stats().Skipped() == 5)
+    expect(rules.GetLength() == 7)
+    const first = rules.GetObjectElement(0)
+    expect(first.GetObjectMember("action").GetStringMember("type") == "block")
+    expect(first.GetObjectMember("trigger").GetArrayMember("load-type").GetStringElement(0) == "third-party")
+    const pixel = rules.GetObjectElement(1).GetObjectMember("trigger")
+    expect(pixel.GetArrayMember("resource-type").GetStringElement(0) == "image")
+    const media = rules.GetObjectElement(2).GetObjectMember("trigger")
+    const types = media.GetArrayMember("resource-type")
+    for kind in types.GetElements().Items() {
+        expect(kind.Text() != "script")
+        expect(kind.Text() != "image")
+    }
+    const scoped = rules.GetObjectElement(3).GetObjectMember("trigger")
+    expect(scoped.GetArrayMember("if-domain").GetStringElement(1) == "*b.example")
+    const generic = rules.GetObjectElement(4).GetObjectMember("action")
+    expect(generic.GetStringMember("type") == "css-display-none")
+    expect(generic.GetStringMember("selector") == ".ad-banner, div[id^=\"sponsor\"]")
+    const news = rules.GetObjectElement(5).GetObjectMember("trigger")
+    expect(news.GetArrayMember("if-domain").GetStringElement(0) == "*news.example")
+    const last = rules.GetObjectElement(rules.GetLength() - 1).GetObjectMember("action")
+    expect(last.GetStringMember("type") == "ignore-previous-rules")
+    expect(c.RuleCount() == 7)
+}
+
+test "reader" {
+    const article = ReaderExtract(fixtureText("article.html"), "https://journal.example/2026/tiles")
+    expect(!article.IsNull())
+    expect(article.Title() == "Tiles and Tabs")
+    expect(article.Byline() == "Ada Example")
+    expect(article.Site() == "Example Journal")
+    expect(strings.Contains(article.Content(), "Tiling changes that"))
+    expect(strings.Contains(article.Content(), "<blockquote>"))
+    expect(strings.Contains(article.Content(), "src=\"https://journal.example/images/tiles.png\""))
+    expect(!strings.Contains(article.Content(), "newsletter"))
+    expect(!strings.Contains(article.Content(), "All rights reserved"))
+    expect(!strings.Contains(article.Content(), "tracking"))
+    expect(!strings.Contains(article.Content(), "<h1>"))
+    const page = ReaderRender(article, "#3584e4")
+    expect(strings.Contains(page, "Content-Security-Policy"))
+    expect(strings.Contains(page, "<h1>Tiles and Tabs</h1>"))
+    expect(ReaderExtract(fixtureText("short.html"), "https://login.example/").IsNull())
+    expect(ReaderExtract("", "https://x/").IsNull())
+}
+
+test "unique path" {
+    const dir = testFolder()
+    const a = UniquePath(dir, "file.tar.gz")
+    expect(gio.PathBasename(a) == "file.tar.gz")
+    expect(wroteText(a, "x"))
+    expect(gio.PathBasename(UniquePath(dir, "file.tar.gz")) == "file (2).tar.gz")
+    expect(gio.PathBasename(UniquePath(dir, "../evil")) == ".._evil")
+    expect(gio.PathBasename(UniquePath(dir, "")) == "download")
+    ExtensionManagerRemoveTree(dir)
+}

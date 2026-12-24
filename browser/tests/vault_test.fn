@@ -1,0 +1,110 @@
+package browser
+
+import sinty.platform
+import sinty.values
+
+fn digestText(source String) String { platform.ComputeForText(.Sha256, source) }
+
+fn rejected(bytes values.Octets, root values.Octets, dataset String, epoch String, scope String, sequence u64) bool {
+    const envelope = VaultEnvelopeParse(bytes) else fault { return fault.Code == invalidData() }
+    failure(envelope.Open(root, dataset, epoch, scope, sequence)) == invalidData()
+}
+
+test "vault primitives" {
+    const code = VaultAuthenticate(hexOctets("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"), values.OctetsOfText("Hi There"))
+    expect(code.Equal(hexOctets("b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7")))
+    const key = filled(32, 0)
+    const nonce = filled(12, 0)
+    const plain = filled(16, 0)
+    const header = values.NewOctets(0)
+    const sealed = VaultSeal(key, nonce, header, plain)
+    expect(sealed.Equal(hexOctets("cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919")))
+    expect(VaultOpen(key, nonce, header, sealed).Equal(plain))
+    const derived = VaultDerive(filled(32, 11), hexOctets("000102030405060708090a0b0c"), hexOctets("f0f1f2f3f4f5f6f7f8f9"))
+    expect(derived.Equal(hexOctets("d4100799f26a09615a72af3e58fa3841a2ff20d5ace3fb392e562e207fe6b718")))
+    expect(VaultSeal(filled(31, 0), nonce, header, plain).IsNull())
+    expect(VaultSeal(key, filled(11, 0), header, plain).IsNull())
+}
+
+test "vault signatures" {
+    const key = hexOctets("302e020100300506032b6570042204209d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+    const open = hexOctets("302a300506032b6570032100d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+    const message = values.NewOctets(0)
+    const signature = hexOctets("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b")
+    expect(VaultPublicKey(key).Equal(open))
+    expect(VaultSign(key, message).Equal(signature))
+    expect(VaultVerify(open, message, signature))
+    expect(!VaultVerify(open, values.OctetsOfText("modified"), signature))
+    const other = VaultSigningKey()
+    expect(!other.IsNull())
+    const otherPublic = VaultPublicKey(other)
+    expect(!otherPublic.IsNull())
+    expect(!VaultVerify(otherPublic, message, signature))
+    expect(VaultVerify(otherPublic, message, VaultSign(other, message)))
+    for at in range(0, 64, 1) { expect(!VaultVerify(open, message, flipped(signature, at))) }
+    expect(VaultPublicKey(message).IsNull())
+    expect(VaultSign(message, message).IsNull())
+    expect(!VaultVerify(message, message, signature))
+    expect(!VaultVerify(open, message, signature.Slice(0, 63)))
+}
+
+test "vault key exchange" {
+    const alice = hexOctets("302e020100300506032b656e0422042077076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+    const alicePublic = hexOctets("302a300506032b656e0321008520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
+    const bob = hexOctets("302e020100300506032b656e042204205dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
+    const bobPublic = hexOctets("302a300506032b656e032100de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
+    const shared = hexOctets("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742")
+    expect(VaultExchangePublic(alice).Equal(alicePublic))
+    expect(VaultExchangePublic(bob).Equal(bobPublic))
+    expect(VaultExchange(alice, bobPublic).Equal(shared))
+    expect(VaultExchange(bob, alicePublic).Equal(shared))
+    const generated = VaultExchangeKey()
+    expect(!generated.IsNull())
+    const open = VaultExchangePublic(generated)
+    expect(!open.IsNull())
+    expect(VaultExchange(generated, alicePublic).Equal(VaultExchange(alice, open)))
+    const zero = hexOctets("302a300506032b656e0321000000000000000000000000000000000000000000000000000000000000000000")
+    expect(VaultExchange(alice, zero).IsNull())
+    const signing = VaultSigningKey()
+    expect(VaultExchangePublic(signing).IsNull())
+    expect(VaultExchange(signing, alicePublic).IsNull())
+    expect(VaultExchange(alice, VaultPublicKey(signing)).IsNull())
+    expect(VaultSign(alice, shared).IsNull())
+    expect(VaultExchange(alice, bobPublic.Slice(0, 43)).IsNull())
+}
+
+test "vault envelope" {
+    const root = VaultRandom(32)
+    expect(root.Size() == 32)
+    const dataset = values.NewUuid()
+    const writer = values.NewUuid()
+    const epoch = values.NewUuid()
+    const scope = digestText("synthetic provider identity")
+    const plain = values.OctetsOfText("Synthetic password, bookmark, history and session payload")
+    const sealed = VaultEnvelopeSeal(root, dataset, writer, epoch, scope, 7, plain) else {
+        expect(false)
+        return
+    }
+    expect(octetsOr(sealed.Open(root, dataset, epoch, scope, 6)).Equal(plain))
+    expect(sealed.Sequence() == 7)
+    expect(sealed.Writer() == writer)
+    const second = VaultEnvelopeSeal(root, dataset, writer, epoch, scope, 7, plain) else {
+        expect(false)
+        return
+    }
+    const data = sealed.Bytes()
+    expect(!data.Equal(second.Bytes()))
+    expect(rejected(data, VaultRandom(32), dataset, epoch, scope, 6))
+    expect(rejected(data, root, values.NewUuid(), epoch, scope, 6))
+    expect(rejected(data, root, dataset, values.NewUuid(), scope, 6))
+    expect(rejected(data, root, dataset, epoch, digestText("other identity"), 6))
+    expect(rejected(data, root, dataset, epoch, scope, 7))
+    expect(rejected(data, root, dataset, epoch, scope, 8))
+    for at in range(0, data.Size(), 1) {
+        expect(rejected(flipped(data, at), root, dataset, epoch, scope, 6))
+        expect(rejected(data.Slice(0, at), root, dataset, epoch, scope, 6))
+    }
+    const extra = data.Copy()
+    extra.Add(0)
+    expect(rejected(extra, root, dataset, epoch, scope, 6))
+}

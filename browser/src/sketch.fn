@@ -1,0 +1,745 @@
+package browser
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.numeric
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+struct sketchActionData {
+    run fn() void
+}
+
+struct SketchAction implements cells.Handle<SketchAction> {
+    cell cells.Cell<sketchActionData>
+
+    fn Clone(self) SketchAction { SketchAction { cell = self.cell.Clone() } }
+
+    fn Same(self, other SketchAction) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data sketchActionData) void { runSketchAction(data.run) }) }
+}
+
+fn NoSketchAction() SketchAction { SketchAction { cell = cells.NullCell<sketchActionData>() } }
+
+fn NewSketchAction($run fn() void) SketchAction { SketchAction { cell = cells.NewCell<sketchActionData>(sketchActionData { run = run }) } }
+
+fn runSketchAction(call fn() void) void { call() }
+
+struct sketchPointData {
+    x f64
+    y f64
+}
+
+struct SketchPoint implements cells.Handle<SketchPoint> {
+    cell cells.Cell<sketchPointData>
+
+    fn Clone(self) SketchPoint { SketchPoint { cell = self.cell.Clone() } }
+
+    fn Same(self, other SketchPoint) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn X(self) f64 { cells.Read(self.cell, fn(data sketchPointData) f64 { data.x }) }
+
+    fn SetX(self, value f64) void { self.cell.Edit(fn(&data sketchPointData) void capture(value) { data.x = value }) }
+
+    fn Y(self) f64 { cells.Read(self.cell, fn(data sketchPointData) f64 { data.y }) }
+
+    fn SetY(self, value f64) void { self.cell.Edit(fn(&data sketchPointData) void capture(value) { data.y = value }) }
+}
+
+fn NoSketchPoint() SketchPoint { SketchPoint { cell = cells.NullCell<sketchPointData>() } }
+
+fn sketchPointFields() sketchPointData {
+
+    sketchPointData {
+        x = 0.0
+        y = 0.0
+    }
+}
+
+fn freshSketchPoint() SketchPoint {
+
+    SketchPoint { cell = cells.NewCell(sketchPointFields()) }
+}
+
+fn NewSketchPoint(x f64, y f64) SketchPoint {
+    const made = freshSketchPoint()
+    made.SetX(x)
+    made.SetY(y)
+    made
+}
+
+struct sketchMarkData {
+    tool u32
+    color sit.Rgba
+    width f64
+    text String
+    points cells.List<SketchPoint>
+}
+
+struct SketchMark implements cells.Handle<SketchMark> {
+    cell cells.Cell<sketchMarkData>
+
+    fn Clone(self) SketchMark { SketchMark { cell = self.cell.Clone() } }
+
+    fn Same(self, other SketchMark) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Tool(self) u32 { cells.Read(self.cell, fn(data sketchMarkData) u32 { data.tool }) }
+
+    fn SetTool(self, value u32) void { self.cell.Edit(fn(&data sketchMarkData) void capture(value) { data.tool = value }) }
+
+    fn Color(self) sit.Rgba { cells.Read(self.cell, fn(data sketchMarkData) sit.Rgba { data.color }) }
+
+    fn SetColor(self, value sit.Rgba) void { self.cell.Edit(fn(&data sketchMarkData) void capture(value) { data.color = value }) }
+
+    fn Width(self) f64 { cells.Read(self.cell, fn(data sketchMarkData) f64 { data.width }) }
+
+    fn SetWidth(self, value f64) void { self.cell.Edit(fn(&data sketchMarkData) void capture(value) { data.width = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data sketchMarkData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data sketchMarkData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Points(self) cells.List<SketchPoint> { cells.Read(self.cell, fn(data sketchMarkData) cells.List<SketchPoint> { data.points.Clone() }) }
+
+    fn SetPoints(self, value cells.List<SketchPoint>) void { self.cell.Edit(fn(&data sketchMarkData) void capture(value) { data.points = value.Clone() }) }
+
+    fn Draw(self, cr sit.Canvas) void {
+        if self.Points().IsEmpty() return
+        const a = self.Points().At(0)
+        const b = self.Points().At(self.Points().Size() - 1)
+        cr.Save()
+        cr.SetSourceRgba(self.Color().Red, self.Color().Green, self.Color().Blue, self.Color().Alpha)
+        cr.SetLineWidth(self.Width())
+        cr.SetLineCap(sit.LineCap.Round)
+        cr.SetLineJoin(sit.LineJoin.Round)
+        if self.Tool() == 1 {
+            cr.SetOperator(sit.CanvasOperator.Clear)
+        }
+        if self.Tool() == 3 {
+            cr.Rectangle(numeric.Min(a.X(), b.X()), numeric.Min(a.Y(), b.Y()), numeric.Abs(b.X() - a.X()), numeric.Abs(b.Y() - a.Y()))
+        } else {
+            if self.Tool() == 4 {
+                cr.Save()
+                cr.Translate((a.X() + b.X()) / 2.0, (a.Y() + b.Y()) / 2.0)
+                cr.Scale(numeric.Max(numeric.Abs(b.X() - a.X()) / 2.0, 0.5), numeric.Max(numeric.Abs(b.Y() - a.Y()) / 2.0, 0.5))
+                cr.Arc(0.0, 0.0, 1.0, 0.0, 2.0 * numeric.Pi())
+                cr.Restore()
+            } else {
+                if self.Tool() == 5 {
+                    const layout = drawing.NewTextLayout(cr)
+                    layout.SetText(self.Text())
+                    layout.SetFont(drawing.ParseFontSpec("Sans 16"))
+                    cr.MoveTo(a.X(), a.Y())
+                    layout.Show(cr)
+                } else {
+                    cr.MoveTo(a.X(), a.Y())
+                    if self.Tool() == 2 || self.Tool() == 6 {
+                        cr.LineTo(b.X(), b.Y())
+                        if self.Tool() == 6 {
+                            const angle = numeric.Atan2(b.Y() - a.Y(), b.X() - a.X())
+                            const tip = numeric.Max(12.0, self.Width() * 4.0)
+                            cr.MoveTo(b.X() - tip * numeric.Cos(angle - 0.5), b.Y() - tip * numeric.Sin(angle - 0.5))
+                            cr.LineTo(b.X(), b.Y())
+                            cr.LineTo(b.X() - tip * numeric.Cos(angle + 0.5), b.Y() - tip * numeric.Sin(angle + 0.5))
+                        }
+                    } else {
+                        for p in self.Points().Items() {
+                            cr.LineTo(p.X(), p.Y())
+                        }
+                    }
+                    if self.Points().Size() == 1 {
+                        cr.LineTo(a.X() + 0.01, a.Y())
+                    }
+                }
+            }
+        }
+        cr.Stroke()
+        cr.Restore()
+    }
+}
+
+fn NoSketchMark() SketchMark { SketchMark { cell = cells.NullCell<sketchMarkData>() } }
+
+fn sketchMarkFields() sketchMarkData {
+
+    sketchMarkData {
+        tool = 0
+        color = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        width = 0.0
+        text = ""
+        points = cells.Handles<SketchPoint>()
+    }
+}
+
+fn freshSketchMark() SketchMark {
+
+    SketchMark { cell = cells.NewCell(sketchMarkFields()) }
+}
+
+fn NewSketchMark() SketchMark {
+    const made = freshSketchMark()
+    made
+}
+
+struct pageSketchData {
+    background drawing.Picture
+    canvas Option<sit.DrawingArea>
+    scroller Option<sit.ScrolledWindow>
+    colorButton Option<sinty.ColorPickerButton>
+    widthSelector Option<sinty.RibbonSelector>
+    toolToggles cells.List<sinty.RibbonToggle>
+    tool u32
+    stroke f64
+    marks cells.List<SketchMark>
+    undone cells.List<SketchMark>
+    current SketchMark
+    scale f64
+    startX f64
+    startY f64
+    initialOffset f64
+    syncingTools bool
+    pendingOffset f64
+    queuedHeight i32
+    pageUri String
+    closedEvent cells.Signal<bool>
+}
+
+struct PageSketch implements cells.Handle<PageSketch> {
+    native Option<sit.Box>
+    cell cells.Cell<pageSketchData>
+
+    fn Clone(self) PageSketch { PageSketch { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other PageSketch) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Background(self) drawing.Picture { cells.Read(self.cell, fn(data pageSketchData) drawing.Picture { data.background.Clone() }) }
+
+    fn SetBackground(self, value drawing.Picture) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.background = value.Clone() }) }
+
+    fn Canvas(self) sit.DrawingArea { cells.Read(self.cell, fn(data pageSketchData) sit.DrawingArea { values.Must(data.canvas) }) }
+
+    fn SetCanvas(self, value sit.DrawingArea) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.canvas = .Some(value) }) }
+
+    fn Scroller(self) sit.ScrolledWindow { cells.Read(self.cell, fn(data pageSketchData) sit.ScrolledWindow { values.Must(data.scroller) }) }
+
+    fn SetScroller(self, value sit.ScrolledWindow) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.scroller = .Some(value) }) }
+
+    fn ColorButton(self) sinty.ColorPickerButton { cells.Read(self.cell, fn(data pageSketchData) sinty.ColorPickerButton { values.Must(data.colorButton) }) }
+
+    fn SetColorButton(self, value sinty.ColorPickerButton) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.colorButton = .Some(value) }) }
+
+    fn WidthSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data pageSketchData) sinty.RibbonSelector { values.Must(data.widthSelector) }) }
+
+    fn SetWidthSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.widthSelector = .Some(value) }) }
+
+    fn ToolToggles(self) cells.List<sinty.RibbonToggle> { cells.Read(self.cell, fn(data pageSketchData) cells.List<sinty.RibbonToggle> { data.toolToggles.Clone() }) }
+
+    fn SetToolToggles(self, value cells.List<sinty.RibbonToggle>) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.toolToggles = value.Clone() }) }
+
+    fn Tool(self) u32 { cells.Read(self.cell, fn(data pageSketchData) u32 { data.tool }) }
+
+    fn SetTool(self, value u32) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.tool = value }) }
+
+    fn Stroke(self) f64 { cells.Read(self.cell, fn(data pageSketchData) f64 { data.stroke }) }
+
+    fn SetStroke(self, value f64) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.stroke = value }) }
+
+    fn Marks(self) cells.List<SketchMark> { cells.Read(self.cell, fn(data pageSketchData) cells.List<SketchMark> { data.marks.Clone() }) }
+
+    fn SetMarks(self, value cells.List<SketchMark>) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.marks = value.Clone() }) }
+
+    fn Undone(self) cells.List<SketchMark> { cells.Read(self.cell, fn(data pageSketchData) cells.List<SketchMark> { data.undone.Clone() }) }
+
+    fn SetUndone(self, value cells.List<SketchMark>) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.undone = value.Clone() }) }
+
+    fn Current(self) SketchMark { cells.Read(self.cell, fn(data pageSketchData) SketchMark { data.current.Clone() }) }
+
+    fn SetCurrent(self, value SketchMark) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.current = value.Clone() }) }
+
+    fn Scale(self) f64 { cells.Read(self.cell, fn(data pageSketchData) f64 { data.scale }) }
+
+    fn SetScale(self, value f64) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.scale = value }) }
+
+    fn StartX(self) f64 { cells.Read(self.cell, fn(data pageSketchData) f64 { data.startX }) }
+
+    fn SetStartX(self, value f64) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.startX = value }) }
+
+    fn StartY(self) f64 { cells.Read(self.cell, fn(data pageSketchData) f64 { data.startY }) }
+
+    fn SetStartY(self, value f64) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.startY = value }) }
+
+    fn InitialOffset(self) f64 { cells.Read(self.cell, fn(data pageSketchData) f64 { data.initialOffset }) }
+
+    fn SetInitialOffset(self, value f64) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.initialOffset = value }) }
+
+    fn SyncingTools(self) bool { cells.Read(self.cell, fn(data pageSketchData) bool { data.syncingTools }) }
+
+    fn SetSyncingTools(self, value bool) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.syncingTools = value }) }
+
+    fn PendingOffset(self) f64 { cells.Read(self.cell, fn(data pageSketchData) f64 { data.pendingOffset }) }
+
+    fn SetPendingOffset(self, value f64) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.pendingOffset = value }) }
+
+    fn QueuedHeight(self) i32 { cells.Read(self.cell, fn(data pageSketchData) i32 { data.queuedHeight }) }
+
+    fn SetQueuedHeight(self, value i32) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.queuedHeight = value }) }
+
+    fn PageUri(self) String { cells.Read(self.cell, fn(data pageSketchData) String { strings.Copy(data.pageUri) }) }
+
+    fn SetPageUri(self, value String) void { self.cell.Edit(fn(&data pageSketchData) void capture(value) { data.pageUri = strings.Copy(value) }) }
+
+    fn OnClosed(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data pageSketchData) cells.Signal<bool> { data.closedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitClosed(self) void { cells.Read(self.cell, fn(data pageSketchData) cells.Signal<bool> { data.closedEvent.Clone() }).Emit(true) }
+
+    fn ForgetClosed(self, id u64) void { cells.Read(self.cell, fn(data pageSketchData) cells.Signal<bool> { data.closedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data pageSketchData) cells.Signal<bool> { data.closedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn FitHeight(self, width i32) void {
+        if width <= 0 return
+        const wanted = values.IntOfF64(numeric.Ceil(f64.From(self.Background().Height()) * f64.From(width) / f64.From(self.Background().Width())))
+        if self.Canvas().GetContentHeight() != wanted && wanted != self.QueuedHeight() {
+            self.SetQueuedHeight(wanted)
+            const offset = self.InitialOffset()
+            self.SetInitialOffset(0.0)
+            const owner = self.Clone()
+            discard sit.AddIdle(200, fn() bool capture(offset, $owner, width) {
+                if offset > 0.0 {
+                    owner.SetPendingOffset(offset * f64.From(width) / f64.From(owner.Background().Width()))
+                }
+                owner.Canvas().SetContentHeight(owner.QueuedHeight())
+                return false
+            })
+        }
+    }
+
+    /// Moves to where the page was, once the sketch is tall enough.
+    fn reachOffset(self, down sit.Adjustment) void {
+        const target = self.PendingOffset()
+        if target <= 0.0 || down.GetUpper() < target return
+        self.SetPendingOffset(0.0)
+        discard sit.AddIdle(200, fn() bool capture(down, target) {
+            down.SetValue(numeric.Min(target, down.GetUpper() - down.GetPageSize()))
+            false
+        })
+    }
+
+    fn SelectTool(self, id u32, on bool) void {
+        if self.SyncingTools() return
+        self.SetSyncingTools(true)
+        if on {
+            self.SetTool(id)
+        }
+        for i in range(0, self.ToolToggles().Size(), 1) {
+            self.ToolToggles().At(i).SetActive(PageSketchToolOrder().At(i) == self.Tool())
+        }
+        self.SetSyncingTools(false)
+    }
+
+    fn BeginMark(self, x f64, y f64) void {
+        self.SetStartX(x / self.Scale())
+        self.SetStartY(y / self.Scale())
+        if self.StartX() < 0.0 || self.StartY() < 0.0 || self.StartX() >= f64.From(self.Background().Width()) || self.StartY() >= f64.From(self.Background().Height()) return
+        if self.Tool() == 5 {
+            self.AskText(x, y)
+            return
+        }
+        self.SetCurrent(self.NewMark(self.Tool()))
+        self.Current().Points().Add(NewSketchPoint(self.StartX(), self.StartY()))
+        self.Canvas().QueueDraw()
+    }
+
+    fn NewMark(self, kind u32) SketchMark {
+        const mark = NewSketchMark()
+        mark.SetTool(kind)
+        const chosen = self.ColorButton().Color()
+        mark.SetColor(sit.Rgba { Red = chosen.Red Green = chosen.Green Blue = chosen.Blue Alpha = chosen.Alpha })
+        mark.SetWidth(self.Stroke() * 4.0 if kind == 1 else self.Stroke())
+        if kind == 7 {
+            mark.SetColor(sit.Rgba { Red = chosen.Red Green = chosen.Green Blue = chosen.Blue Alpha = 0.30000001192092896 })
+            mark.SetWidth(self.Stroke() * 4.0)
+        }
+        return mark
+    }
+
+    fn AskText(self, x f64, y f64) void {
+        const popover = sit.NewPopover()
+        popover.SetParent(self.Canvas())
+        popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }))
+        popover.SetPosition(sit.PositionType.Bottom)
+        const entry = sit.NewEntry()
+        entry.SetPlaceholderText(Tr("Type, then press Enter"))
+        entry.SetMaxLength(1000)
+        entry.SetWidthChars(28)
+        popover.SetChild(entry)
+        const px = self.StartX()
+        const py = self.StartY()
+        const owner = self.Clone()
+        discard entry.OnActivate(fn() void capture(entry, $owner, px, py, popover) {
+            const text = cells.Strip(entry.GetText())
+            if text != "" {
+                const mark = owner.NewMark(5)
+                mark.SetText(strings.Copy(text))
+                mark.Points().Add(NewSketchPoint(px, py))
+                owner.Marks().Add(mark.Clone())
+                owner.Undone().Clear()
+                owner.Canvas().QueueDraw()
+            }
+            popover.Popdown()
+        })
+        discard popover.OnClosed(fn() void capture(popover) {
+            discard sit.AddIdle(200, fn() bool capture(popover) {
+                popover.Unparent()
+                sit.ReleaseWidget(popover)
+                return false
+            })
+        })
+        popover.Popup()
+        discard entry.GrabFocus()
+    }
+
+    fn Undo(self) void {
+        if !self.Marks().IsEmpty() {
+            self.Undone().Add(self.Marks().RemoveAt(self.Marks().Size() - 1))
+        }
+        self.Canvas().QueueDraw()
+    }
+
+    fn Redo(self) void {
+        if !self.Undone().IsEmpty() {
+            self.Marks().Add(self.Undone().RemoveAt(self.Undone().Size() - 1))
+        }
+        self.Canvas().QueueDraw()
+    }
+
+    fn Render(self, cr sit.Canvas) void {
+        cr.SetSourceSurface(self.Background().Surface(), 0.0, 0.0)
+        cr.Paint()
+        const ink = drawing.NewPicture(self.Background().Width(), self.Background().Height())
+        const ctx = ink.Canvas()
+        for mark in self.Marks().Items() {
+            mark.Draw(ctx)
+        }
+        if !self.Current().IsNull() {
+            self.Current().Draw(ctx)
+        }
+        cr.SetSourceSurface(ink.Surface(), 0.0, 0.0)
+        cr.Paint()
+    }
+
+    fn Flatten(self) drawing.Picture {
+        const surface = drawing.NewPicture(self.Background().Width(), self.Background().Height())
+        self.Render(surface.Canvas())
+        return surface
+    }
+
+    fn NotifyUser(self, text String) void {
+        const window = AppWindowUnder(self.base()) else { return }
+        window.AddLiveToast(sinty.NewLiveToast(text))
+    }
+
+    fn Copy(self) void {
+        const texture = sit.NewTextureFromBytes(self.Flatten().Png().ToBytes()) else { return }
+        self.base().GetClipboard().SetTexture(texture)
+        self.NotifyUser(Tr("Sketch copied"))
+    }
+
+    fn SendToNote(self, noteId Option<String>) void {
+        const owner = self.Clone()
+        const noteId2 = cells.CopyOption(noteId)
+        fibers.Start(fn() void capture($owner, $noteId2) {
+            owner.SendToNoteAsync(noteId2)
+        })
+    }
+
+    fn SendToNoteAsync(self, noteId Option<String>) void {
+        const name = sinty.NoteAttachmentName("sketch", "png")
+        const dir = values.JoinPath([values.UserCacheDirectory(), "dev.sinty.browser", "sketches"])
+        const path = values.JoinPath([strings.Copy(dir), strings.Copy(name)])
+        match self.noteWith(cells.OrEmpty(noteId), dir, path, name) {
+            Ok(note): {
+                match AppWindowUnder(self.base()) {
+                    Some(window): window.AddLiveToast(sinty.NoteAddedToast(note, Tr("Sketch")))
+                    None: {}
+                }
+            }
+            Err(problem): self.NotifyUser(problem.Message)
+        }
+        discard values.RemoveFile(path)
+    }
+
+    fn noteWith(self, noteId String, dir String, path String, name String) Result<sinty.NoteRef, values.Fault> {
+        discard gio.MkdirWithParents(dir, 448)
+        if !self.Flatten().WritePng(path) return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't save the sketch")))
+        discard gio.Chmod(path, 384)
+        const page = "" if self.PageUri() == "" else "<" + self.PageUri() + ">\n"
+        addNoteFile(noteId, Tr("Page Sketch"), path, name, "![" + Tr("Sketch") + "]({link})\n" + page)
+    }
+
+    fn Save(self) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(Tr("Save Page Sketch"))
+        dialog.SetInitialName("page-sketch.png")
+        const filter = sit.NewFileFilter()
+        filter.SetName(Tr("PNG Image"))
+        filter.AddMimeType("image/png")
+        dialog.SetFilters([filter])
+        const parent Option<sit.Window> = match self.base().GetRoot() {
+            Some(root): root.AsWindow()
+            None: .None
+        }
+        const file = appcore.ChooseSave(parent, dialog) else fault {
+            if !fault.Matches("Sit.DialogError.DISMISSED") { self.NotifyUser(fault.Message) }
+            return
+        }
+        const path = cells.OrEmpty(file.GetPath())
+        const saved = path != "" && self.Flatten().WritePng(path)
+        self.NotifyUser(Tr("Sketch saved") if saved else Tr("The sketch could not be saved. Choose a local PNG file."))
+    }
+}
+
+fn NoPageSketch() PageSketch { PageSketch { native = .None cell = cells.NullCell<pageSketchData>() } }
+
+fn pageSketchFields() pageSketchData {
+
+    pageSketchData {
+        background = drawing.NoPicture()
+        canvas = .None
+        scroller = .None
+        colorButton = .None
+        widthSelector = .None
+        toolToggles = cells.NewList<sinty.RibbonToggle>(fn(value sinty.RibbonToggle) sinty.RibbonToggle { value }, fn(left sinty.RibbonToggle, right sinty.RibbonToggle) bool { false })
+        tool = 0
+        stroke = 3.0
+        marks = cells.Handles<SketchMark>()
+        undone = cells.Handles<SketchMark>()
+        current = NoSketchMark()
+        scale = 1.0
+        startX = 0.0
+        startY = 0.0
+        initialOffset = 0.0
+        syncingTools = false
+        pendingOffset = 0.0
+        queuedHeight = 0
+        pageUri = ""
+        closedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshPageSketch() PageSketch {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    PageSketch { native = .Some(base) cell = cells.NewCell(pageSketchFields()) }
+}
+
+fn NewPageSketch(snapshot sit.Texture, uri String, scrollOffset f64) PageSketch {
+    const made = freshPageSketch()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetPageUri(strings.Copy(uri))
+    made.SetBackground(drawing.PictureOfTexture(snapshot))
+    sit.ReleasePaintable(snapshot)
+    made.SetInitialOffset(scrollOffset)
+    const ribbon = sinty.NewContextRibbon("")
+    const context = ribbon.AddContext("sketch", Tr("Sketch"), "")
+    const names = cells.TextsOf([Tr("Pen"), Tr("Eraser"), Tr("Line"), Tr("Rectangle"), Tr("Ellipse"), Tr("Text"), Tr("Arrow"), Tr("Highlighter")])
+    for id in PageSketchToolOrder().Items() {
+        const toggle = context.AddToggle(PageSketchToolIcons().At(values.IntOfU32(id)), names.At(values.IntOfU32(id)), names.At(values.IntOfU32(id)), "", .None)
+        toggle.SetActive(id == made.Tool())
+        const chosen = id
+        const owner = made.Clone()
+        discard toggle.OnToggled(fn(on bool) void capture($owner, chosen) {
+            owner.SelectTool(chosen, on)
+        })
+        made.ToolToggles().Add(toggle)
+    }
+    discard context.AddSeparator()
+    const red = values.Must(sit.ParseRgba("#e53935"))
+    made.SetColorButton(sinty.NewColorPickerButton(sinty.Rgba(red.Red, red.Green, red.Blue, red.Alpha)))
+    made.ColorButton().Button.SetTooltipText(Tr("Color"))
+    discard context.AddWidget(made.ColorButton().Button, Tr("Color"), "applications-graphics-symbolic")
+    made.SetWidthSelector(context.AddSelector(Tr("Stroke Width"), 9, "format-text-bold-symbolic"))
+    made.WidthSelector().AddOption("2", Tr("Fine"))
+    made.WidthSelector().AddOption("3", Tr("Medium"))
+    made.WidthSelector().AddOption("6", Tr("Bold"))
+    made.WidthSelector().AddOption("12", Tr("Heavy"))
+    made.WidthSelector().SetSelected("3")
+    const owner = made.Clone()
+    discard made.WidthSelector().OnChanged(fn(id2 String) void capture($owner) {
+        owner.SetStroke(values.ParseReal(id2))
+    })
+    discard context.AddSeparator()
+    const owner2 = made.Clone()
+    discard context.AddButton("edit-undo-symbolic", Tr("Undo"), Tr("Undo"), "", .None).Item.OnActivated(fn() void capture($owner2) { discard owner2.Undo() })
+    const owner3 = made.Clone()
+    discard context.AddButton("edit-redo-symbolic", Tr("Redo"), Tr("Redo"), "", .None).Item.OnActivated(fn() void capture($owner3) { discard owner3.Redo() })
+    discard context.AddSeparator()
+    const owner4 = made.Clone()
+    discard context.AddButton("edit-copy-symbolic", Tr("Copy"), Tr("Copy the Sketch"), "", .None).Item.OnActivated(fn() void capture($owner4) { discard owner4.Copy() })
+    const owner6 = made.Clone()
+    discard context.AddButton("document-save-symbolic", Tr("Save"), Tr("Save the Sketch as PNG"), "", .None).Item.OnActivated(fn() void capture($owner6) {
+        const owner5 = owner6.Clone()
+        fibers.Start(fn() void capture($owner5) {
+            owner5.Save()
+        })
+    })
+    const toNotes = context.AddButton("document-send-symbolic", Tr("Send to Notes"), Tr("Add the Sketch to a Note"), "", .None)
+    const sending = made.Clone()
+    discard toNotes.Item.OnActivated(fn() void capture($sending, toNotes) {
+        const owner = sending.Clone()
+        sinty.PickNoteUnder(toNotes.Button(), fn(id String) void capture($owner) { owner.SendToNote(.Some(strings.Copy(id))) }, fn() void {})
+    })
+    toNotes.Button().SetVisible(sinty.NotesAvailable())
+    const owner7 = made.Clone()
+    discard context.AddButton("object-select-symbolic", Tr("Done"), Tr("Back to the Page"), "", .None).Item.OnActivated(fn() void capture($owner7) {
+        owner7.EmitClosed()
+    })
+    made.base().Append(ribbon.Root)
+    made.SetCanvas(sit.NewDrawingArea())
+    made.Canvas().SetHexpand(true)
+    const owner8 = made.Clone()
+    made.Canvas().SetDrawFunc(fn(area sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($owner8) {
+        owner8.SetScale(f64.From(w) / f64.From(owner8.Background().Width()))
+        cr.Scale(owner8.Scale(), owner8.Scale())
+        owner8.Render(cr)
+    })
+    made.SetScroller(sit.NewScrolledWindow())
+    const policy = made.Scroller().GetPolicy()
+    made.Scroller().SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    made.Scroller().SetVexpand(true)
+    made.Scroller().SetChild(made.Canvas())
+    made.base().Append(made.Scroller())
+    const across = made.Scroller().GetHadjustment()
+    const fitting = made.Clone()
+    discard across.OnChanged(fn() void capture($fitting, across) { fitting.FitHeight(values.IntOfF64(across.GetPageSize())) })
+    const down = made.Scroller().GetVadjustment()
+    const scrolling = made.Clone()
+    discard down.OnChanged(fn() void capture($scrolling, down) { scrolling.reachOffset(down) })
+    const sizing = made.Clone()
+    made.Canvas().OnResize(fn(width i32, _height i32) void capture($sizing) { sizing.FitHeight(width) })
+    const drag = sit.NewGestureDrag()
+    drag.SetButton(1)
+    const owner9 = made.Clone()
+    discard drag.OnDragBegin(fn(value1 f64, value2 f64) void capture($owner9) { discard owner9.BeginMark(value1, value2) })
+    const owner10 = made.Clone()
+    discard drag.OnDragUpdate(fn(x f64, y f64) void capture($owner10) {
+        if owner10.Current().IsNull() || owner10.Current().Tool() == 5 return
+        owner10.Current().Points().Add(NewSketchPoint(owner10.StartX() + x / owner10.Scale(), owner10.StartY() + y / owner10.Scale()))
+        owner10.Canvas().QueueDraw()
+    })
+    const owner11 = made.Clone()
+    discard drag.OnDragEnd(fn(x f64, y f64) void capture($owner11) {
+        if owner11.Current().IsNull() return
+        owner11.Marks().Add(owner11.Current())
+        owner11.SetCurrent(NoSketchMark())
+        owner11.Undone().Clear()
+        owner11.Canvas().QueueDraw()
+    })
+    made.Canvas().AddController(drag)
+    const keys = sit.NewEventControllerKey()
+    const owner12 = made.Clone()
+    discard keys.OnKeyPressed(fn(keyval u32, code u32, stateValue u32) bool capture($owner12) {
+        const ctrl = (stateValue & sit.ModifierTypeControlMask()) != 0
+        if ctrl && (keyval == sit.Keyz() || keyval == sit.KeyZ()) {
+            if (stateValue & sit.ModifierTypeShiftMask()) != 0 {
+                owner12.Redo()
+            } else {
+                owner12.Undo()
+            }
+            return true
+        }
+        if ctrl && keyval == sit.Keyc() {
+            owner12.Copy()
+            return true
+        }
+        const adj = owner12.Scroller().GetVadjustment()
+        const step = adj.GetPageSize() * 0.9
+        if keyval == sit.KeyPage_Down() || keyval == sit.Keyspace() {
+            adj.SetValue(adj.GetValue() + step)
+            return true
+        }
+        if keyval == sit.KeyPage_Up() {
+            adj.SetValue(adj.GetValue() - step)
+            return true
+        }
+        if keyval == sit.KeyDown() {
+            adj.SetValue(adj.GetValue() + 60.0)
+            return true
+        }
+        if keyval == sit.KeyUp() {
+            adj.SetValue(adj.GetValue() - 60.0)
+            return true
+        }
+        if keyval == sit.KeyHome() {
+            adj.SetValue(adj.GetLower())
+            return true
+        }
+        if keyval == sit.KeyEnd() {
+            adj.SetValue(adj.GetUpper() - adj.GetPageSize())
+            return true
+        }
+        if keyval == sit.KeyEscape() {
+            owner12.EmitClosed()
+            return true
+        }
+        return false
+    })
+    made.base().AddController(keys)
+    made.base().SetFocusable(true)
+    const owner13 = made.Clone()
+    discard made.base().OnMap(fn() void capture($owner13) {
+        discard owner13.base().GrabFocus()
+    })
+    values.Debug("sketch snapshot " + format.I32(made.Background().Width()) + "x" + format.I32(made.Background().Height()) + ", start at " + values.Fixed(made.InitialOffset(), 0))
+    made
+}
+
+@threadlocal
+var pageSketchToolIconsKept cells.List<String> = cells.TextsOf(["singularity-markup-pen-symbolic", "singularity-markup-eraser-symbolic", "singularity-markup-line-symbolic", "singularity-markup-rectangle-symbolic", "singularity-markup-ellipse-symbolic", "singularity-markup-text-symbolic", "singularity-markup-arrow-symbolic", "singularity-markup-highlighter-symbolic"])
+
+fn PageSketchToolIcons() cells.List<String> { pageSketchToolIconsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn pageSketchToolOrderMade() cells.List<u32> {
+    const items = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    items.Add(0)
+    items.Add(7)
+    items.Add(2)
+    items.Add(6)
+    items.Add(3)
+    items.Add(4)
+    items.Add(5)
+    items.Add(1)
+    items.Clone()
+}
+
+@threadlocal
+var pageSketchToolOrderKept cells.List<u32> = pageSketchToolOrderMade()
+
+fn PageSketchToolOrder() cells.List<u32> { pageSketchToolOrderKept.With(fn(value cells.List<u32>) cells.List<u32> { value.Clone() }) }

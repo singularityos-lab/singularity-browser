@@ -8,10 +8,10 @@ Browser for the [Singularity Desktop Environment](https://github.com/singularity
 
 ## Requirements
 
-- [Meson](https://mesonbuild.com/) ≥ 1.0
-- [Vala](https://vala.dev/) compiler
-- GTK4, libgee-0.8, json-glib-1.0, libxml-2.0, sqlite3, libsoup-3.0, webkitgtk-6.0, libsecret-1, gnutls, polkit-gobject-1, libfido2, poppler-glib
-- [libsingularity](https://github.com/singularityos-lab/libsingularity)
+- Foundation SDK
+- [Meson](https://mesonbuild.com/) ≥ 1.0 and Ninja
+- [SIT](https://github.com/singularityos-lab/sit) and [libsinty](https://github.com/singularityos-lab/libsinty)
+- Fotone engine, sqlite3, libxml-2.0, gnutls, libfido2, poppler
 
 ## Build & Install
 
@@ -19,6 +19,21 @@ Browser for the [Singularity Desktop Environment](https://github.com/singularity
 meson setup build
 meson compile -C build
 meson install -C build
+```
+
+The Foundation workspace is at the repository root. Meson builds the
+`singularity-browser` and `singularity-browser-mcp` members by default. Distributors can pass
+existing executables with `-Dfoundation_binary=/absolute/path/to/singularity-browser` and
+`-Dfoundation_mcp=/absolute/path/to/singularity-browser-mcp`.
+
+## Tests
+
+The tests cover addresses, the store, filters, reader, extensions, passkeys and the encrypted
+vault without a display.
+
+```sh
+foundationc test browser
+foundationc test singularity-browser-mcp
 ```
 
 ## Automation

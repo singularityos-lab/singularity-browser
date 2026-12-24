@@ -1,0 +1,94 @@
+package browser
+
+import sinty.jsondoc
+import sinty.values
+
+fn titled(title String) jsondoc.Object {
+    const object = jsondoc.NewObject()
+    object.SetStringMember("title", title)
+    object
+}
+
+fn datasetOf(writer String) VaultDataset {
+    match NewVaultDataset(writer) {
+        Ok(made): made.Clone()
+        Err(_): NoVaultDataset()
+    }
+}
+
+fn joins(target VaultDataset, snapshot values.Octets) bool { failure(target.Merge(snapshot)) == "" }
+
+fn updates(target VaultDataset, id String, kind String, payload jsondoc.Object) bool { failure(target.Update(id, kind, payload)) == "" }
+
+fn firstTitle(source VaultDataset, id String) String {
+    source.GetItem(id).Versions().At(0).Payload().GetObject().GetStringMember("title")
+}
+
+test "offline edits converge" {
+    const first = datasetOf(values.NewUuid())
+    const second = datasetOf(values.NewUuid())
+    const history = textOr(first.Create("history", titled("Synthetic history")))
+    const bookmark = textOr(first.Create("bookmark", titled("Synthetic bookmark")))
+    const password = textOr(first.Create("password", titled("Synthetic password")))
+    const session = textOr(first.Create("session", titled("Synthetic session")))
+    const baseline = octetsOr(first.Snapshot())
+    expect(joins(second, baseline))
+    expect(second.Items().Size() == 4)
+    expect(second.GetItem(history).Kind() == "history")
+    expect(second.GetItem(password).Kind() == "password")
+    expect(second.GetItem(session).Kind() == "session")
+    expect(updates(first, bookmark, "bookmark", titled("First offline edit")))
+    expect(updates(second, bookmark, "bookmark", titled("Second offline edit")))
+    const left = octetsOr(first.Snapshot())
+    const right = octetsOr(second.Snapshot())
+    const joined = datasetOf(values.NewUuid())
+    expect(joins(joined, left) && joins(joined, right))
+    const reversed = datasetOf(values.NewUuid())
+    expect(joins(reversed, right) && joins(reversed, left))
+    expect(octetsOr(joined.Snapshot()).Equal(octetsOr(reversed.Snapshot())))
+    expect(joined.GetItem(bookmark).Versions().Size() == 2)
+    expect(joins(joined, baseline))
+    expect(joined.GetItem(bookmark).Versions().Size() == 2)
+    expect(updates(joined, bookmark, "bookmark", titled("Chosen conflict resolution")))
+    expect(joined.GetItem(bookmark).Versions().Size() == 1)
+    const chosen = octetsOr(joined.Snapshot())
+    expect(joins(first, chosen) && joins(second, chosen))
+    expect(octetsOr(first.Snapshot()).Equal(octetsOr(second.Snapshot())))
+    expect(firstTitle(first, bookmark) == "Chosen conflict resolution")
+
+    const beforeDelete = octetsOr(first.Snapshot())
+    expect(updates(first, password, "password", jsondoc.NoObject()))
+    expect(joins(first, beforeDelete))
+    expect(first.GetItem(password).Versions().Size() == 1)
+    expect(first.GetItem(password).Versions().At(0).Deleted())
+    expect(updates(second, password, "password", titled("Offline password edit")))
+    expect(joins(first, octetsOr(second.Snapshot())))
+    expect(first.GetItem(password).Versions().Size() == 2)
+    expect(updates(first, password, "password", jsondoc.NoObject()))
+    expect(joins(second, octetsOr(first.Snapshot())))
+    expect(second.GetItem(password).Versions().Size() == 1)
+    expect(second.GetItem(password).Versions().At(0).Deleted())
+
+    const recovered = datasetOf(first.Writer())
+    expect(joins(recovered, octetsOr(first.Snapshot())))
+    expect(recovered.Clock() == first.Clock())
+    expect(updates(recovered, session, "session", titled("Recovered session")))
+    expect(recovered.Clock() > first.Clock())
+    expect(joins(recovered, values.OctetsOfText("{\"format\":1,\"items\":[]}")))
+    expect(recovered.Items().Size() == 4)
+    const unchanged = octetsOr(recovered.Snapshot())
+    expect(failure(recovered.Merge(values.OctetsOfText("{\"format\":1,\"items\":[{\"id\":\"invalid\",\"kind\":\"password\"}]}"))) == invalidData())
+    expect(octetsOr(recovered.Snapshot()).Equal(unchanged))
+    const altered = parsedObject(unchanged.Text())
+    altered.GetArrayMember("items").GetObjectElement(0).GetArrayMember("versions").GetObjectElement(0).SetIntMember("clock", 0)
+    const alteredText = jsondoc.ToString(jsondoc.ObjectNode(altered), false)
+    expect(failure(recovered.Merge(values.OctetsOfText(alteredText))) == invalidData())
+    expect(octetsOr(recovered.Snapshot()).Equal(unchanged))
+
+    const source = titled("Stable value")
+    const kept = textOr(recovered.Create("bookmark", source))
+    source.SetStringMember("title", "External mutation")
+    expect(firstTitle(recovered, kept) == "Stable value")
+    recovered.GetItem(kept).Versions().At(0).Payload().GetObject().SetStringMember("title", "Returned value mutation")
+    expect(firstTitle(recovered, kept) == "Stable value")
+}

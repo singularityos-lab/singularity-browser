@@ -1,0 +1,255 @@
+package browser
+
+import sinty.cells
+import sinty.fibers
+import sinty.keychain
+import sinty.values
+import std.text
+import texts
+
+fn keyringFault(problem String) values.Fault { values.NewFault("GLib.DBusError.FAILED", problem) }
+
+fn keyringKey(schema String, attributes cells.Map<String, String>) keychain.SecretKey {
+    var pairs = texts.NewList()
+    for name in attributes.Keys().Items() {
+        const value = attributes.Get(name) else { continue }
+        pairs.Append(text.Copy(name))
+        pairs.Append($value)
+    }
+    keychain.SecretKey { Schema = text.Copy(schema) Attributes = pairs }
+}
+
+fn awaitLock(begin fn(fibers.Answer<Result<bool, String>>) void) Result<bool, values.Fault> {
+    const answer = fibers.Await<Result<bool, String>>(begin) else problem { return .Err(keyringFault(problem)) }
+    .Ok(answer)
+}
+
+fn awaitText(begin fn(fibers.Answer<Result<Option<String>, String>>) void) Result<Option<String>, values.Fault> {
+    const answer = fibers.Await<Result<Option<String>, String>>(begin) else problem { return .Err(keyringFault(problem)) }
+    .Ok(answer)
+}
+
+/// A collection of the keyring, or none.
+struct KeyringCollection implements cells.Handle<KeyringCollection> {
+    Path String
+
+    fn Clone(self) KeyringCollection { KeyringCollection { Path = text.Copy(self.Path) } }
+
+    fn Same(self, other KeyringCollection) bool { self.Path == other.Path }
+
+    fn IsNull(self) bool { self.Path == "" }
+
+    fn IsLocked(self) Result<bool, values.Fault> {
+        const path = text.Copy(self.Path)
+        awaitLock(fn(answer fibers.Answer<Result<bool, String>>) void capture(path) {
+            const held = answer.Clone()
+            keychain.CollectionLocked(path, fn(result Result<bool, String>) void capture($held) { held.Give(copyLock(result)) })
+        })
+    }
+
+    /// Asks the user to unlock the collection; false when it stays locked.
+    fn Unlock(self) Result<bool, values.Fault> { unlockKeyring(self.Path) }
+
+    /// Lists the items that carry the attributes, locked ones too.
+    fn Search(self, schema String, attributes cells.Map<String, String>, unlock bool) Result<cells.List<KeyringItem>, values.Fault> {
+        const key = keyringKey(schema, attributes)
+        const path = text.Copy(self.Path)
+        const found = fibers.Await<Result<texts.List, String>>(fn(answer fibers.Answer<Result<texts.List, String>>) void capture(path, key) {
+            const held = answer.Clone()
+            keychain.SearchCollection(path, key, fn(result Result<texts.List, String>) void capture($held) { held.Give(copyPaths(result)) })
+        }) else problem { return .Err(keyringFault(problem)) }
+        const items = cells.Handles<KeyringItem>()
+        var index = 0
+        while index < found.Len() {
+            const item = describeItem(found.At(index)) else fault { return .Err(fault) }
+            index += 1
+            if !unlock || !item.Locked() {
+                items.Add($item)
+                continue
+            }
+            const opened = item.Unlock() else fault { return .Err(fault) }
+            if !opened {
+                items.Add($item)
+                continue
+            }
+            const fresh = describeItem(item.Path) else fault { return .Err(fault) }
+            items.Add($fresh)
+        }
+        .Ok(items)
+    }
+}
+
+/// An item of the keyring with what it was found with, or none.
+struct KeyringItem implements cells.Handle<KeyringItem> {
+    Path String
+    attributes cells.Map<String, String>
+    locked bool
+
+    fn Clone(self) KeyringItem { KeyringItem { Path = text.Copy(self.Path) attributes = self.attributes.Clone() locked = self.locked } }
+
+    fn Same(self, other KeyringItem) bool { self.Path == other.Path }
+
+    fn IsNull(self) bool { self.Path == "" }
+
+    fn Attributes(self) cells.Map<String, String> { self.attributes.Clone() }
+
+    /// Tells whether the item was locked when it was found.
+    fn Locked(self) bool { self.locked }
+
+    /// Tells whether the item is locked now.
+    fn IsLocked(self) Result<bool, values.Fault> {
+        const path = text.Copy(self.Path)
+        awaitLock(fn(answer fibers.Answer<Result<bool, String>>) void capture(path) {
+            const held = answer.Clone()
+            keychain.ItemLocked(path, fn(result Result<bool, String>) void capture($held) { held.Give(copyLock(result)) })
+        })
+    }
+
+    fn Unlock(self) Result<bool, values.Fault> { unlockKeyring(self.Path) }
+
+    fn RetrieveSecret(self) Result<Option<String>, values.Fault> {
+        const path = text.Copy(self.Path)
+        awaitText(fn(answer fibers.Answer<Result<Option<String>, String>>) void capture(path) {
+            const held = answer.Clone()
+            keychain.ReadItem(path, fn(result Result<Option<String>, String>) void capture($held) { held.Give(copyFound(result)) })
+        })
+    }
+
+    fn SetSecret(self, secret String) Result<bool, values.Fault> {
+        const path = text.Copy(self.Path)
+        awaitLock(fn(answer fibers.Answer<Result<bool, String>>) void capture(path, secret) {
+            const held = answer.Clone()
+            keychain.ChangeItem(path, secret, fn(result Result<bool, String>) void capture($held) { held.Give(copyLock(result)) })
+        })
+    }
+
+    fn Delete(self) Result<bool, values.Fault> {
+        const path = text.Copy(self.Path)
+        awaitLock(fn(answer fibers.Answer<Result<bool, String>>) void capture(path) {
+            const held = answer.Clone()
+            keychain.DeleteItem(path, fn(result Result<bool, String>) void capture($held) { held.Give(copyLock(result)) })
+        })
+    }
+}
+
+fn copyLock(result Result<bool, String>) Result<bool, String> {
+    match result {
+        Ok(value): .Ok(value)
+        Err(problem): .Err(text.Copy(problem))
+    }
+}
+
+fn copyFound(result Result<Option<String>, String>) Result<Option<String>, String> {
+    match result {
+        Ok(value): .Ok(cells.CopyOption(value))
+        Err(problem): .Err(text.Copy(problem))
+    }
+}
+
+fn copyPaths(result Result<texts.List, String>) Result<texts.List, String> {
+    match result {
+        Ok(found): {
+            var copied = texts.NewList()
+            var index = 0
+            while index < found.Len() {
+                copied.Append(found.At(index))
+                index += 1
+            }
+            .Ok(copied)
+        }
+        Err(problem): .Err(text.Copy(problem))
+    }
+}
+
+fn unlockKeyring(path String) Result<bool, values.Fault> {
+    awaitLock(fn(answer fibers.Answer<Result<bool, String>>) void capture(path) {
+        const held = answer.Clone()
+        keychain.UnlockObject(path, fn(result Result<bool, String>) void capture($held) { held.Give(copyLock(result)) })
+    })
+}
+
+fn describeItem(path String) Result<KeyringItem, values.Fault> {
+    const found = fibers.Await<Result<keychain.StoredItem, String>>(fn(answer fibers.Answer<Result<keychain.StoredItem, String>>) void capture(path) {
+        const held = answer.Clone()
+        keychain.DescribeItem(path, fn(result Result<keychain.StoredItem, String>) void capture($held) { held.Give(copyStored(result)) })
+    }) else problem { return .Err(keyringFault(problem)) }
+    const attributes = cells.TextTable()
+    var index = 0
+    while index + 1 < found.Attributes.Len() {
+        attributes.Set(found.Attributes.At(index), found.Attributes.At(index + 1))
+        index += 2
+    }
+    .Ok(KeyringItem { Path = text.Copy(found.Path) attributes = attributes locked = found.Locked })
+}
+
+fn copyStored(result Result<keychain.StoredItem, String>) Result<keychain.StoredItem, String> {
+    match result {
+        Ok(found): {
+            var copied = texts.NewList()
+            var index = 0
+            while index < found.Attributes.Len() {
+                copied.Append(found.Attributes.At(index))
+                index += 1
+            }
+            .Ok(keychain.StoredItem { Path = text.Copy(found.Path) Attributes = copied Locked = found.Locked })
+        }
+        Err(problem): .Err(text.Copy(problem))
+    }
+}
+
+fn NoKeyringCollection() KeyringCollection { KeyringCollection { Path = "" } }
+
+fn NoKeyringItem() KeyringItem { KeyringItem { Path = "" attributes = cells.NullMap<String, String>() locked = false } }
+
+/// Returns the default collection, or none when the keyring has none.
+fn DefaultKeyring() Result<KeyringCollection, values.Fault> {
+    const found = awaitText(fn(answer fibers.Answer<Result<Option<String>, String>>) void {
+        const held = answer.Clone()
+        keychain.FindCollection("default", fn(result Result<Option<String>, String>) void capture($held) { held.Give(copyFound(result)) })
+    }) else fault { return .Err(fault) }
+    .Ok(KeyringCollection { Path = cells.Or(found, "") })
+}
+
+/// Makes the default collection under a name, asking the user for its password.
+fn CreateDefaultKeyring(label String) Result<KeyringCollection, values.Fault> {
+    const found = awaitText(fn(answer fibers.Answer<Result<Option<String>, String>>) void capture(label) {
+        const held = answer.Clone()
+        keychain.MakeCollection(label, "default", fn(result Result<Option<String>, String>) void capture($held) { held.Give(copyFound(result)) })
+    }) else fault { return .Err(fault) }
+    .Ok(KeyringCollection { Path = cells.Or(found, "") })
+}
+
+/// Saves a secret in place of the one with the same attributes and returns its item.
+fn CreateKeyringItem(collection KeyringCollection, schema String, attributes cells.Map<String, String>, label String, secret String) Result<KeyringItem, values.Fault> {
+    const key = keyringKey(schema, attributes)
+    const path = text.Copy(collection.Path)
+    const made = awaitText(fn(answer fibers.Answer<Result<Option<String>, String>>) void capture(path, key, label, secret) {
+        const held = answer.Clone()
+        keychain.CreateItem(path, key, label, secret, fn(result Result<Option<String>, String>) void capture($held) { held.Give(copyFound(result)) })
+    }) else fault { return .Err(fault) }
+    describeItem(cells.Or(made, ""))
+}
+
+/// Saves a secret in the default collection, unlocking it when needed.
+fn StoreKeyringSecret(schema String, attributes cells.Map<String, String>, label String, secret String) Result<bool, values.Fault> {
+    const key = keyringKey(schema, attributes)
+    const saved = fibers.Await<Result<bool, String>>(fn(answer fibers.Answer<Result<bool, String>>) void capture(key, label, secret) {
+        const held = answer.Clone()
+        keychain.SaveSecret(key, label, secret, fn(result Result<void, String>) void capture($held) {
+            match result {
+                Ok: held.Give(.Ok(true))
+                Err(problem): held.Give(.Err(text.Copy(problem)))
+            }
+        })
+    }) else problem { return .Err(keyringFault(problem)) }
+    .Ok(saved)
+}
+
+/// Lists the items of the default collection that carry the attributes.
+fn SearchKeyring(schema String, attributes cells.Map<String, String>, unlock bool) Result<cells.List<KeyringItem>, values.Fault> {
+    const collection = DefaultKeyring() else fault { return .Err(fault) }
+    if collection.IsNull() {
+        return .Ok(cells.Handles<KeyringItem>())
+    }
+    collection.Search(schema, attributes, unlock)
+}

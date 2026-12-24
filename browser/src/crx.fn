@@ -1,0 +1,318 @@
+package browser
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct Field {
+    Number u32
+    Wire u32
+    Value u64
+    Offset u64
+    Length u64
+
+}
+
+fn ZeroField() Field {
+    Field { Number = 0 Wire = 0 Value = 0 Offset = 0 Length = 0 }
+}
+
+fn valueField(from Option<Field>) Field {
+    match from {
+        Some(held): held
+        None: panic("no value")
+    }
+}
+
+struct proofData {
+    key values.Octets
+    signature values.Octets
+    ecdsa bool
+}
+
+struct Proof implements cells.Handle<Proof> {
+    cell cells.Cell<proofData>
+
+    fn Clone(self) Proof { Proof { cell = self.cell.Clone() } }
+
+    fn Same(self, other Proof) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Key(self) values.Octets { cells.Read(self.cell, fn(data proofData) values.Octets { data.key.Clone() }) }
+
+    fn SetKey(self, value values.Octets) void { self.cell.Edit(fn(&data proofData) void capture(value) { data.key = value.Clone() }) }
+
+    fn Signature(self) values.Octets { cells.Read(self.cell, fn(data proofData) values.Octets { data.signature.Clone() }) }
+
+    fn SetSignature(self, value values.Octets) void { self.cell.Edit(fn(&data proofData) void capture(value) { data.signature = value.Clone() }) }
+
+    fn Ecdsa(self) bool { cells.Read(self.cell, fn(data proofData) bool { data.ecdsa }) }
+
+    fn SetEcdsa(self, value bool) void { self.cell.Edit(fn(&data proofData) void capture(value) { data.ecdsa = value }) }
+}
+
+fn NoProof() Proof { Proof { cell = cells.NullCell<proofData>() } }
+
+fn proofFields() proofData {
+
+    proofData {
+        key = values.NoOctets()
+        signature = values.NoOctets()
+        ecdsa = false
+    }
+}
+
+fn freshProof() Proof {
+
+    Proof { cell = cells.NewCell(proofFields()) }
+}
+
+fn NewProof() Proof {
+    const made = freshProof()
+    made
+}
+
+struct crxData {
+    id String
+    archive values.Octets
+}
+
+struct Crx implements cells.Handle<Crx> {
+    cell cells.Cell<crxData>
+
+    fn Clone(self) Crx { Crx { cell = self.cell.Clone() } }
+
+    fn Same(self, other Crx) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data crxData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data crxData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Archive(self) values.Octets { cells.Read(self.cell, fn(data crxData) values.Octets { data.archive.Clone() }) }
+
+    fn SetArchive(self, value values.Octets) void { self.cell.Edit(fn(&data crxData) void capture(value) { data.archive = value.Clone() }) }
+}
+
+fn NoCrx() Crx { Crx { cell = cells.NullCell<crxData>() } }
+
+fn crxFields() crxData {
+
+    crxData {
+        id = ""
+        archive = values.NoOctets()
+    }
+}
+
+fn freshCrx() Crx {
+
+    Crx { cell = cells.NewCell(crxFields()) }
+}
+
+fn NewCrx() Crx {
+    const made = freshCrx()
+    made
+}
+
+fn CrxMaxHeader() u32 { values.UintOfI32(1 << 20) }
+
+fn CrxSignedPrefix() String { "CRX3 SignedData" }
+
+fn CrxParse(packageValue values.Octets, expectedId Option<String>) Result<Crx, values.Fault> {
+    const data = packageValue.Clone()
+    if data.Size() < 12 || i32.From(data.At(0)) != 67 || i32.From(data.At(1)) != 114 || i32.From(data.At(2)) != 50 || i32.From(data.At(3)) != 52 {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.INVALID", "This is not an extension package"))
+    }
+    if CrxReadU32(data, 4) != 3 {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.INVALID", "Only CRX3 packages are supported"))
+    }
+    const headerSize = CrxReadU32(data, 8)
+    if headerSize > CrxMaxHeader() || values.AddU64(u64.From(12), u64.From(headerSize)) > values.UlongOfI32(data.Size()) {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.INVALID", "The package header is damaged"))
+    }
+    const header = packageValue.Slice(12, values.IntOfU32(values.AddU32(u32.From(12), headerSize)))
+    const archive = packageValue.Slice(values.IntOfU32(values.AddU32(u32.From(12), headerSize)), data.Size())
+    const proofs = cells.Handles<Proof>()
+    var signedData = values.NoOctets()
+    const got = CrxFields(header) else fault { return .Err(fault) }
+    for field in got.Items() {
+        if field.Wire != 2 continue
+        const valueValue = header.Slice(values.IntOfU64(field.Offset), values.IntOfU64(values.AddU64(field.Offset, field.Length)))
+        if field.Number == 2 || field.Number == 3 {
+            const got2 = CrxParseProof(valueValue) else fault { return .Err(fault) }
+            const proof = got2.Clone()
+            proof.SetEcdsa(field.Number == 3)
+            proofs.Add(proof.Clone())
+        } else {
+            if field.Number == 10000 {
+                signedData = valueValue.Clone()
+            }
+        }
+    }
+    if signedData.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.UNSIGNED", "The package carries no signed header"))
+    }
+    var crxId = values.NoOctets()
+    const got2 = CrxFields(signedData) else fault { return .Err(fault) }
+    for field2 in got2.Items() {
+        if field2.Number == 1 && field2.Wire == 2 {
+            crxId = signedData.Slice(values.IntOfU64(field2.Offset), values.IntOfU64(values.AddU64(field2.Offset, field2.Length)))
+        }
+    }
+    if crxId.IsNull() || crxId.Size() != 16 {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.UNSIGNED", "The package has no identifier"))
+    }
+    const message = values.NewOctets(0)
+    message.AddAll(values.OctetsOfText(CrxSignedPrefix()))
+    message.AddAll(values.OctetsOfInts([0]))
+    const length = values.NewOctets(4)
+    CrxWriteU32(length, values.UintOfI32(signedData.Size()))
+    message.AddAll(length)
+    message.AddAll(signedData)
+    message.AddAll(archive)
+    const signed = message.Copy()
+    const id = CrxIdForBytes(crxId)
+    var verified = false
+    for proof in proofs.Items() {
+        if CrxIdForKey(proof.Key()) != id continue
+        if !ExtensionVerify(proof.Key(), signed, proof.Signature(), proof.Ecdsa()) {
+            return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.UNSIGNED", "The package signature does not match its contents"))
+        }
+        verified = true
+    }
+    if !verified {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.UNSIGNED", "The package is not signed by its own key"))
+    }
+    if !expectedId.IsNone() && !cells.IsText(expectedId, id) {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.MISMATCH", "The package belongs to a different extension"))
+    }
+    const crx = NewCrx()
+    crx.SetIdValue(strings.Copy(id))
+    crx.SetArchive(archive.Clone())
+    return .Ok(crx)
+}
+
+fn CrxIdForKey(key values.Octets) String {
+    const checksum = platform.NewChecksum(platform.ChecksumType.Sha256)
+    checksum.Update(key, key.Size())
+    const digest = values.NewOctets(32)
+    var size = values.UlongOfI32(digest.Size())
+    const digest2 = checksum.GetDigest()
+    digest.Write(0, digest2, 0, digest2.Size())
+    size = values.UlongOfI32(digest2.Size())
+    return CrxIdForBytes(digest.Slice(0, 16))
+}
+
+fn CrxIsValidId(id String) bool {
+    if cells.Length(id) != 32 return false
+    for i in range(0, cells.Length(id), 1) {
+        if i32.From(values.SmallOfU8(cells.ByteAt(id, i))) < 97 || i32.From(values.SmallOfU8(cells.ByteAt(id, i))) > 112 return false
+    }
+    return true
+}
+
+fn CrxIdForBytes(bytes values.Octets) String {
+    const builder = cells.NewWriter()
+    for b in bytes.Items() {
+        builder.Append(values.ByteText(values.ByteOfI32(97 + (i32.From(b) >> 4))))
+        builder.Append(values.ByteText(values.ByteOfI32(97 + (i32.From(b) & 0xf))))
+    }
+    return builder.Text()
+}
+
+fn CrxParseProof(valueValue values.Octets) Result<Proof, values.Fault> {
+    const proof = NewProof()
+    const got = CrxFields(valueValue) else fault { return .Err(fault) }
+    for field in got.Items() {
+        if field.Wire != 2 continue
+        const slice = valueValue.Slice(values.IntOfU64(field.Offset), values.IntOfU64(values.AddU64(field.Offset, field.Length)))
+        if field.Number == 1 {
+            proof.SetKey(slice.Clone())
+        } else {
+            if field.Number == 2 {
+                proof.SetSignature(slice.Clone())
+            }
+        }
+    }
+    if proof.Key().IsNull() || proof.Signature().IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.INVALID", "A package signature is incomplete"))
+    }
+    return .Ok(proof)
+}
+
+fn CrxFields(message values.Octets) Result<cells.List<Field>, values.Fault> {
+    const data = message.Clone()
+    var result = cells.NewList<Field>(fn(value Field) Field { value }, fn(left Field, right Field) bool { false })
+    var position u64 = 0
+    while position < values.UlongOfI32(data.Size()) {
+        const got = CrxReadVarint(data, &position) else fault { return .Err(fault) }
+        const tag = got
+        var field = ZeroField()
+        field.Number = values.UintOfU64(tag >> 3)
+        field.Wire = values.UintOfU64(tag & 7)
+        if field.Wire == 0 {
+            const got2 = CrxReadVarint(data, &position) else fault { return .Err(fault) }
+            field.Value = got2
+        }
+        if field.Wire == 1 {
+            if values.SubU64(values.UlongOfI32(data.Size()), position) < 8 {
+                return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.INVALID", "The package header is truncated"))
+            }
+            position = values.AddU64(position, 8)
+        }
+        if field.Wire == 2 {
+            const got2 = CrxReadVarint(data, &position) else fault { return .Err(fault) }
+            const length = got2
+            if length > values.SubU64(values.UlongOfI32(data.Size()), position) {
+                return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.INVALID", "The package header is truncated"))
+            }
+            field.Offset = position
+            field.Length = length
+            position = values.AddU64(position, length)
+        }
+        if field.Wire == 5 {
+            if values.SubU64(values.UlongOfI32(data.Size()), position) < 4 {
+                return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.INVALID", "The package header is truncated"))
+            }
+            position = values.AddU64(position, 4)
+        }
+        if field.Wire != 0 && field.Wire != 1 && field.Wire != 2 && field.Wire != 5 {
+            return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.INVALID", "The package header is damaged"))
+        }
+        result.Add(field)
+    }
+    return .Ok(result.Copy())
+}
+
+fn CrxReadVarint(data values.Octets, &position u64) Result<u64, values.Fault> {
+    var valueValue u64 = 0
+    for shift in range(0, 64, 7) {
+        if position >= values.UlongOfI32(data.Size()) {
+            return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.INVALID", "The package header is truncated"))
+        }
+        const before = values.AddU64(position, 0)
+        position = values.AddU64(position, 1)
+        const b = data.At(values.IntOfU64(before))
+        valueValue = valueValue | values.ShlU64(values.UlongOfI32(i32.From(b) & 0x7f), values.IntOfU64(values.UlongOfI32(shift)))
+        if (i32.From(b) & 0x80) == 0 return .Ok(valueValue)
+    }
+    return .Err(values.NewFault("Singularity.Apps.Browser.CrxError.INVALID", "The package header is damaged"))
+}
+
+fn CrxReadU32(data values.Octets, offset u64) u32 {
+    return values.UintOfI32((i32.From(data.At(values.IntOfU64(offset))) | (i32.From(data.At(values.IntOfU64(values.AddU64(offset, 1)))) << 8)) | (i32.From(data.At(values.IntOfU64(values.AddU64(offset, 2)))) << 16)) | (u32.From(data.At(values.IntOfU64(values.AddU64(offset, 3)))) << 24)
+}
+
+fn CrxWriteU32(data values.Octets, valueValue u32) void {
+    data.Set(0, values.ByteOfU32(valueValue))
+    data.Set(1, values.ByteOfU32(valueValue >> 8))
+    data.Set(2, values.ByteOfU32(valueValue >> 16))
+    data.Set(3, values.ByteOfU32(valueValue >> 24))
+}

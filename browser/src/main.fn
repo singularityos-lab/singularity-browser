@@ -1,0 +1,59 @@
+package browser
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.values
+import std.text as strings
+
+/// Runs the browser, one web app, or the installation of a web app.
+fn Main(program String, args [String]) i32 {
+    i18n.SetLocale(TextDomain(), i18n.ProgramLocaleDirectory())
+    const given = cells.TextsOf([strings.Copy(program)])
+    var at usize = 0
+    while at < len(args) {
+        given.Add(strings.Copy(args[at]))
+        at += 1
+    }
+    if given.Size() >= 5 && given.At(1) == "--install-webapp" return installWebApp(given)
+    if given.Size() >= 3 && given.At(1) == "--uninstall-webapp" {
+        const info = WebAppInfoLoad(given.At(2))
+        if info.IsNull() return 1
+        info.Uninstall()
+        return 0
+    }
+    var webapp = NoWebAppInfo()
+    for index in range(1, given.Size() - 1, 1) {
+        if given.At(index) != "--webapp" continue
+        webapp = WebAppInfoLoad(given.At(index + 1))
+        if webapp.IsNull() {
+            values.PrintError("Unknown web app: " + given.At(index + 1) + "\n")
+            return 1
+        }
+        webapp.AcceptLinks()
+    }
+    AutomationParse(given)
+    RunBrowser(webapp, args)
+}
+
+fn installWebApp(args cells.List<String>) i32 {
+    const status = values.NewIntVar(0)
+    const loop = fibers.NewMainLoop()
+    const given = args.Clone()
+    const failed = status.Clone()
+    const running = loop.Clone()
+    fibers.Start(fn() void capture($given, $failed, $running) {
+        const start Option<String> = .Some(given.At(5)) if given.Size() >= 6 else .None
+        const icon Option<String> = .Some(given.At(6)) if given.Size() >= 7 else .None
+        match WebAppsInstallHeadless(given.At(2), given.At(3), given.At(4), start, icon) {
+            Ok(done): { discard done }
+            Err(problem): {
+                values.PrintError(problem.Message + "\n")
+                failed.Set(1)
+            }
+        }
+        running.Quit()
+    })
+    loop.Run()
+    status.Get()
+}

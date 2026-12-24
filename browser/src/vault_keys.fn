@@ -1,0 +1,678 @@
+package browser
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.values
+import std.text as strings
+
+struct vaultKeysData {
+    peers cells.Map<String, values.Octets>
+    roots cells.Map<String, values.Octets>
+    dataset String
+    writer String
+    scope String
+    signing values.Octets
+    exchange values.Octets
+    administrator values.Octets
+    authority values.Octets
+    recovery values.Octets
+    enrollment VaultRoster
+}
+
+struct VaultKeys implements cells.Handle<VaultKeys> {
+    cell cells.Cell<vaultKeysData>
+
+    fn Clone(self) VaultKeys { VaultKeys { cell = self.cell.Clone() } }
+
+    fn Same(self, other VaultKeys) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Peers(self) cells.Map<String, values.Octets> { cells.Read(self.cell, fn(data vaultKeysData) cells.Map<String, values.Octets> { data.peers.Clone() }) }
+
+    fn SetPeers(self, value cells.Map<String, values.Octets>) void { self.cell.Edit(fn(&data vaultKeysData) void capture(value) { data.peers = value.Clone() }) }
+
+    fn Roots(self) cells.Map<String, values.Octets> { cells.Read(self.cell, fn(data vaultKeysData) cells.Map<String, values.Octets> { data.roots.Clone() }) }
+
+    fn SetRoots(self, value cells.Map<String, values.Octets>) void { self.cell.Edit(fn(&data vaultKeysData) void capture(value) { data.roots = value.Clone() }) }
+
+    fn Dataset(self) String { cells.Read(self.cell, fn(data vaultKeysData) String { strings.Copy(data.dataset) }) }
+
+    fn SetDataset(self, value String) void { self.cell.Edit(fn(&data vaultKeysData) void capture(value) { data.dataset = strings.Copy(value) }) }
+
+    fn Writer(self) String { cells.Read(self.cell, fn(data vaultKeysData) String { strings.Copy(data.writer) }) }
+
+    fn SetWriter(self, value String) void { self.cell.Edit(fn(&data vaultKeysData) void capture(value) { data.writer = strings.Copy(value) }) }
+
+    fn Scope(self) String { cells.Read(self.cell, fn(data vaultKeysData) String { strings.Copy(data.scope) }) }
+
+    fn SetScope(self, value String) void { self.cell.Edit(fn(&data vaultKeysData) void capture(value) { data.scope = strings.Copy(value) }) }
+
+    fn Signing(self) values.Octets { cells.Read(self.cell, fn(data vaultKeysData) values.Octets { data.signing.Clone() }) }
+
+    fn SetSigning(self, value values.Octets) void { self.cell.Edit(fn(&data vaultKeysData) void capture(value) { data.signing = value.Clone() }) }
+
+    fn Exchange(self) values.Octets { cells.Read(self.cell, fn(data vaultKeysData) values.Octets { data.exchange.Clone() }) }
+
+    fn SetExchange(self, value values.Octets) void { self.cell.Edit(fn(&data vaultKeysData) void capture(value) { data.exchange = value.Clone() }) }
+
+    fn Administrator(self) values.Octets { cells.Read(self.cell, fn(data vaultKeysData) values.Octets { data.administrator.Clone() }) }
+
+    fn SetAdministrator(self, value values.Octets) void { self.cell.Edit(fn(&data vaultKeysData) void capture(value) { data.administrator = value.Clone() }) }
+
+    fn Authority(self) values.Octets { cells.Read(self.cell, fn(data vaultKeysData) values.Octets { data.authority.Clone() }) }
+
+    fn SetAuthority(self, value values.Octets) void { self.cell.Edit(fn(&data vaultKeysData) void capture(value) { data.authority = value.Clone() }) }
+
+    fn Recovery(self) values.Octets { cells.Read(self.cell, fn(data vaultKeysData) values.Octets { data.recovery.Clone() }) }
+
+    fn SetRecovery(self, value values.Octets) void { self.cell.Edit(fn(&data vaultKeysData) void capture(value) { data.recovery = value.Clone() }) }
+
+    fn Enrollment(self) VaultRoster { cells.Read(self.cell, fn(data vaultKeysData) VaultRoster { data.enrollment.Clone() }) }
+
+    fn SetEnrollment(self, value VaultRoster) void { self.cell.Edit(fn(&data vaultKeysData) void capture(value) { data.enrollment = value.Clone() }) }
+
+    fn Copy(self) Result<VaultKeys, values.Fault> {
+        const got = VaultKeysDecode(self.Encoded(), self.Scope()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Authorize(self, roster VaultRoster, administrator values.Octets, root values.Octets, authority values.Octets) Result<bool, values.Fault> {
+        const got = VaultRosterParse(roster.Document(), roster.Signature(), administrator) else fault { return .Err(fault) }
+        const verified = got.Clone()
+        const publicKey = VaultPublicKey(self.Signing())
+        var holds = verified.Scope() != self.Scope() || values.ValueOr<values.Octets>(verified.Devices().Get(self.Writer()), values.NoOctets()).IsNull() || values.ValueOr<values.Octets>(verified.Devices().Get(self.Writer()), values.NoOctets()).Compare(publicKey) != 0
+        if !holds {
+            const got2 = VaultRosterCommitment(verified.Dataset(), self.Scope(), root) else fault { return .Err(fault) }
+            holds = verified.RootCommitment() != got2
+        }
+        if holds {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The device approval does not match this profile or device")))
+        }
+        if self.Roots().Size() != 0 && (self.Dataset() != verified.Dataset() || self.Administrator().Compare(administrator) != 0) {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The approval belongs to another encrypted dataset")))
+        }
+        if !authority.IsNull() && (VaultPublicKey(authority).IsNull() || VaultPublicKey(authority).Compare(administrator) != 0) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The recovery authority is invalid")))
+        }
+        self.SetDataset(verified.Dataset())
+        self.SetAdministrator(administrator.Clone())
+        self.SetAuthority(authority.Clone())
+        const done = self.AddRoot(verified.Epoch(), root) else fault { return .Err(fault) }
+        discard done
+        self.SetEnrollment(verified.Clone())
+        .Ok(true)
+    }
+
+    fn RecoverIdentity(self, dataset String, administrator values.Octets, authority values.Octets, roster VaultRoster, root values.Octets, recovery values.Octets) Result<bool, values.Fault> {
+        var holds = self.Epochs().Size() != 0 || roster.Dataset() != dataset || roster.Scope() != self.Scope() || VaultPublicKey(authority).IsNull() || VaultPublicKey(authority).Compare(administrator) != 0
+        if !holds {
+            const got = VaultRosterCommitment(dataset, self.Scope(), root) else fault { return .Err(fault) }
+            holds = roster.RootCommitment() != got
+        }
+        if holds || recovery.Size() != 32 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid authenticated recovery capability")))
+        }
+        self.SetDataset(strings.Copy(dataset))
+        self.SetAdministrator(administrator.Clone())
+        self.SetAuthority(authority.Clone())
+        self.SetRecovery(recovery.Clone())
+        const done = self.AddRoot(roster.Epoch(), root) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn AddRoot(self, epoch String, root values.Octets) Result<bool, values.Fault> {
+        if !VaultRosterValidId(epoch) || root.Size() != 32 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", Tr("Invalid sync root key")))
+        }
+        const table = self.Roots()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if key == epoch {
+                if entry.Compare(root) != 0 {
+                    return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The encryption epoch already has another root key")))
+                }
+                return .Ok(true)
+            }
+            if entry.Compare(root) == 0 {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("A new encryption epoch requires a new root key")))
+            }
+        }
+        if self.Roots().Size() >= 1024 {
+            return .Err(values.NewFault("GLib.IOError.NO_SPACE", Tr("Too many stored sync root keys")))
+        }
+        self.Roots().Set(strings.Copy(epoch), root.Clone())
+        .Ok(true)
+    }
+
+    fn Root(self, epoch String) Result<values.Octets, values.Fault> {
+        const key = values.ValueOr<values.Octets>(self.Roots().Get(epoch), values.NoOctets())
+        if key.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("This device has no root key for the encryption epoch")))
+        }
+        return .Ok(key)
+    }
+
+    fn Epochs(self) cells.List<String> {
+        const ids = cells.Texts()
+        ids.AddAll(self.Roots().Keys())
+        ids.Sort(strings.Compare)
+        return ids.Copy()
+    }
+
+    fn Encoded(self) values.Octets {
+        const object = jsondoc.NewObject()
+        object.SetIntMember("format", 1)
+        object.SetStringMember("dataset", self.Dataset())
+        object.SetStringMember("writer", self.Writer())
+        object.SetStringMember("scope", self.Scope())
+        object.SetStringMember("signing", values.EncodeBase64(self.Signing()))
+        object.SetStringMember("exchange", values.EncodeBase64(self.Exchange()))
+        object.SetStringMember("administrator", values.EncodeBase64(self.Administrator()))
+        object.SetStringMember("authority", "" if self.Authority().IsNull() else values.EncodeBase64(self.Authority()))
+        object.SetStringMember("recovery", "" if self.Recovery().IsNull() else values.EncodeBase64(self.Recovery()))
+        object.SetStringMember("roster", "" if self.Enrollment().IsNull() else values.EncodeBase64(self.Enrollment().Document()))
+        object.SetStringMember("roster-signature", "" if self.Enrollment().IsNull() else values.EncodeBase64(self.Enrollment().Signature()))
+        const exchangeKeys = jsondoc.NewObject()
+        const writers = cells.Texts()
+        writers.AddAll(self.Peers().Keys())
+        writers.Sort(strings.Compare)
+        for writer in writers.Items() {
+            exchangeKeys.SetStringMember(writer, values.EncodeBase64(values.ValueOr<values.Octets>(self.Peers().Get(writer), values.NoOctets())))
+        }
+        object.SetObjectMember("peers", exchangeKeys)
+        const epochs = jsondoc.NewObject()
+        const ids = cells.Texts()
+        ids.AddAll(self.Roots().Keys())
+        ids.Sort(strings.Compare)
+        for id in ids.Items() {
+            epochs.SetStringMember(id, values.EncodeBase64(values.ValueOr<values.Octets>(self.Roots().Get(id), values.NoOctets())))
+        }
+        object.SetObjectMember("roots", epochs)
+        var node = jsondoc.NewNode(jsondoc.NodeType.Object)
+        node.SetObject(object)
+        const generator = jsondoc.NewGenerator()
+        generator.SetRoot(node)
+        return values.OctetsOfText(generator.ToData())
+    }
+
+    fn SavePending(self, account sinty.Account, profile Profile) Result<bool, values.Fault> {
+        const got = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+        if got != self.Scope() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The pairing account changed")))
+        }
+        const got2 = VaultKeysDefaultCollection(true, true) else fault { return .Err(fault) }
+        const collection = got2.Clone()
+        const attributes = cells.TextTable()
+        attributes.Set("scope", self.Scope())
+        attributes.Set("profile", profile.IdValue())
+        const bytes = self.Encoded()
+        const got3 = CreateKeyringItem(collection, VaultKeysPendingSchema(), attributes, i18n.Fill1(Tr("Browser Device Request (%s)"), profile.IdValue()), bytes.Text()) else fault { return .Err(fault) }
+        const got4 = VaultKeysPending(account, profile) else fault { return .Err(fault) }
+        const observed = got4.Clone()
+        if observed.Encoded().Compare(bytes) != 0 {
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The pending device keys were not retained")))
+        }
+        .Ok(true)
+    }
+
+    fn ArchiveRequest(self, account sinty.Account, profile Profile) Result<bool, values.Fault> {
+        if !self.Enrollment().IsNull() || self.Roots().Size() != 0 || !self.Recovery().IsNull() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Authorized or prepared device keys cannot be replaced by a new request")))
+        }
+        const got = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+        if got != self.Scope() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The pairing account changed")))
+        }
+        const got2 = VaultKeysDefaultCollection(true, true) else fault { return .Err(fault) }
+        const collection = got2.Clone()
+        const schema = "dev.sinty.BrowserRequestArchive"
+        const attributes = cells.TextTable()
+        attributes.Set("scope", self.Scope())
+        attributes.Set("profile", profile.IdValue())
+        attributes.Set("nonce", self.Dataset())
+        const bytes = self.Encoded()
+        const got3 = collection.Search(schema, attributes, false) else fault { return .Err(fault) }
+        const items = got3.Clone()
+        if items.Size() > 1 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The saved device request archive is ambiguous")))
+        }
+        var item = NoKeyringItem()
+        if items.Size() == 0 {
+            const got4 = CreateKeyringItem(collection, schema, attributes, i18n.Fill1(Tr("Previous Browser Device Request (%s)"), profile.IdValue()), bytes.Text()) else fault { return .Err(fault) }
+            item = got4.Clone()
+        } else {
+            item = items.At(0)
+        }
+        const got4 = item.RetrieveSecret() else fault { return .Err(fault) }
+        const observed = cells.CopyOption(got4)
+        const got5 = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+        if got5 != self.Scope() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The pairing account changed while retaining the previous request")))
+        }
+        if observed.IsNone() || values.OctetsOfText(cells.OrEmpty(observed)).Compare(bytes) != 0 {
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The previous device keys were not retained. Keep the existing request and retry")))
+        }
+        .Ok(true)
+    }
+
+    fn Save(self, account sinty.Account, profile Profile) Result<bool, values.Fault> {
+        const got = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+        if got != self.Scope() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The sync keys belong to another profile or account")))
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got2 = VaultKeysLoad(account, profile, true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const previous = got2.Clone()
+            if previous.Dataset() != self.Dataset() || previous.Writer() != self.Writer() || previous.Administrator().Compare(self.Administrator()) != 0 {
+                failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("This profile already has another sync dataset")))
+                break
+            }
+            if VaultPublicKey(previous.Signing()).Compare(VaultPublicKey(self.Signing())) != 0 || VaultExchangePublic(previous.Exchange()).Compare(VaultExchangePublic(self.Exchange())) != 0 {
+                failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The saved sync device keys cannot be replaced")))
+                break
+            }
+            const table = previous.Roots()
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                const done = self.AddRoot(key, entry) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if !failure.IsNone() break
+            const found = self.Recovery()
+            self.SetRecovery(found.Clone() if !found.IsNull() else previous.Recovery())
+            if self.Enrollment().IsNull() {
+                self.SetEnrollment(previous.Enrollment())
+            } else {
+                if !previous.Enrollment().IsNull() && (self.Enrollment().Revision() < previous.Enrollment().Revision() || self.Enrollment().Revision() == previous.Enrollment().Revision() && self.Enrollment().Document().Compare(previous.Enrollment().Document()) != 0) {
+                    failure = .Some(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The saved device approval cannot be rolled back or replaced")))
+                    break
+                }
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.IOError.NOT_FOUND") {
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const got2 = VaultKeysDefaultCollection(true, true) else fault { return .Err(fault) }
+        const collection = got2.Clone()
+        const got3 = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+        if got3 != self.Scope() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The sync account changed before saving keys")))
+        }
+        const attributes = cells.TextTable()
+        attributes.Set("scope", self.Scope())
+        attributes.Set("profile", profile.IdValue())
+        const bytes = self.Encoded()
+        const got4 = CreateKeyringItem(collection, VaultKeysSchema(), attributes, i18n.Fill1(Tr("Browser Sync (%s)"), profile.IdValue()), bytes.Text()) else fault { return .Err(fault) }
+        const got5 = VaultKeysLoad(account, profile, false) else fault { return .Err(fault) }
+        const observed = got5.Clone()
+        if observed.Encoded().Compare(bytes) != 0 {
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("The keyring did not retain the saved sync keys")))
+        }
+        .Ok(true)
+    }
+}
+
+fn NoVaultKeys() VaultKeys { VaultKeys { cell = cells.NullCell<vaultKeysData>() } }
+
+fn vaultKeysFields() vaultKeysData {
+
+    vaultKeysData {
+        peers = cells.TextMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+        roots = cells.TextMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+        dataset = ""
+        writer = ""
+        scope = ""
+        signing = values.NoOctets()
+        exchange = values.NoOctets()
+        administrator = values.NoOctets()
+        authority = values.NoOctets()
+        recovery = values.NoOctets()
+        enrollment = NoVaultRoster()
+    }
+}
+
+fn freshVaultKeys() VaultKeys {
+
+    VaultKeys { cell = cells.NewCell(vaultKeysFields()) }
+}
+
+fn NewVaultKeys() VaultKeys {
+    const made = freshVaultKeys()
+    made
+}
+
+@threadlocal
+var vaultKeysSchemaValueKept String = ""
+
+fn VaultKeysSchemaValue() String { vaultKeysSchemaValueKept.With(fn(value String) String { strings.Copy(value) }) }
+
+fn SetVaultKeysSchemaValue(fresh String) void {
+    vaultKeysSchemaValueKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
+}
+
+fn VaultKeysSchema() String {
+    if VaultKeysSchemaValue() == "" {
+        SetVaultKeysSchemaValue("dev.sinty.BrowserSync")
+    }
+    return VaultKeysSchemaValue()
+}
+
+fn VaultKeysDefaultCollection(create bool, unlock bool) Result<KeyringCollection, values.Fault> {
+    const serviceValue = true
+    const got = DefaultKeyring() else fault { return .Err(fault) }
+    var collection = got.Clone()
+    if collection.IsNull() && create {
+        const got2 = CreateDefaultKeyring(Tr("Browser Sync")) else fault { return .Err(fault) }
+        collection = got2.Clone()
+    }
+    var holds = !collection.IsNull()
+    if holds {
+        const got2 = collection.IsLocked() else fault { return .Err(fault) }
+        holds = got2
+    }
+    if holds {
+        if !unlock {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The sync keys are locked")))
+        }
+        const opened = collection.Unlock() else fault { return .Err(fault) }
+        var holds2 = !opened
+        if !holds2 {
+            const got3 = collection.IsLocked() else fault { return .Err(fault) }
+            holds2 = got3
+        }
+        if holds2 {
+            return .Err(values.NewFault("GLib.IOError.CANCELLED", Tr("Sync key unlock was canceled")))
+        }
+    }
+    return .Ok(collection)
+}
+
+fn VaultKeysAccountScope(account sinty.Account, profile Profile) Result<String, values.Fault> {
+    if profile.Ephemeral() || profile.IdValue() == "" || profile.IdValue() == "private" {
+        return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Private browsing cannot access sync keys")))
+    }
+    if !account.Healthy() || !account.HasCapability(sinty.AccountsCapability.Files) {
+        return .Err(values.NewFault("Singularity.Accounts.AccountsError.NEEDS_REAUTH", Tr("The sync account is disabled or needs sign-in")))
+    }
+    return .Ok(VaultTransportScopeFor(account, profile.IdValue()))
+}
+
+fn VaultKeysCreate(account sinty.Account, profile Profile) Result<VaultKeys, values.Fault> {
+    const keys = NewVaultKeys()
+    const got = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+    keys.SetScope(strings.Copy(got))
+    keys.SetDataset(values.NewUuid())
+    keys.SetWriter(values.NewUuid())
+    keys.SetSigning(VaultSigningKey())
+    keys.SetExchange(VaultExchangeKey())
+    keys.SetAuthority(VaultSigningKey())
+    if keys.Signing().IsNull() || keys.Exchange().IsNull() || keys.Authority().IsNull() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create the sync device keys")))
+    }
+    keys.SetAdministrator(VaultPublicKey(keys.Authority()))
+    if keys.Administrator().IsNull() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create the sync administrator key")))
+    }
+    return .Ok(keys)
+}
+
+fn VaultKeysText(object jsondoc.Object, key String) Result<String, values.Fault> {
+    if !object.HasMember(key) || object.GetMember(key).GetNodeType() != jsondoc.NodeType.Value || object.GetMember(key).GetValueKind() != jsondoc.ValueKind.Text {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid stored sync key field")))
+    }
+    return .Ok(object.GetStringMember(key))
+}
+
+fn VaultKeysBinary(object jsondoc.Object, key String) Result<values.Octets, values.Fault> {
+    const got = VaultKeysText(object, key) else fault { return .Err(fault) }
+    const valueValue = strings.Copy(got)
+    if cells.Length(valueValue) > 8192 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid stored sync key size")))
+    }
+    const bytes = values.DecodeBase64(valueValue)
+    if values.EncodeBase64(bytes) != valueValue {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid stored sync key encoding")))
+    }
+    return .Ok(bytes)
+}
+
+fn VaultKeysDecode(bytes values.Octets, scope String) Result<VaultKeys, values.Fault> {
+    if bytes.Size() == 0 || bytes.Size() > 131072 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid stored sync keys")))
+    }
+    for c in bytes.Items() {
+        if i32.From(c) == 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid stored sync key encoding")))
+        }
+    }
+    const parser = jsondoc.NewParser()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = parser.LoadFromData(bytes.Text()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Couldn't parse the stored sync keys")))
+        }
+        None: {}
+    }
+    const node = parser.GetRoot()
+    if node.IsNull() || node.GetNodeType() != jsondoc.NodeType.Object {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid stored sync keys")))
+    }
+    const object = node.GetObject()
+    if !object.HasMember("format") || object.GetMember("format").GetNodeType() != jsondoc.NodeType.Value || object.GetMember("format").GetValueKind() != jsondoc.ValueKind.Int || object.GetIntMember("format") != 1 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Unsupported stored sync keys")))
+    }
+    const keys = NewVaultKeys()
+    const got = VaultKeysText(object, "dataset") else fault { return .Err(fault) }
+    keys.SetDataset(strings.Copy(got))
+    const got2 = VaultKeysText(object, "writer") else fault { return .Err(fault) }
+    keys.SetWriter(strings.Copy(got2))
+    const got3 = VaultKeysText(object, "scope") else fault { return .Err(fault) }
+    keys.SetScope(strings.Copy(got3))
+    if !VaultRosterValidId(keys.Dataset()) || !VaultRosterValidId(keys.Writer()) || keys.Scope() != scope {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The stored sync keys belong to another account or device")))
+    }
+    const got4 = VaultKeysBinary(object, "signing") else fault { return .Err(fault) }
+    keys.SetSigning(got4.Clone())
+    const got5 = VaultKeysBinary(object, "exchange") else fault { return .Err(fault) }
+    keys.SetExchange(got5.Clone())
+    const got6 = VaultKeysBinary(object, "administrator") else fault { return .Err(fault) }
+    keys.SetAdministrator(got6.Clone())
+    if VaultPublicKey(keys.Signing()).IsNull() || VaultExchangePublic(keys.Exchange()).IsNull() || !VaultRosterValidPublicKey(keys.Administrator()) {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The stored sync device keys are invalid")))
+    }
+    const got7 = VaultKeysText(object, "authority") else fault { return .Err(fault) }
+    if got7 != "" {
+        const got8 = VaultKeysBinary(object, "authority") else fault { return .Err(fault) }
+        keys.SetAuthority(got8.Clone())
+        const publicKey = VaultPublicKey(keys.Authority())
+        if publicKey.IsNull() || publicKey.Compare(keys.Administrator()) != 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The stored sync administrator key is invalid")))
+        }
+    }
+    if !object.HasMember("roots") || object.GetMember("roots").GetNodeType() != jsondoc.NodeType.Object {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The stored sync root keys are missing")))
+    }
+    const roots = object.GetObjectMember("roots")
+    if roots.GetSize() > 1024 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Too many stored sync root keys")))
+    }
+    for epoch in roots.GetMembers().Items() {
+        const got8 = VaultKeysBinary(roots, epoch) else fault { return .Err(fault) }
+        const done = keys.AddRoot(epoch, got8) else fault { return .Err(fault) }
+        discard done
+    }
+    var holds = object.HasMember("recovery")
+    if holds {
+        const got8 = VaultKeysText(object, "recovery") else fault { return .Err(fault) }
+        holds = got8 != ""
+    }
+    if holds {
+        const got9 = VaultKeysBinary(object, "recovery") else fault { return .Err(fault) }
+        keys.SetRecovery(got9.Clone())
+        if keys.Recovery().Size() != 32 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid recovery key")))
+        }
+    }
+    var holds2 = object.HasMember("roster")
+    if holds2 {
+        const got9 = VaultKeysText(object, "roster") else fault { return .Err(fault) }
+        holds2 = got9 != ""
+    }
+    if holds2 {
+        const got10 = VaultKeysBinary(object, "roster") else fault { return .Err(fault) }
+        const got11 = VaultKeysBinary(object, "roster-signature") else fault { return .Err(fault) }
+        const got12 = VaultRosterParse(got10, got11, keys.Administrator()) else fault { return .Err(fault) }
+        keys.SetEnrollment(got12.Clone())
+        const member = values.ValueOr<values.Octets>(keys.Enrollment().Devices().Get(keys.Writer()), values.NoOctets())
+        var holds3 = keys.Enrollment().Dataset() != keys.Dataset() || keys.Enrollment().Scope() != scope || member.IsNull() || member.Compare(VaultPublicKey(keys.Signing())) != 0
+        if !holds3 {
+            const got13 = keys.Root(keys.Enrollment().Epoch()) else fault { return .Err(fault) }
+            const got14 = VaultRosterCommitment(keys.Dataset(), scope, got13) else fault { return .Err(fault) }
+            holds3 = keys.Enrollment().RootCommitment() != got14
+        }
+        if holds3 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The saved device approval is invalid")))
+        }
+    }
+    if object.HasMember("peers") {
+        if object.GetMember("peers").GetNodeType() != jsondoc.NodeType.Object {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device exchange keys")))
+        }
+        const peers = object.GetObjectMember("peers")
+        if peers.GetSize() > 256 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Too many device exchange keys")))
+        }
+        for writer in peers.GetMembers().Items() {
+            if !VaultRosterValidId(writer) {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device exchange identity")))
+            }
+            const got10 = VaultKeysBinary(peers, writer) else fault { return .Err(fault) }
+            const key = got10.Clone()
+            if VaultExchange(keys.Exchange(), key).IsNull() {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid device exchange key")))
+            }
+            keys.Peers().Set(strings.Copy(writer), key.Clone())
+        }
+    }
+    return .Ok(keys)
+}
+
+fn VaultKeysPendingSchema() String {
+    return "dev.sinty.BrowserPairing"
+}
+
+fn VaultKeysPending(account sinty.Account, profile Profile) Result<VaultKeys, values.Fault> {
+    const got = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+    const scope = strings.Copy(got)
+    const got2 = VaultKeysDefaultCollection(false, true) else fault { return .Err(fault) }
+    const collection = got2.Clone()
+    if collection.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("There is no pending device request")))
+    }
+    const attributes = cells.TextTable()
+    attributes.Set("scope", strings.Copy(scope))
+    attributes.Set("profile", profile.IdValue())
+    const got3 = collection.Search(VaultKeysPendingSchema(), attributes, false) else fault { return .Err(fault) }
+    const items = got3.Clone()
+    const got4 = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+    if got4 != scope {
+        return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The pairing account changed")))
+    }
+    if items.Size() == 0 {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("There is no pending device request")))
+    }
+    if items.Size() != 1 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The pending device request is ambiguous")))
+    }
+    const first = items.At(0)
+    const taken = first.RetrieveSecret() else fault { return .Err(fault) }
+    const valueValue = cells.CopyOption(taken)
+    if valueValue.IsNone() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The pending device keys are unavailable")))
+    }
+    const got5 = VaultKeysDecode(values.OctetsOfText(cells.OrEmpty(valueValue)), scope) else fault { return .Err(fault) }
+    return .Ok(got5.Clone())
+}
+
+fn VaultKeysLoad(account sinty.Account, profile Profile, unlock bool) Result<VaultKeys, values.Fault> {
+    const got = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+    const scope = strings.Copy(got)
+    const got2 = VaultKeysDefaultCollection(false, unlock) else fault { return .Err(fault) }
+    const collection = got2.Clone()
+    if collection.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("This profile has no saved sync keys")))
+    }
+    const got3 = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+    if got3 != scope {
+        return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The sync account changed during key unlock")))
+    }
+    const attributes = cells.TextTable()
+    attributes.Set("scope", strings.Copy(scope))
+    attributes.Set("profile", profile.IdValue())
+    const got4 = SearchKeyring(VaultKeysSchema(), attributes, false) else fault { return .Err(fault) }
+    const items = got4.Clone()
+    const got5 = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+    if got5 != scope {
+        return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The sync account changed during key lookup")))
+    }
+    if items.Size() == 0 {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", Tr("This profile has no saved sync keys")))
+    }
+    if items.Size() != 1 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("This profile has ambiguous saved sync keys")))
+    }
+    const item = items.At(0)
+    const got6 = item.IsLocked() else fault { return .Err(fault) }
+    if got6 {
+        if !unlock {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The sync keys are locked")))
+        }
+        const opened = item.Unlock() else fault { return .Err(fault) }
+        var holds = !opened
+        if !holds {
+            const got7 = item.IsLocked() else fault { return .Err(fault) }
+            holds = got7
+        }
+        if holds {
+            return .Err(values.NewFault("GLib.IOError.CANCELLED", Tr("Sync key unlock was canceled")))
+        }
+    }
+    const got7 = item.RetrieveSecret() else fault { return .Err(fault) }
+    const valueValue = cells.CopyOption(got7)
+    const got8 = VaultKeysAccountScope(account, profile) else fault { return .Err(fault) }
+    if got8 != scope {
+        return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The sync account changed during key lookup")))
+    }
+    if valueValue.IsNone() {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The keyring returned no sync keys")))
+    }
+    const got9 = VaultKeysDecode(values.OctetsOfText(cells.OrEmpty(valueValue)), scope) else fault { return .Err(fault) }
+    return .Ok(got9.Clone())
+}

@@ -1,0 +1,482 @@
+package browser
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.platform
+import sinty.sqlite
+import sinty.values
+import std.text as strings
+
+struct importedBookmarkData {
+    title String
+    url String
+    isFolder bool
+    children cells.List<ImportedBookmark>
+}
+
+struct ImportedBookmark implements cells.Handle<ImportedBookmark> {
+    cell cells.Cell<importedBookmarkData>
+
+    fn Clone(self) ImportedBookmark { ImportedBookmark { cell = self.cell.Clone() } }
+
+    fn Same(self, other ImportedBookmark) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data importedBookmarkData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data importedBookmarkData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Url(self) String { cells.Read(self.cell, fn(data importedBookmarkData) String { strings.Copy(data.url) }) }
+
+    fn SetUrl(self, value String) void { self.cell.Edit(fn(&data importedBookmarkData) void capture(value) { data.url = strings.Copy(value) }) }
+
+    fn IsFolder(self) bool { cells.Read(self.cell, fn(data importedBookmarkData) bool { data.isFolder }) }
+
+    fn SetIsFolder(self, value bool) void { self.cell.Edit(fn(&data importedBookmarkData) void capture(value) { data.isFolder = value }) }
+
+    fn Children(self) cells.List<ImportedBookmark> { cells.Read(self.cell, fn(data importedBookmarkData) cells.List<ImportedBookmark> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<ImportedBookmark>) void { self.cell.Edit(fn(&data importedBookmarkData) void capture(value) { data.children = value.Clone() }) }
+
+    fn Count(self) i32 {
+        if !self.IsFolder() return 1
+        var total = 0
+        for child in self.Children().Items() {
+            total += child.Count()
+        }
+        return total
+    }
+}
+
+fn NoImportedBookmark() ImportedBookmark { ImportedBookmark { cell = cells.NullCell<importedBookmarkData>() } }
+
+fn importedBookmarkFields() importedBookmarkData {
+
+    importedBookmarkData {
+        title = ""
+        url = ""
+        isFolder = false
+        children = cells.Handles<ImportedBookmark>()
+    }
+}
+
+fn freshImportedBookmark() ImportedBookmark {
+
+    ImportedBookmark { cell = cells.NewCell(importedBookmarkFields()) }
+}
+
+fn NewImportedBookmarkFolder(title String) ImportedBookmark {
+    const made = freshImportedBookmark()
+    made.SetTitle(strings.Copy(title))
+    made.SetUrl("")
+    made.SetIsFolder(true)
+    made
+}
+
+fn NewImportedBookmarkLink(title String, url String) ImportedBookmark {
+    const made = freshImportedBookmark()
+    made.SetTitle(strings.Copy(title))
+    made.SetUrl(strings.Copy(url))
+    made.SetIsFolder(false)
+    made
+}
+
+fn NewImportedBookmark() ImportedBookmark {
+    const made = freshImportedBookmark()
+    made
+}
+
+struct importSourceData {
+    name String
+    iconName String
+    path String
+    firefox bool
+}
+
+struct ImportSource implements cells.Handle<ImportSource> {
+    cell cells.Cell<importSourceData>
+
+    fn Clone(self) ImportSource { ImportSource { cell = self.cell.Clone() } }
+
+    fn Same(self, other ImportSource) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data importSourceData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data importSourceData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn IconName(self) String { cells.Read(self.cell, fn(data importSourceData) String { strings.Copy(data.iconName) }) }
+
+    fn SetIconName(self, value String) void { self.cell.Edit(fn(&data importSourceData) void capture(value) { data.iconName = strings.Copy(value) }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data importSourceData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data importSourceData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Firefox(self) bool { cells.Read(self.cell, fn(data importSourceData) bool { data.firefox }) }
+
+    fn SetFirefox(self, value bool) void { self.cell.Edit(fn(&data importSourceData) void capture(value) { data.firefox = value }) }
+
+    fn Read(self) Result<ImportedBookmark, values.Fault> {
+        var chosen ImportedBookmark = NoImportedBookmark()
+        if self.Firefox() {
+            const got = BookmarkImportFromFirefox(self.Path()) else fault { return .Err(fault) }
+            chosen = got.Clone()
+        } else {
+            const got2 = BookmarkImportFromChromium(self.Path()) else fault { return .Err(fault) }
+            chosen = got2.Clone()
+        }
+        return .Ok(chosen.Clone())
+    }
+}
+
+fn NoImportSource() ImportSource { ImportSource { cell = cells.NullCell<importSourceData>() } }
+
+fn importSourceFields() importSourceData {
+
+    importSourceData {
+        name = ""
+        iconName = ""
+        path = ""
+        firefox = false
+    }
+}
+
+fn freshImportSource() ImportSource {
+
+    ImportSource { cell = cells.NewCell(importSourceFields()) }
+}
+
+fn NewImportSource(name String, iconName String, path String, firefox bool) ImportSource {
+    const made = freshImportSource()
+    made.SetName(strings.Copy(name))
+    made.SetIconName(strings.Copy(iconName))
+    made.SetPath(strings.Copy(path))
+    made.SetFirefox(firefox)
+    made
+}
+
+struct bookmarkImportData {
+    made bool
+}
+
+struct BookmarkImport implements cells.Handle<BookmarkImport> {
+    cell cells.Cell<bookmarkImportData>
+
+    fn Clone(self) BookmarkImport { BookmarkImport { cell = self.cell.Clone() } }
+
+    fn Same(self, other BookmarkImport) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoBookmarkImport() BookmarkImport { BookmarkImport { cell = cells.NullCell<bookmarkImportData>() } }
+
+fn bookmarkImportFields() bookmarkImportData {
+
+    bookmarkImportData {
+        made = true
+    }
+}
+
+fn freshBookmarkImport() BookmarkImport {
+
+    BookmarkImport { cell = cells.NewCell(bookmarkImportFields()) }
+}
+
+fn NewBookmarkImport() BookmarkImport {
+    const made = freshBookmarkImport()
+    made
+}
+
+fn BookmarkImportDetect(home Option<String>) cells.List<ImportSource> {
+    const h = cells.Or(home, values.HomeDirectory())
+    var found = cells.Handles<ImportSource>()
+    const firefoxRoots = values.GridOf<String>(cells.TextsOf(["Firefox", ".mozilla/firefox", "Firefox", ".var/app/org.mozilla.firefox/.mozilla/firefox", "Firefox", "snap/firefox/common/.mozilla/firefox", "LibreWolf", ".librewolf", "Floorp", ".floorp", "Zen", ".zen"]), 2)
+    var i = 0
+    while i < firefoxRoots.Rows() {
+        const places = BookmarkImportFirefoxPlaces(values.JoinPath([strings.Copy(h), firefoxRoots.At(i, 1)]))
+        if !places.IsNone() {
+            found.Add(NewImportSource(firefoxRoots.At(i, 0), "firefox", cells.OrEmpty(places), true))
+        }
+        i += 1
+    }
+    const chromiumRoots = values.GridOf<String>(cells.TextsOf(["Chrome", ".config/google-chrome", "Chromium", ".config/chromium", "Chromium", ".var/app/org.chromium.Chromium/config/chromium", "Chrome", ".var/app/com.google.Chrome/config/google-chrome", "Brave", ".config/BraveSoftware/Brave-Browser", "Edge", ".config/microsoft-edge", "Vivaldi", ".config/vivaldi"]), 2)
+    var i2 = 0
+    while i2 < chromiumRoots.Rows() {
+        const file = values.JoinPath([strings.Copy(h), chromiumRoots.At(i2, 1), "Default", "Bookmarks"])
+        if values.IsRegularFile(file) {
+            found.Add(NewImportSource(chromiumRoots.At(i2, 0), "google-chrome", file, false))
+        }
+        i2 += 1
+    }
+    return found.Copy()
+}
+
+fn BookmarkImportFirefoxPlaces(root String) Option<String> {
+    const ini = values.JoinPath([strings.Copy(root), "profiles.ini"])
+    const keyFile = platform.NewKeyFile()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = keyFile.LoadFromFile(ini, 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            return .None
+        }
+        None: {}
+    }
+    var chosen Option<String> = .None
+    var fallback Option<String> = .None
+    for group in keyFile.GetGroups().Items() {
+        var failure2 Option<values.Fault> = .None
+        var failure2Break = false
+        var failure2Continue = false
+        while true {
+            if strings.StartsWith(group, "Install") && keyFile.HasKey(group, "Default") {
+                const got = keyFile.GetString(group, "Default") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                chosen = .Some(strings.Copy(got))
+                failure2Break = true
+                break
+            }
+            if !strings.StartsWith(group, "Profile") || !keyFile.HasKey(group, "Path") {
+                failure2Continue = true
+                break
+            }
+            const got = keyFile.GetString(group, "Path") else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            const path = strings.Copy(got)
+            var holds = !keyFile.HasKey(group, "IsRelative")
+            if !holds {
+                const got2 = keyFile.GetInteger(group, "IsRelative") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                holds = got2 == 1
+            }
+            const relative = holds
+            const full = values.JoinPath([strings.Copy(root), strings.Copy(path)]) if relative else strings.Copy(path)
+            var holds3 = fallback.IsNone()
+            if !holds3 {
+                var holds2 = keyFile.HasKey(group, "Default")
+                if holds2 {
+                    const got3 = keyFile.GetInteger(group, "Default") else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    holds2 = got3 == 1
+                }
+                holds3 = holds2
+            }
+            if holds3 {
+                fallback = .Some(strings.Copy(full))
+            }
+            break
+        }
+        if failure2Break {
+            break
+        }
+        if failure2Continue {
+            continue
+        }
+    }
+    var profile = cells.CopyOption(fallback)
+    if !chosen.IsNone() {
+        profile = cells.CopyOption(chosen) if strings.StartsWith(cells.OrEmpty(chosen), "/") else .Some(values.JoinPath([strings.Copy(root), cells.OrEmpty(chosen)]))
+    }
+    if profile.IsNone() return .None
+    const places = values.JoinPath([cells.OrEmpty(profile), "places.sqlite"])
+    return .Some(strings.Copy(places)) if values.IsRegularFile(places) else .None
+}
+
+fn BookmarkImportFromFirefox(places String) Result<ImportedBookmark, values.Fault> {
+    const got = platform.MakeTemporaryFolder("browser-import-XXXXXX") else fault { return .Err(fault) }
+    const dir = strings.Copy(got)
+    const copy = values.JoinPath([strings.Copy(dir), "places.sqlite"])
+    var left Option<values.Fault> = .None
+    while true {
+        const got2 = platform.CopyFile(platform.FileForPath(places), platform.FileForPath(copy), 1) else fault {
+            left = .Some(fault)
+            break
+        }
+        const wal = places + "-wal"
+        if values.IsRegularFile(wal) {
+            const got3 = platform.CopyFile(platform.FileForPath(wal), platform.FileForPath(copy + "-wal"), 1) else fault {
+                left = .Some(fault)
+                break
+            }
+        }
+        const got3 = BookmarkImportReadPlaces(copy) else fault {
+            left = .Some(fault)
+            break
+        }
+        const result = got3.Clone()
+        discard values.RemoveFile(copy + "-wal")
+        discard values.RemoveFile(copy + "-shm")
+        discard values.RemoveFile(copy)
+        discard values.RemoveFile(dir)
+        return .Ok(result)
+    }
+    discard values.RemoveFile(copy + "-wal")
+    discard values.RemoveFile(copy + "-shm")
+    discard values.RemoveFile(copy)
+    discard values.RemoveFile(dir)
+    match left {
+        Some(raised): {
+            return .Err(raised)
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn BookmarkImportReadPlaces(path String) Result<ImportedBookmark, values.Fault> {
+    var db = sqlite.NilDatabase()
+    var made = sqlite.NilDatabase()
+    const code = sqlite.OpenV2(path, &made, sqlite.OpenReadWrite(), "")
+    db = made.Clone()
+    if code != sqlite.Ok() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.ImportError.UNREADABLE", Tr("Couldn't open the Firefox bookmarks.")))
+    }
+    var stmt = sqlite.NilStatement()
+    var made2 = sqlite.NilStatement()
+    const code2 = db.PrepareV2("SELECT b.id, b.parent, b.type, coalesce(b.title, ''), coalesce(p.url, ''), coalesce(b.guid, '')\n                    FROM moz_bookmarks b LEFT JOIN moz_places p ON p.id = b.fk ORDER BY b.parent, b.position", &made2)
+    stmt = made2.Clone()
+    if code2 != sqlite.Ok() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.ImportError.FORMAT", Tr("The Firefox bookmarks are in an unknown format.")))
+    }
+    const nodes = cells.LongMap<ImportedBookmark>(fn(value ImportedBookmark) ImportedBookmark { value.Clone() })
+    const parents = cells.LongMap<i64>(fn(value i64) i64 { value })
+    const order = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    var rootId i64 = -1
+    const names = cells.TextTable()
+    names.Set("menu________", Tr("Bookmarks Menu"))
+    names.Set("toolbar_____", Tr("Bookmarks Toolbar"))
+    names.Set("unfiled_____", Tr("Other Bookmarks"))
+    names.Set("mobile______", Tr("Mobile Bookmarks"))
+    while stmt.Step() == sqlite.Row() {
+        const id = stmt.ColumnInt64(0)
+        const typeValue = stmt.ColumnInt(2)
+        const title = stmt.ColumnText(3)
+        const url = stmt.ColumnText(4)
+        const guid = stmt.ColumnText(5)
+        if cells.IsText(guid, "root________") {
+            rootId = id
+            nodes.Set(id, NewImportedBookmarkFolder("Firefox"))
+            continue
+        }
+        if cells.IsText(guid, "tags________") continue
+        var node = NoImportedBookmark()
+        if typeValue == 2 {
+            node = NewImportedBookmarkFolder(cells.OrEmpty(names.Get(cells.OrEmpty(guid)) if names.Has(cells.OrEmpty(guid)) else cells.CopyOption(title)))
+        } else {
+            if typeValue == 1 && BookmarkImportIsImportable(cells.OrEmpty(url)) {
+                node = NewImportedBookmarkLink(cells.OrEmpty(title), cells.OrEmpty(url))
+            } else {
+                continue
+            }
+        }
+        nodes.Set(id, node.Clone())
+        parents.Set(id, stmt.ColumnInt64(1))
+        order.Add(id)
+    }
+    if rootId < 0 {
+        return .Err(values.NewFault("Singularity.Apps.Browser.ImportError.FORMAT", Tr("The Firefox bookmarks are in an unknown format.")))
+    }
+    for id in order.Items() {
+        const parent = values.ValueOr<ImportedBookmark>(nodes.Get(values.ValueOr<i64>(parents.Get(id), 0)), NoImportedBookmark())
+        if !parent.IsNull() && parent.IsFolder() {
+            parent.Children().Add(values.ValueOr<ImportedBookmark>(nodes.Get(id), NoImportedBookmark()))
+        }
+    }
+    return .Ok(values.ValueOr<ImportedBookmark>(nodes.Get(rootId), NoImportedBookmark()))
+}
+
+fn BookmarkImportFromChromium(path String) Result<ImportedBookmark, values.Fault> {
+    const parser = jsondoc.NewParser()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = parser.LoadFromFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ImportError.UNREADABLE", Tr("Couldn't read the bookmarks file.")))
+        }
+        None: {}
+    }
+    const root = parser.GetRoot()
+    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object || !root.GetObject().HasMember("roots") {
+        return .Err(values.NewFault("Singularity.Apps.Browser.ImportError.FORMAT", Tr("The bookmarks file is in an unknown format.")))
+    }
+    const roots = root.GetObject().GetObjectMember("roots")
+    const result = NewImportedBookmarkFolder("Chromium")
+    const known = values.GridOf<String>(cells.TextsOf(["bookmark_bar", Tr("Bookmarks Bar"), "other", Tr("Other Bookmarks"), "synced", Tr("Mobile Bookmarks")]), 2)
+    var i = 0
+    while i < known.Rows() {
+        if !roots.HasMember(known.At(i, 0)) {
+            i += 1
+            continue
+        }
+        const node = BookmarkImportReadChromium(roots.GetObjectMember(known.At(i, 0)))
+        if !node.IsNull() {
+            node.SetTitle(known.At(i, 1))
+            result.Children().Add(node.Clone())
+        }
+        i += 1
+    }
+    return .Ok(result)
+}
+
+fn BookmarkImportReadChromium(obj jsondoc.Object) ImportedBookmark {
+    const typeValue = obj.GetStringMember("type") if obj.HasMember("type") else ""
+    const name = obj.GetStringMember("name") if obj.HasMember("name") else ""
+    if typeValue == "url" {
+        const url = obj.GetStringMember("url") if obj.HasMember("url") else ""
+        return NewImportedBookmarkLink(name, url) if BookmarkImportIsImportable(url) else NoImportedBookmark()
+    }
+    if typeValue != "folder" return NoImportedBookmark()
+    const folder = NewImportedBookmarkFolder(name)
+    if obj.HasMember("children") {
+        const list = obj.GetArrayMember("children")
+        var i u32 = 0
+        while i < list.GetLength() {
+            const child = list.GetElement(i)
+            if child.GetNodeType() != jsondoc.NodeType.Object {
+                i = values.AddU32(i, 1)
+                continue
+            }
+            const node = BookmarkImportReadChromium(child.GetObject())
+            if !node.IsNull() {
+                folder.Children().Add(node.Clone())
+            }
+            i = values.AddU32(i, 1)
+        }
+    }
+    return folder
+}
+
+fn BookmarkImportIsImportable(url String) bool {
+    const scheme = AddressSchemeOf(url)
+    return cells.IsText(scheme, "http") || cells.IsText(scheme, "https") || cells.IsText(scheme, "file") || cells.IsText(scheme, "ftp")
+}

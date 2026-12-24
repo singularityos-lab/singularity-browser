@@ -1,0 +1,369 @@
+package browser
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sinty.webview
+import sit
+import std.text as strings
+
+struct extensionsPopoverData {
+    services Services
+    stack Option<sit.Stack>
+    popupFrame Option<webview.WebView>
+    openUrlEvent cells.Signal<String>
+}
+
+struct ExtensionsPopover implements cells.Handle<ExtensionsPopover> {
+    native Option<sit.Popover>
+    cell cells.Cell<extensionsPopoverData>
+
+    fn Clone(self) ExtensionsPopover { ExtensionsPopover { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ExtensionsPopover) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Popover { values.Must(self.native) }
+
+    fn Services(self) Services { cells.Read(self.cell, fn(data extensionsPopoverData) Services { data.services.Clone() }) }
+
+    fn SetServices(self, value Services) void { self.cell.Edit(fn(&data extensionsPopoverData) void capture(value) { data.services = value.Clone() }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data extensionsPopoverData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data extensionsPopoverData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn PopupFrame(self) Option<webview.WebView> { cells.Read(self.cell, fn(data extensionsPopoverData) Option<webview.WebView> { data.popupFrame }) }
+
+    fn SetPopupFrame(self, value Option<webview.WebView>) void { self.cell.Edit(fn(&data extensionsPopoverData) void capture(value) { data.popupFrame = value }) }
+
+    fn OnOpenUrl(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data extensionsPopoverData) cells.Signal<String> { data.openUrlEvent.Clone() }).Connect($handler) }
+
+    fn EmitOpenUrl(self, url String) void { cells.Read(self.cell, fn(data extensionsPopoverData) cells.Signal<String> { data.openUrlEvent.Clone() }).Emit(url) }
+
+    fn ForgetOpenUrl(self, id u64) void { cells.Read(self.cell, fn(data extensionsPopoverData) cells.Signal<String> { data.openUrlEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data extensionsPopoverData) cells.Signal<String> { data.openUrlEvent.Clone() }).Disconnect(id)
+    }
+
+    fn ShowList(self) void {
+        const box = self.PageBox()
+        const group = sinty.NewPreferencesGroup(Tr("Extensions"))
+        var shown = 0
+        for extension in self.Services().ExtensionManager().Extensions().Items() {
+            if !self.Services().ExtensionManager().IsEnabled(extension.IdValue()) continue
+            const row = sinty.NewActionRow(extension.Name(), cells.OrEmpty(extension.ActionTitle() if !extension.ActionTitle().IsNone() && !cells.IsText(extension.ActionTitle(), extension.Name()) else .None))
+            row.AddPrefix(ExtensionsPopoverExtensionIcon(extension, 24))
+            const badge = self.Services().Extensions().BadgeFor(extension.IdValue())
+            if !badge.IsNone() && !cells.IsText(badge, "") {
+                const label = sit.NewLabel(cells.OrEmpty(badge))
+                label.AddCssClass("browser-extension-badge")
+                row.AddSuffix(label)
+            }
+            row.Row.SetActivatable(true)
+            const owner = self.Clone()
+            const extension2 = extension.Clone()
+            discard row.OnActivated(fn() void capture($owner, $extension2) {
+                if !owner.ShowPopup(extension2) {
+                    owner.Services().Extensions().ActionClicked(extension2)
+                    owner.base().Popdown()
+                }
+            })
+            group.AddRow(row.AsWidget())
+            shown += 1
+        }
+        if shown == 0 {
+            const empty = sinty.NewStatusPage("", "", "")
+            empty.SetCompact(true)
+            empty.SetIconName("application-x-addon-symbolic")
+            empty.SetTitle(Tr("No Extensions"))
+            empty.SetDescription(Tr("Add extensions from the Chrome Web Store."))
+            box.Append(empty.Root)
+        } else {
+            box.Append(group.AsWidget())
+        }
+        const actions = sit.NewBox(sit.Orientation.Horizontal, 8)
+        actions.SetHomogeneous(true)
+        const store = sit.NewButtonWithLabel(Tr("Chrome Web Store"))
+        const owner = self.Clone()
+        discard store.OnClicked(fn() void capture($owner) {
+            owner.base().Popdown()
+            owner.EmitOpenUrl("https://" + ExtensionManagerStoreHost() + "/category/extensions")
+        })
+        const manage = sit.NewButtonWithLabel(Tr("Manage"))
+        const owner2 = self.Clone()
+        discard manage.OnClicked(fn() void capture($owner2) { discard owner2.ShowManage() })
+        actions.Append(store)
+        actions.Append(manage)
+        box.Append(actions)
+        self.Replace(box.AsWidget())
+    }
+
+    fn ShowManage(self) void {
+        const box = self.PageBox()
+        box.Append(self.BackButton())
+        const group = sinty.NewPreferencesGroup(Tr("Installed Extensions"))
+        for extension in self.Services().ExtensionManager().Extensions().Items() {
+            const row = sinty.NewActionRow(extension.Name(), i18n.Fill1(Tr("Version %s"), extension.Version()))
+            row.AddPrefix(ExtensionsPopoverExtensionIcon(extension, 24))
+            const optionsUrl = self.Services().Extensions().PageUrl(extension, cells.OrEmpty(extension.OptionsPage())) if !extension.OptionsPage().IsNone() else .None
+            if !optionsUrl.IsNone() {
+                const options = sit.NewButtonFromIconName("emblem-system-symbolic")
+                options.SetTooltipText(Tr("Options"))
+                options.SetValign(sit.Align.Center)
+                options.AddCssClass("flat")
+                const owner = self.Clone()
+                const optionsUrl2 = cells.CopyOption(optionsUrl)
+                discard options.OnClicked(fn() void capture($owner, $optionsUrl2) {
+                    owner.base().Popdown()
+                    owner.EmitOpenUrl(cells.OrEmpty(optionsUrl2))
+                })
+                row.AddSuffix(options)
+            }
+            const remove = sit.NewButtonFromIconName("user-trash-symbolic")
+            remove.SetTooltipText(Tr("Remove"))
+            remove.SetValign(sit.Align.Center)
+            remove.AddCssClass("flat")
+            const owner = self.Clone()
+            const extension2 = extension.Clone()
+            discard remove.OnClicked(fn() void capture($owner, $extension2) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = owner.Services().ExtensionManager().Uninstall(extension2.IdValue()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        values.Warn("Extension could not be removed: " + e.Message)
+                    }
+                    None: {}
+                }
+                owner.ShowManage()
+            })
+            row.AddSuffix(remove)
+            const toggle = sit.NewSwitch()
+            toggle.SetValign(sit.Align.Center)
+            toggle.SetActive(self.Services().ExtensionManager().IsEnabled(extension.IdValue()))
+            const owner2 = self.Clone()
+            const extension3 = extension.Clone()
+            discard toggle.OnNotify("active", fn() void capture($owner2, $extension3, toggle) {
+                owner2.Services().ExtensionManager().SetEnabled(extension3.IdValue(), toggle.GetActive())
+            })
+            row.AddSuffix(toggle)
+            group.AddRow(row.AsWidget())
+        }
+        box.Append(group.AsWidget())
+        self.Replace(box.AsWidget())
+    }
+
+    fn ShowPopup(self, extension Extension) bool {
+        const url = self.Services().Extensions().PopupUrl(extension.IdValue()) else { return false }
+        const box = sit.NewBox(sit.Orientation.Vertical, 0)
+        box.Append(self.BackButton())
+        match self.PopupFrame() {
+            Some(old): { old.TryClose() }
+            None: {}
+        }
+        const frame = self.Services().Extensions().CreatePageView()
+        self.SetPopupFrame(.Some(frame))
+        frame.SetSizeRequest(380, 480)
+        frame.Load(url)
+        discard frame.OnLoad(fn(event webview.WebLoadEvent) void capture(frame) {
+            if event != webview.WebLoadEvent.Finished return
+            fibers.Start(fn() void capture(frame) {
+                const size = EvaluateIn(frame, "[document.documentElement.scrollWidth, document.documentElement.scrollHeight]", .None) else { return }
+                const width = values.IntOfF64(size.Member("0").Number())
+                const height = values.IntOfF64(size.Member("1").Number())
+                frame.SetSizeRequest(numeric.ClampInt(width, 200, 800), numeric.ClampInt(height, 80, 600))
+            })
+        })
+        const owner = self.Clone()
+        discard frame.OnClose(fn() void capture($owner) {
+            owner.base().Popdown()
+        })
+        box.Append(frame)
+        self.Replace(box.AsWidget())
+        true
+    }
+
+    fn BackButton(self) sit.WidgetRef {
+        const back = sit.NewButtonFromIconName("go-previous-symbolic")
+        back.SetTooltipText(Tr("Back"))
+        back.SetHalign(sit.Align.Start)
+        back.AddCssClass("flat")
+        const owner = self.Clone()
+        discard back.OnClicked(fn() void capture($owner) { discard owner.ShowList() })
+        return back.AsWidget()
+    }
+
+    fn PageBox(self) sit.Box {
+        const box = sit.NewBox(sit.Orientation.Vertical, 8)
+        box.SetMarginTop(10)
+        box.SetMarginBottom(10)
+        box.SetMarginStart(10)
+        box.SetMarginEnd(10)
+        box.SetSizeRequest(340, -1)
+        return box
+    }
+
+    fn Replace(self, page sit.WidgetRef) void {
+        const shown = self.Stack().GetVisibleChild()
+        discard self.Stack().AddChild(page)
+        self.Stack().SetVisibleChild(page)
+        const previous = shown else { return }
+        if !sameWidget(previous, page) {
+            const owner = self.Clone()
+            discard sit.AddIdle(200, fn() bool capture(previous, $owner) {
+                const parent = previous.GetParent() else { return false }
+                if sameWidget(parent, owner.Stack()) {
+                    owner.Stack().Remove(previous)
+                    sit.ReleaseWidget(previous)
+                }
+                return false
+            })
+        }
+    }
+}
+
+fn NoExtensionsPopover() ExtensionsPopover { ExtensionsPopover { native = .None cell = cells.NullCell<extensionsPopoverData>() } }
+
+fn extensionsPopoverFields() extensionsPopoverData {
+
+    extensionsPopoverData {
+        services = NoServices()
+        stack = .None
+        popupFrame = .None
+        openUrlEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshExtensionsPopover() ExtensionsPopover {
+    const base = sit.NewPopover()
+    ExtensionsPopover { native = .Some(base) cell = cells.NewCell(extensionsPopoverFields()) }
+}
+
+fn NewExtensionsPopover(servicesValue Services, anchor sit.WidgetRef) ExtensionsPopover {
+    const made = freshExtensionsPopover()
+    made.SetServices(servicesValue.Clone())
+    made.base().SetHasArrow(false)
+    made.base().AddCssClass("browser-extensions-popover")
+    made.base().SetParent(anchor)
+    made.SetStack(sit.NewStack())
+    made.Stack().SetTransitionType(sit.StackTransitionType.Crossfade)
+    made.Stack().SetVhomogeneous(false)
+    made.Stack().SetHhomogeneous(false)
+    made.base().SetChild(made.Stack())
+    const owner = made.Clone()
+    discard made.base().OnClosed(fn() void capture($owner) {
+        if !owner.PopupFrame().IsNone() {
+            values.Must(owner.PopupFrame()).TryClose()
+            owner.SetPopupFrame(.None)
+        }
+    })
+    made
+}
+
+fn ExtensionsPopoverExtensionIcon(extension Extension, size i32) sit.WidgetRef {
+    const iconWidget = ExtensionsPopoverIconImage(extension, size)
+    iconWidget.SetMarginEnd(8)
+    return iconWidget.AsWidget()
+}
+
+fn ExtensionsPopoverIconImage(extension Extension, size i32) sit.Image {
+    match extension.IconFor(size) {
+        Some(icon): {
+            match extension.Resolve(icon) {
+                Ok(file): {
+                    if values.IsRegularFile(file) {
+                        const picture = sit.NewImage()
+                        picture.SetFromFile(file)
+                        picture.SetPixelSize(size)
+                        return picture
+                    }
+                }
+                Err(problem): { discard problem }
+            }
+        }
+        None: {}
+    }
+    const fallback = sit.NewImageFromIconName("application-x-addon-symbolic")
+    fallback.SetPixelSize(size)
+    fallback
+}
+
+fn Describe(extension Extension) cells.List<String> {
+    var lines = cells.Texts()
+    for host in extension.HostPermissions().Items() {
+        if host == "<all_urls>" || host == "*://*/*" || host == "https://*/*" || host == "http://*/*" {
+            lines.Add(Tr("Read and change all your data on all websites"))
+            break
+        }
+    }
+    if lines.Size() == 0 && extension.HostPermissions().Size() > 0 {
+        lines.Add(i18n.Fill1(Tr("Read and change your data on %s"), cells.Join(", ", extension.HostPermissions())))
+    }
+    var allSites = false
+    for script in extension.ContentScripts().Items() {
+        for m in script.Matches().Items() {
+            if m == "<all_urls>" || strings.StartsWith(m, "*://*/") || m == "https://*/*" || m == "http://*/*" {
+                allSites = true
+            }
+        }
+    }
+    if allSites && lines.Size() == 0 {
+        lines.Add(Tr("Read and change all your data on all websites"))
+    }
+    for permission in extension.Permissions().Items() {
+        if permission == "tabs" || permission == "webNavigation" {
+            lines.Add(Tr("Read your browsing history"))
+        }
+        if permission == "history" {
+            lines.Add(Tr("Read and change your browsing history"))
+        }
+        if permission == "bookmarks" {
+            lines.Add(Tr("Read and change your bookmarks"))
+        }
+        if permission == "clipboardRead" {
+            lines.Add(Tr("Read data you copy and paste"))
+        }
+        if permission == "clipboardWrite" {
+            lines.Add(Tr("Change data you copy and paste"))
+        }
+        if permission == "downloads" {
+            lines.Add(Tr("Manage your downloads"))
+        }
+        if permission == "notifications" {
+            lines.Add(Tr("Show notifications"))
+        }
+        if permission == "nativeMessaging" {
+            lines.Add(Tr("Talk to other programs on this computer"))
+        }
+        if permission == "declarativeNetRequest" || permission == "declarativeNetRequestWithHostAccess" {
+            lines.Add(Tr("Block content on any page"))
+        }
+        if permission == "privacy" {
+            lines.Add(Tr("Change your privacy settings"))
+        }
+        if permission == "management" {
+            lines.Add(Tr("Manage your apps, extensions and themes"))
+        }
+    }
+    var unique = cells.Texts()
+    for line in lines.Items() {
+        if !unique.Contains(line) {
+            unique.Add(strings.Copy(line))
+        }
+    }
+    return unique.Copy()
+}

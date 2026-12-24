@@ -1,0 +1,478 @@
+package browser
+
+import sinty
+import sinty.cells
+import sinty.jsondoc
+import sinty.streams
+import sinty.values
+import std.text as strings
+
+struct vaultSyncData {
+    account Option<sinty.Account>
+    profile Profile
+    model VaultDataset
+    busy bool
+    ledger VaultLedger
+    keys VaultKeys
+}
+
+struct VaultSync implements cells.Handle<VaultSync> {
+    cell cells.Cell<vaultSyncData>
+
+    fn Clone(self) VaultSync { VaultSync { cell = self.cell.Clone() } }
+
+    fn Same(self, other VaultSync) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Account(self) sinty.Account { cells.Read(self.cell, fn(data vaultSyncData) sinty.Account { keptAccount(data.account) }) }
+
+    fn SetAccount(self, value sinty.Account) void { self.cell.Edit(fn(&data vaultSyncData) void capture(value) { data.account = .Some(value.Clone()) }) }
+
+    fn Profile(self) Profile { cells.Read(self.cell, fn(data vaultSyncData) Profile { data.profile.Clone() }) }
+
+    fn SetProfile(self, value Profile) void { self.cell.Edit(fn(&data vaultSyncData) void capture(value) { data.profile = value.Clone() }) }
+
+    fn Model(self) VaultDataset { cells.Read(self.cell, fn(data vaultSyncData) VaultDataset { data.model.Clone() }) }
+
+    fn SetModel(self, value VaultDataset) void { self.cell.Edit(fn(&data vaultSyncData) void capture(value) { data.model = value.Clone() }) }
+
+    fn Busy(self) bool { cells.Read(self.cell, fn(data vaultSyncData) bool { data.busy }) }
+
+    fn SetBusy(self, value bool) void { self.cell.Edit(fn(&data vaultSyncData) void capture(value) { data.busy = value }) }
+
+    fn Ledger(self) VaultLedger { cells.Read(self.cell, fn(data vaultSyncData) VaultLedger { data.ledger.Clone() }) }
+
+    fn SetLedger(self, value VaultLedger) void { self.cell.Edit(fn(&data vaultSyncData) void capture(value) { data.ledger = value.Clone() }) }
+
+    fn Keys(self) VaultKeys { cells.Read(self.cell, fn(data vaultSyncData) VaultKeys { data.keys.Clone() }) }
+
+    fn SetKeys(self, value VaultKeys) void { self.cell.Edit(fn(&data vaultSyncData) void capture(value) { data.keys = value.Clone() }) }
+
+    fn CheckScope(self) Result<bool, values.Fault> {
+        if self.Profile().Ephemeral() || !self.Account().Healthy() || !self.Account().HasCapability(sinty.AccountsCapability.Files) {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("This profile or account cannot sync browser data")))
+        }
+        if VaultTransportScopeFor(self.Account(), self.Profile().IdValue()) != self.Keys().Scope() || self.Keys().Scope() != self.Ledger().Scope() || self.Keys().Dataset() != self.Ledger().Dataset() || self.Keys().Writer() != self.Ledger().Writer() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The encrypted dataset belongs to another account or profile")))
+        }
+        .Ok(true)
+    }
+
+    fn Snapshot(self) Result<values.Octets, values.Fault> {
+        const done = self.CheckScope() else fault { return .Err(fault) }
+        discard done
+        const got = self.Model().Snapshot() else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ReloadKeys(self) Result<bool, values.Fault> {
+        const done = self.CheckScope() else fault { return .Err(fault) }
+        discard done
+        const got = VaultKeysLoad(self.Account(), self.Profile(), true) else fault { return .Err(fault) }
+        const saved = got.Clone()
+        if saved.Dataset() != self.Keys().Dataset() || saved.Writer() != self.Keys().Writer() || saved.Administrator().Compare(self.Keys().Administrator()) != 0 {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The saved enrollment belongs to another device")))
+        }
+        self.SetKeys(saved.Clone())
+        const done2 = self.CheckScope() else fault { return .Err(fault) }
+        discard done2
+        .Ok(true)
+    }
+
+    fn AdoptEnrollment(self, prepared VaultKeys) Result<bool, values.Fault> {
+        const done = self.CheckScope() else fault { return .Err(fault) }
+        discard done
+        if self.Busy() || prepared.Enrollment().IsNull() || prepared.Dataset() != self.Keys().Dataset() || prepared.Writer() != self.Keys().Writer() {
+            return .Err(values.NewFault("GLib.IOError.BUSY", Tr("The device enrollment cannot be changed during sync")))
+        }
+        const got = self.Model().Snapshot() else fault { return .Err(fault) }
+        const snapshot = got.Clone()
+        const done2 = prepared.Save(self.Account(), self.Profile()) else fault { return .Err(fault) }
+        discard done2
+        const done3 = self.CheckScope() else fault { return .Err(fault) }
+        discard done3
+        const got2 = prepared.Root(prepared.Enrollment().Epoch()) else fault { return .Err(fault) }
+        const got3 = self.Ledger().Rotate(prepared.Enrollment(), got2, prepared.Signing(), snapshot) else fault { return .Err(fault) }
+        self.SetKeys(prepared.Clone())
+        const got4 = self.Restore() else fault { return .Err(fault) }
+        self.SetModel(got4.Clone())
+        .Ok(true)
+    }
+
+    fn CommitEnrollment(self, prepared VaultKeys, record VaultRecord, snapshot values.Octets) Result<bool, values.Fault> {
+        const done = self.CheckScope() else fault { return .Err(fault) }
+        discard done
+        var holds = self.Busy()
+        if !holds {
+            const got = self.Model().Snapshot() else fault { return .Err(fault) }
+            holds = got.Compare(snapshot) != 0
+        }
+        if holds {
+            return .Err(values.NewFault("GLib.IOError.BUSY", Tr("Browser data changed during device approval")))
+        }
+        if prepared.Enrollment().IsNull() || prepared.Dataset() != self.Keys().Dataset() || prepared.Writer() != self.Keys().Writer() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The prepared device approval is invalid")))
+        }
+        const done2 = prepared.Save(self.Account(), self.Profile()) else fault { return .Err(fault) }
+        discard done2
+        const done3 = self.CheckScope() else fault { return .Err(fault) }
+        discard done3
+        const got2 = prepared.Root(prepared.Enrollment().Epoch()) else fault { return .Err(fault) }
+        const done4 = self.Ledger().CommitPrepared(prepared.Enrollment(), got2, prepared.Signing(), snapshot, record) else fault { return .Err(fault) }
+        discard done4
+        self.SetKeys(prepared.Clone())
+        const got3 = self.Restore() else fault { return .Err(fault) }
+        self.SetModel(got3.Clone())
+        .Ok(true)
+    }
+
+    fn Restore(self) Result<VaultDataset, values.Fault> {
+        const got = NewVaultDataset(self.Keys().Writer()) else fault { return .Err(fault) }
+        const restored = got.Clone()
+        for incoming in values.FlagsOf([false, true]).Items() {
+            const got2 = self.Ledger().Saved(incoming) else fault { return .Err(fault) }
+            for record in got2.Items() {
+                const got3 = VaultSyncEnvelope(record) else fault { return .Err(fault) }
+                const got4 = self.Keys().Root(got3.Epoch()) else fault { return .Err(fault) }
+                const got5 = self.Ledger().ReopenSaved(record, got4, incoming) else fault { return .Err(fault) }
+                const done = restored.Merge(got5) else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        return .Ok(restored)
+    }
+
+    fn Candidate(self) Result<VaultDataset, values.Fault> {
+        const done = self.CheckScope() else fault { return .Err(fault) }
+        discard done
+        if self.Busy() {
+            return .Err(values.NewFault("GLib.IOError.BUSY", Tr("The browser dataset is syncing")))
+        }
+        const got = NewVaultDataset(self.Keys().Writer()) else fault { return .Err(fault) }
+        const copy = got.Clone()
+        const got2 = self.Model().Snapshot() else fault { return .Err(fault) }
+        const done2 = copy.Merge(got2) else fault { return .Err(fault) }
+        discard done2
+        return .Ok(copy)
+    }
+
+    fn Items(self) cells.List<VaultItem> {
+        return self.Model().Items()
+    }
+
+    fn GetItem(self, id String) VaultItem {
+        return self.Model().GetItem(id)
+    }
+
+    fn Create(self, kind String, payload jsondoc.Object) Result<String, values.Fault> {
+        const got = self.Candidate() else fault { return .Err(fault) }
+        const copy = got.Clone()
+        const got2 = copy.Create(kind, payload) else fault { return .Err(fault) }
+        const id = strings.Copy(got2)
+        const got3 = self.Keys().Root(self.Ledger().Epoch()) else fault { return .Err(fault) }
+        const got4 = copy.Snapshot() else fault { return .Err(fault) }
+        const got5 = self.Ledger().Stage(got3, self.Keys().Signing(), got4) else fault { return .Err(fault) }
+        self.SetModel(copy.Clone())
+        return .Ok(id)
+    }
+
+    fn Update(self, id String, kind String, payload jsondoc.Object) Result<bool, values.Fault> {
+        const got = self.Candidate() else fault { return .Err(fault) }
+        const copy = got.Clone()
+        const done = copy.Update(id, kind, payload) else fault { return .Err(fault) }
+        discard done
+        const got2 = self.Keys().Root(self.Ledger().Epoch()) else fault { return .Err(fault) }
+        const got3 = copy.Snapshot() else fault { return .Err(fault) }
+        const got4 = self.Ledger().Stage(got2, self.Keys().Signing(), got3) else fault { return .Err(fault) }
+        self.SetModel(copy.Clone())
+        .Ok(true)
+    }
+
+    fn Sync(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const done = self.CheckScope() else fault { return .Err(fault) }
+        discard done
+        if self.Busy() {
+            return .Err(values.NewFault("GLib.IOError.BUSY", Tr("The browser dataset is syncing")))
+        }
+        self.SetBusy(true)
+        var left Option<values.Fault> = .None
+        while true {
+            const got = VaultTransportOpen(self.Account(), self.Ledger(), self.Profile().IdValue(), values.JoinPath([self.Profile().DataDir(), "sync", self.Keys().Scope(), "spool"]), cancellable) else fault {
+                left = .Some(fault)
+                break
+            }
+            const transport = got.Clone()
+            const done2 = self.CheckScope() else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done2
+            const done3 = transport.Publish(cancellable) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done3
+            const done4 = self.CheckScope() else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done4
+            const got2 = self.Keys().Root(self.Ledger().Epoch()) else fault {
+                left = .Some(fault)
+                break
+            }
+            const got3 = transport.Receive(got2, cancellable) else fault {
+                left = .Some(fault)
+                break
+            }
+            const done5 = self.CheckScope() else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done5
+            if !cancellable.IsNull() {
+                const got4 = cancellable.Check() else fault {
+                    left = .Some(fault)
+                    break
+                }
+            }
+            const got4 = self.Restore() else fault {
+                left = .Some(fault)
+                break
+            }
+            const restored = got4.Clone()
+            const got5 = restored.Snapshot() else fault {
+                left = .Some(fault)
+                break
+            }
+            const got6 = self.Model().Snapshot() else fault {
+                left = .Some(fault)
+                break
+            }
+            if got5.Compare(got6) != 0 {
+                const got7 = self.Keys().Root(self.Ledger().Epoch()) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                const got8 = restored.Snapshot() else fault {
+                    left = .Some(fault)
+                    break
+                }
+                const got9 = self.Ledger().Stage(got7, self.Keys().Signing(), got8) else fault {
+                    left = .Some(fault)
+                    break
+                }
+            }
+            self.SetModel(restored.Clone())
+            const got7 = self.Ledger().Pending(true) else fault {
+                left = .Some(fault)
+                break
+            }
+            for record in got7.Items() {
+                const done6 = self.Ledger().Applied(record.IdValue()) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done6
+            }
+            if !left.IsNone() break
+            const done6 = transport.Publish(cancellable) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done6
+            const done7 = self.CheckScope() else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done7
+            break
+        }
+        self.SetBusy(false)
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Rotate(self, devices cells.Map<String, values.Octets>) Result<VaultRoster, values.Fault> {
+        const done = self.CheckScope() else fault { return .Err(fault) }
+        discard done
+        if self.Busy() {
+            return .Err(values.NewFault("GLib.IOError.BUSY", Tr("The browser dataset is syncing")))
+        }
+        if self.Keys().Authority().IsNull() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Only the enrolled administrator can change devices")))
+        }
+        const publicKey = VaultPublicKey(self.Keys().Signing())
+        if values.ValueOr<values.Octets>(devices.Get(self.Keys().Writer()), values.NoOctets()).IsNull() || values.ValueOr<values.Octets>(devices.Get(self.Keys().Writer()), values.NoOctets()).Compare(publicKey) != 0 {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("Rotation must retain this device's enrolled signing key")))
+        }
+        const got = self.Ledger().Roster() else fault { return .Err(fault) }
+        const previous = got.Clone()
+        if previous.Revision() == 9223372036854775807 {
+            return .Err(values.NewFault("GLib.IOError.NO_SPACE", Tr("The device roster revision is exhausted")))
+        }
+        const got2 = self.Restore() else fault { return .Err(fault) }
+        const restored = got2.Clone()
+        const got3 = restored.Snapshot() else fault { return .Err(fault) }
+        const snapshot = got3.Clone()
+        const epoch = values.NewUuid()
+        const root = VaultRandom(32)
+        const retired = cells.TextSet()
+        values.AddKeys(retired, previous.RetiredEpochs().Keys())
+        discard retired.Add(previous.Epoch())
+        const got4 = VaultRosterIssue(self.Keys().Authority(), self.Keys().Dataset(), epoch, self.Keys().Scope(), previous.Revision() + 1, devices, root, retired) else fault { return .Err(fault) }
+        const roster = got4.Clone()
+        self.SetBusy(true)
+        var left Option<values.Fault> = .None
+        while true {
+            const got5 = VaultKeysLoad(self.Account(), self.Profile(), true) else fault {
+                left = .Some(fault)
+                break
+            }
+            const saved = got5.Clone()
+            const done2 = saved.AddRoot(epoch, root) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done2
+            const done3 = saved.Save(self.Account(), self.Profile()) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done3
+            const done4 = self.CheckScope() else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done4
+            const got6 = self.Ledger().Rotate(roster, root, saved.Signing(), snapshot) else fault {
+                left = .Some(fault)
+                break
+            }
+            self.SetKeys(saved.Clone())
+            self.SetModel(restored.Clone())
+            const result = roster.Clone()
+            self.SetBusy(false)
+            return .Ok(result)
+        }
+        self.SetBusy(false)
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+}
+
+fn NoVaultSync() VaultSync { VaultSync { cell = cells.NullCell<vaultSyncData>() } }
+
+fn vaultSyncFields() vaultSyncData {
+
+    vaultSyncData {
+        account = .None
+        profile = NoProfile()
+        model = NoVaultDataset()
+        busy = false
+        ledger = NoVaultLedger()
+        keys = NoVaultKeys()
+    }
+}
+
+fn freshVaultSync() VaultSync {
+
+    VaultSync { cell = cells.NewCell(vaultSyncFields()) }
+}
+
+fn NewVaultSync(account sinty.Account, profile Profile, keys VaultKeys, ledger VaultLedger) Result<VaultSync, values.Fault> {
+    const made = freshVaultSync()
+    made.SetAccount(account)
+    made.SetProfile(profile.Clone())
+    made.SetKeys(keys.Clone())
+    made.SetLedger(ledger.Clone())
+    const done = made.CheckScope() else fault { return .Err(fault) }
+    discard done
+    const got = made.Restore() else fault { return .Err(fault) }
+    made.SetModel(got.Clone())
+    .Ok(made)
+}
+
+fn VaultSyncOpen(account sinty.Account, profile Profile, create bool, unlock bool) Result<VaultSync, values.Fault> {
+    var keys = NoVaultKeys()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = VaultKeysLoad(account, profile, unlock) else fault {
+            failure = .Some(fault)
+            break
+        }
+        keys = got.Clone()
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.IOError.NOT_FOUND") {
+                const e = raised.Clone()
+                if !create {
+                    return .Err(e.Clone())
+                }
+                const got = VaultKeysCreate(account, profile) else fault { return .Err(fault) }
+                keys = got.Clone()
+                const done = keys.AddRoot(values.NewUuid(), VaultRandom(32)) else fault { return .Err(fault) }
+                discard done
+                const done2 = keys.Save(account, profile) else fault { return .Err(fault) }
+                discard done2
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    const got = NewVaultLedger(values.JoinPath([profile.DataDir(), "sync", keys.Scope(), "journal.sqlite"]), keys.Dataset(), keys.Writer(), keys.Scope(), keys.Administrator()) else fault { return .Err(fault) }
+    const ledger = got.Clone()
+    if ledger.Epoch() == "" {
+        if !keys.Enrollment().IsNull() {
+            const done = ledger.InstallRoster(keys.Enrollment()) else fault { return .Err(fault) }
+            discard done
+        } else {
+            const epochs = keys.Epochs()
+            if keys.Authority().IsNull() || epochs.Size() != 1 {
+                return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The saved sync keys need device enrollment recovery")))
+            }
+            const devices = cells.TextMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+            devices.Set(keys.Writer(), VaultPublicKey(keys.Signing()))
+            const got2 = keys.Root(epochs.At(0)) else fault { return .Err(fault) }
+            const got3 = VaultRosterIssue(keys.Authority(), keys.Dataset(), epochs.At(0), keys.Scope(), 1, devices, got2, cells.NullSet<String>()) else fault { return .Err(fault) }
+            const done = ledger.InstallRoster(got3) else fault { return .Err(fault) }
+            discard done
+        }
+    }
+    const got2 = ledger.Roster() else fault { return .Err(fault) }
+    const roster = got2.Clone()
+    if values.ValueOr<values.Octets>(roster.Devices().Get(keys.Writer()), values.NoOctets()).IsNull() || values.ValueOr<values.Octets>(roster.Devices().Get(keys.Writer()), values.NoOctets()).Compare(VaultPublicKey(keys.Signing())) != 0 {
+        return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("This device has no active enrollment in the signed roster")))
+    }
+    const got3 = keys.Root(roster.Epoch()) else fault { return .Err(fault) }
+    const got4 = VaultRosterCommitment(keys.Dataset(), keys.Scope(), got3) else fault { return .Err(fault) }
+    if roster.RootCommitment() != got4 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The saved keys do not match the device roster")))
+    }
+    const got5 = NewVaultSync(account, profile, keys, ledger) else fault { return .Err(fault) }
+    return .Ok(got5.Clone())
+}
+
+fn VaultSyncEnvelope(record VaultRecord) Result<VaultEnvelope, values.Fault> {
+    if record.Bytes().Size() < 68 + VaultEnvelopeHeaderSize() + 16 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The saved browser snapshot is truncated")))
+    }
+    const got = VaultEnvelopeParse(record.Bytes().Slice(68, 68 + (record.Bytes().Size() - 68))) else fault { return .Err(fault) }
+    return .Ok(got.Clone())
+}

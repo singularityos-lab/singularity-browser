@@ -1,0 +1,101 @@
+package browser
+
+import sinty.jsondoc
+import sinty.values
+import std.text as strings
+
+/// Makes a folder for one test.
+fn testFolder() String {
+    const path = values.JoinPath([values.TemporaryDirectory(), "browser-test-" + values.NewUuid()])
+    discard values.MakeDirectories(path)
+    path
+}
+
+fn testPath(folder String, name String) String { values.JoinPath([strings.Copy(folder), strings.Copy(name)]) }
+
+fn fixturePath(name String) String { "tests/fixtures/" + name }
+
+fn fixtureText(name String) String {
+    const data = values.ReadFile(fixturePath(name)) else { return "" }
+    data.Text()
+}
+
+fn parsedObject(source String) jsondoc.Object {
+    const root = jsondoc.Parse(source) else { return jsondoc.NewObject() }
+    root.GetObject()
+}
+
+/// Writes a text and tells whether it is there.
+fn wroteText(path String, content String) bool {
+    match values.WriteFile(path, values.OctetsOfText(content)) {
+        Ok(_): true
+        Err(_): false
+    }
+}
+
+fn filled(size i32, value u8) values.Octets {
+    const made = values.NewOctets(0)
+    for _at in range(0, size, 1) { made.Add(value) }
+    made
+}
+
+fn hexOctets(source String) values.Octets {
+    const made = values.NewOctets(0)
+    var high = -1
+    for letter in values.OctetsOfText(source).Items() {
+        const digit = values.HexDigitValue(u32.From(letter))
+        if high < 0 {
+            high = digit
+        } else {
+            made.Add(values.ByteOfI32(high * 16 + digit))
+            high = -1
+        }
+    }
+    made
+}
+
+/// Copies the bytes with one bit of one byte changed.
+fn flipped(source values.Octets, at i32) values.Octets {
+    const made = source.Copy()
+    made.Set(at, made.At(at) ^ 1)
+    made
+}
+
+/// Tells the code of a failure, or nothing for a success.
+fn failure<T>(result Result<T, values.Fault>) String {
+    match result {
+        Ok(_): ""
+        Err(fault): strings.Copy(fault.Code)
+    }
+}
+
+fn failureText<T>(result Result<T, values.Fault>) String {
+    match result {
+        Ok(_): ""
+        Err(fault): strings.Copy(fault.Message)
+    }
+}
+
+fn octetsOr(result Result<values.Octets, values.Fault>) values.Octets {
+    match result {
+        Ok(data): data.Clone()
+        Err(_): values.NoOctets()
+    }
+}
+
+fn textOr(result Result<String, values.Fault>) String {
+    match result {
+        Ok(data): strings.Copy(data)
+        Err(fault): "failed: " + fault.Message
+    }
+}
+
+fn cborOr(result Result<CborValue, values.Fault>) CborValue {
+    match result {
+        Ok(data): data.Clone()
+        Err(_): NoCborValue()
+    }
+}
+
+fn invalidData() String { "GLib.IOError.INVALID_DATA" }
+fn permissionDenied() String { "GLib.IOError.PERMISSION_DENIED" }

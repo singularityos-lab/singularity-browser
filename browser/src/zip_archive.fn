@@ -1,0 +1,199 @@
+package browser
+
+import sinty.cells
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.text as strings
+
+struct zipArchiveData {
+    made bool
+}
+
+struct ZipArchive implements cells.Handle<ZipArchive> {
+    cell cells.Cell<zipArchiveData>
+
+    fn Clone(self) ZipArchive { ZipArchive { cell = self.cell.Clone() } }
+
+    fn Same(self, other ZipArchive) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoZipArchive() ZipArchive { ZipArchive { cell = cells.NullCell<zipArchiveData>() } }
+
+fn zipArchiveFields() zipArchiveData {
+
+    zipArchiveData {
+        made = true
+    }
+}
+
+fn freshZipArchive() ZipArchive {
+
+    ZipArchive { cell = cells.NewCell(zipArchiveFields()) }
+}
+
+fn NewZipArchive() ZipArchive {
+    const made = freshZipArchive()
+    made
+}
+
+fn ZipArchiveEndSignature() u32 { 0x06054b50 }
+
+fn ZipArchiveEntrySignature() u32 { 0x02014b50 }
+
+fn ZipArchiveLocalSignature() u32 { 0x04034b50 }
+
+fn ZipArchiveMaxEntries() u32 { 20000 }
+
+fn ZipArchiveMaxTotal() u64 { values.UlongOfI32(512 * 1024 * 1024) }
+
+fn ZipArchiveExtract(archive values.Octets, destination platform.File) Result<cells.List<String>, values.Fault> {
+    const data = archive.Clone()
+    const got = ZipArchiveFindEnd(data) else fault { return .Err(fault) }
+    const end = got
+    const entries = ZipArchiveReadU16(data, values.AddU64(end, 10))
+    const directorySize = ZipArchiveReadU32(data, values.AddU64(end, 12))
+    const directoryOffset = ZipArchiveReadU32(data, values.AddU64(end, 16))
+    if entries == 0xffff || directoryOffset == 0xffffffff {
+        return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.UNSUPPORTED", "Large archives are not supported"))
+    }
+    if entries > ZipArchiveMaxEntries() {
+        return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.TOO_LARGE", "The archive has too many files"))
+    }
+    if values.AddU64(u64.From(directoryOffset), u64.From(directorySize)) > end {
+        return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.INVALID", "The archive directory is damaged"))
+    }
+    const root = destination.GetPath()
+    var written = cells.Texts()
+    var total u64 = 0
+    var position = u64.From(directoryOffset)
+    var i u32 = 0
+    while i < entries {
+        if values.AddU64(position, 46) > end || ZipArchiveReadU32(data, position) != ZipArchiveEntrySignature() {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.INVALID", "The archive directory is damaged"))
+        }
+        const flags = ZipArchiveReadU16(data, values.AddU64(position, 8))
+        const method = ZipArchiveReadU16(data, values.AddU64(position, 10))
+        const compressed = ZipArchiveReadU32(data, values.AddU64(position, 20))
+        const size = ZipArchiveReadU32(data, values.AddU64(position, 24))
+        const nameLength = ZipArchiveReadU16(data, values.AddU64(position, 28))
+        const extraLength = ZipArchiveReadU16(data, values.AddU64(position, 30))
+        const commentLength = ZipArchiveReadU16(data, values.AddU64(position, 32))
+        const local = ZipArchiveReadU32(data, values.AddU64(position, 42))
+        if values.AddU64(values.AddU64(position, 46), u64.From(nameLength)) > end {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.INVALID", "The archive directory is damaged"))
+        }
+        const raw = values.TextFrom(data, values.IntOfU64(position) + 46)
+        const name = cells.Substring(raw, 0, values.IntOfU32(nameLength))
+        if values.UintOfI32(cells.Length(name)) != nameLength {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.INVALID", "The archive contains an unsafe path"))
+        }
+        position = values.AddU64(position, u64.From(values.AddU32(values.AddU32(values.AddU32(u32.From(46), nameLength), extraLength), commentLength)))
+        if (flags & 1) != 0 {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.UNSUPPORTED", "Encrypted archives are not supported"))
+        }
+        const relative = ZipArchiveSafePath(name)
+        if relative.IsNone() {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.INVALID", "The archive contains an unsafe path: " + name))
+        }
+        if strings.EndsWith(name, "/") {
+            discard values.MakeDirectories(values.JoinPath([cells.OrEmpty(root), cells.OrEmpty(relative)]))
+            i = values.AddU32(i, 1)
+            continue
+        }
+        total = values.AddU64(total, u64.From(size))
+        if total > ZipArchiveMaxTotal() {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.TOO_LARGE", "The archive is too large"))
+        }
+        if values.AddU64(u64.From(local), 30) > end || ZipArchiveReadU32(data, u64.From(local)) != ZipArchiveLocalSignature() {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.INVALID", "The archive entry " + name + " is damaged"))
+        }
+        const start = u64.From(values.AddU32(values.AddU32(values.AddU32(local, 30), ZipArchiveReadU16(data, u64.From(values.AddU32(local, 26)))), ZipArchiveReadU16(data, u64.From(values.AddU32(local, 28)))))
+        if values.AddU64(start, u64.From(compressed)) > end {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.INVALID", "The archive entry " + name + " is truncated"))
+        }
+        const payload = archive.Slice(values.IntOfU64(start), values.IntOfU64(values.AddU64(start, u64.From(compressed))))
+        var content = values.NoOctets()
+        if method == 0 {
+            content = payload.Clone()
+        } else {
+            if method == 8 {
+                const got2 = ZipArchiveInflate(payload, size) else fault { return .Err(fault) }
+                content = got2.Clone()
+            } else {
+                return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.UNSUPPORTED", "The archive uses an unsupported compression"))
+            }
+        }
+        if values.UintOfI32(content.Size()) != size {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.INVALID", "The archive entry " + name + " has the wrong size"))
+        }
+        const path = values.JoinPath([cells.OrEmpty(root), cells.OrEmpty(relative)])
+        discard values.MakeDirectories(values.DirectoryName(path))
+        const done = values.WriteFile(path, content) else fault { return .Err(fault) }
+        discard done
+        written.Add(cells.OrEmpty(relative))
+        i = values.AddU32(i, 1)
+    }
+    return .Ok(written.Copy())
+}
+
+fn ZipArchiveSafePath(name String) Option<String> {
+    const clean = values.Replaced(name, "\\", "/")
+    if strings.StartsWith(clean, "/") || clean == "" return .None
+    var parts = cells.Texts()
+    for part in cells.Split(clean, "/", 0).Items() {
+        if part == "" || part == "." continue
+        if part == ".." return .None
+        parts.Add(strings.Copy(part))
+    }
+    if parts.Size() == 0 return .None
+    return .Some(cells.Join("/", parts))
+}
+
+fn ZipArchiveInflate(payload values.Octets, size u32) Result<values.Octets, values.Fault> {
+    const decompressor = streams.ZipSettings { Format = streams.ZipFormat.Raw Level = -1 }
+    const input = streams.InputFromOctets(payload)
+    const stream = streams.InflateInput(input, decompressor.Format)
+    const output = streams.NewMemoryOutput()
+    const buffer = values.NewOctets(65536)
+    var read u64 = 0
+    var count i64 = 0
+    while true {
+        const got = stream.Read(buffer, streams.NoCancellable()) else fault { return .Err(fault) }
+        count = got
+        if !(count > 0) break
+        read = values.AddU64(read, values.UlongOfI64(count))
+        if read > u64.From(size) {
+            return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.INVALID", "An archive entry is larger than declared"))
+        }
+        const got2 = output.Write(buffer.Slice(0, values.IntOfI64(count)), streams.NoCancellable()) else fault { return .Err(fault) }
+    }
+    const got2 = output.Close(streams.NoCancellable()) else fault { return .Err(fault) }
+    return .Ok(output.StealData())
+}
+
+fn ZipArchiveFindEnd(data values.Octets) Result<u64, values.Fault> {
+    if data.Size() < 22 {
+        return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.INVALID", "The archive is empty"))
+    }
+    const lowest = values.UlongOfI32(data.Size() - 65557) if data.Size() > 65557 else 0
+    var i = values.UlongOfI32(data.Size() - 22)
+    while true {
+        if ZipArchiveReadU32(data, i) == ZipArchiveEndSignature() return .Ok(i)
+        if i == lowest break
+        i = values.SubU64(i, 1)
+    }
+    return .Err(values.NewFault("Singularity.Apps.Browser.ZipError.INVALID", "The archive has no directory"))
+}
+
+fn ZipArchiveReadU16(data values.Octets, offset u64) u32 {
+    return values.UintOfI32(i32.From(data.At(values.IntOfU64(offset))) | (i32.From(data.At(values.IntOfU64(values.AddU64(offset, 1)))) << 8))
+}
+
+fn ZipArchiveReadU32(data values.Octets, offset u64) u32 {
+    return values.UintOfI32((i32.From(data.At(values.IntOfU64(offset))) | (i32.From(data.At(values.IntOfU64(values.AddU64(offset, 1)))) << 8)) | (i32.From(data.At(values.IntOfU64(values.AddU64(offset, 2)))) << 16)) | (u32.From(data.At(values.IntOfU64(values.AddU64(offset, 3)))) << 24)
+}

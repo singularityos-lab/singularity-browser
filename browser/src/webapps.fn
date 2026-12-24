@@ -1,0 +1,526 @@
+package browser
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import sit
+import sit.gio
+import std.text as strings
+
+struct webAppInfoData {
+    id String
+    name String
+    url String
+    scope String
+    formFactors Option<String>
+}
+
+struct WebAppInfo implements cells.Handle<WebAppInfo> {
+    cell cells.Cell<webAppInfoData>
+
+    fn Clone(self) WebAppInfo { WebAppInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other WebAppInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data webAppInfoData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data webAppInfoData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data webAppInfoData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data webAppInfoData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Url(self) String { cells.Read(self.cell, fn(data webAppInfoData) String { strings.Copy(data.url) }) }
+
+    fn SetUrl(self, value String) void { self.cell.Edit(fn(&data webAppInfoData) void capture(value) { data.url = strings.Copy(value) }) }
+
+    fn Scope(self) String { cells.Read(self.cell, fn(data webAppInfoData) String { strings.Copy(data.scope) }) }
+
+    fn SetScope(self, value String) void { self.cell.Edit(fn(&data webAppInfoData) void capture(value) { data.scope = strings.Copy(value) }) }
+
+    fn FormFactors(self) Option<String> { cells.Read(self.cell, fn(data webAppInfoData) Option<String> { cells.CopyOption(data.formFactors) }) }
+
+    fn SetFormFactors(self, value Option<String>) void { self.cell.Edit(fn(&data webAppInfoData) void capture(value) { data.formFactors = cells.CopyOption(value) }) }
+
+    fn InScope(self, uri String) bool {
+        const site = AddressSiteKey(.Some(strings.Copy(uri)))
+        return site == self.Scope() || strings.EndsWith(site, "." + self.Scope()) || strings.EndsWith(self.Scope(), "." + site)
+    }
+
+    fn Dir(self) String {
+        return values.JoinPath([WebAppInfoRootDir(), self.IdValue()])
+    }
+
+    fn DesktopPath(self) String {
+        return values.JoinPath([values.UserDataDirectory(), "applications", self.IdValue() + ".desktop"])
+    }
+
+    fn Save(self, icon String) Result<bool, values.Fault> {
+        discard values.MakePrivateDirectories(self.Dir())
+        const file = platform.NewKeyFile()
+        file.SetString("Web App", "Name", self.Name())
+        file.SetString("Web App", "Url", self.Url())
+        file.SetString("Web App", "Scope", self.Scope())
+        if !self.FormFactors().IsNone() {
+            file.SetString("Web App", "FormFactors", cells.OrEmpty(self.FormFactors()))
+        }
+        const got = file.SaveToFile(values.JoinPath([self.Dir(), "app.ini"])) else fault { return .Err(fault) }
+        const exe = installedBrowser() else fault { return .Err(fault) }
+        const desktop = platform.NewKeyFile()
+        desktop.SetString("Desktop Entry", "Type", "Application")
+        desktop.SetString("Desktop Entry", "Name", self.Name())
+        desktop.SetString("Desktop Entry", "Comment", i18n.Fill1(Tr("Web app for %s"), self.Scope()))
+        desktop.SetString("Desktop Entry", "Exec", WebAppInfoExecQuote(exe) + " --webapp " + self.IdValue() + " %u")
+        desktop.SetString("Desktop Entry", "Icon", icon)
+        desktop.SetString("Desktop Entry", "StartupWMClass", self.IdValue())
+        desktop.SetString("Desktop Entry", "Categories", "Network;")
+        desktop.SetBoolean("Desktop Entry", "Terminal", false)
+        desktop.SetBoolean("Desktop Entry", "StartupNotify", true)
+        desktop.SetString("Desktop Entry", "X-Singularity-WebApp", self.IdValue())
+        if !self.FormFactors().IsNone() {
+            desktop.SetString("Desktop Entry", "X-Sinty-FormFactors", cells.OrEmpty(self.FormFactors()))
+        }
+        discard values.MakeDirectories(values.DirectoryName(self.DesktopPath()))
+        const got2 = desktop.SaveToFile(self.DesktopPath()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn AcceptLinks(self) void {
+        const desktop = platform.NewKeyFile()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = desktop.LoadFromFile(self.DesktopPath(), 1 | 2) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got2 = desktop.GetString("Desktop Entry", "Exec") else fault {
+                failure = .Some(fault)
+                break
+            }
+            const exec = strings.Copy(got2)
+            if strings.Contains(exec, "%u") || strings.Contains(exec, "%U") return
+            desktop.SetString("Desktop Entry", "Exec", exec + " %u")
+            const got3 = desktop.SaveToFile(self.DesktopPath()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+    }
+
+    fn Uninstall(self) void {
+        discard values.RemoveFile(self.DesktopPath())
+        discard values.RemoveFile(values.JoinPath([self.Dir(), "app.ini"]))
+        discard values.RemoveFile(values.JoinPath([self.Dir(), "icon.png"]))
+        discard values.RemoveFile(self.Dir())
+    }
+}
+
+fn NoWebAppInfo() WebAppInfo { WebAppInfo { cell = cells.NullCell<webAppInfoData>() } }
+
+fn webAppInfoFields() webAppInfoData {
+
+    webAppInfoData {
+        id = ""
+        name = ""
+        url = ""
+        scope = ""
+        formFactors = .None
+    }
+}
+
+fn freshWebAppInfo() WebAppInfo {
+
+    WebAppInfo { cell = cells.NewCell(webAppInfoFields()) }
+}
+
+fn NewWebAppInfo(id String, name String, url String) WebAppInfo {
+    const made = freshWebAppInfo()
+    made.SetIdValue(strings.Copy(id))
+    made.SetName(strings.Copy(name))
+    made.SetUrl(strings.Copy(url))
+    made.SetScope(AddressSiteKey(.Some(strings.Copy(url))))
+    made
+}
+
+fn WebAppInfoRootDir() String {
+    return values.JoinPath([values.UserDataDirectory(), "singularity", "browser", "webapps"])
+}
+
+fn WebAppInfoValidId(id String) bool {
+    if !strings.StartsWith(id, WebAppsPrefix()) || cells.Length(id) > 200 return false
+    for i in range(0, cells.Length(id), 1) {
+        const c = cells.ByteAt(id, i)
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c == 46) return false
+    }
+    return true
+}
+
+fn WebAppInfoLoad(id String) WebAppInfo {
+    if !WebAppInfoValidId(id) return NoWebAppInfo()
+    const file = platform.NewKeyFile()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = file.LoadFromFile(values.JoinPath([WebAppInfoRootDir(), strings.Copy(id), "app.ini"]), 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const got2 = file.GetString("Web App", "Name") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const got3 = file.GetString("Web App", "Url") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const info = NewWebAppInfo(id, got2, got3)
+        if file.HasKey("Web App", "Scope") {
+            const got4 = file.GetString("Web App", "Scope") else fault {
+                failure = .Some(fault)
+                break
+            }
+            info.SetScope(strings.Copy(got4))
+        }
+        if file.HasKey("Web App", "FormFactors") {
+            const got4 = file.GetString("Web App", "FormFactors") else fault {
+                failure = .Some(fault)
+                break
+            }
+            info.SetFormFactors(.Some(strings.Copy(got4)))
+        }
+        return info
+    }
+    match failure {
+        Some(e): {
+            return NoWebAppInfo()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn WebAppInfoExecQuote(arg String) String {
+    var plain = true
+    for i in range(0, cells.Length(arg), 1) {
+        const c = cells.ByteAt(arg, i)
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 47 || c == 46 || c == 45 || c == 95) {
+            plain = false
+        }
+    }
+    if plain return strings.Copy(arg)
+    return "\"" + values.Replaced(values.Replaced(values.Replaced(values.Replaced(arg, "\\", "\\\\"), "\"", "\\\""), "`", "\\`"), "$", "\\$") + "\""
+}
+
+struct webAppsData {
+    made bool
+}
+
+struct WebApps implements cells.Handle<WebApps> {
+    cell cells.Cell<webAppsData>
+
+    fn Clone(self) WebApps { WebApps { cell = self.cell.Clone() } }
+
+    fn Same(self, other WebApps) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoWebApps() WebApps { WebApps { cell = cells.NullCell<webAppsData>() } }
+
+fn webAppsFields() webAppsData {
+
+    webAppsData {
+        made = true
+    }
+}
+
+fn freshWebApps() WebApps {
+
+    WebApps { cell = cells.NewCell(webAppsFields()) }
+}
+
+fn NewWebApps() WebApps {
+    const made = freshWebApps()
+    made
+}
+
+fn WebAppsPrefix() String { "dev.sinty.browser.WebApp_" }
+
+fn WebAppsMakeId(url String) String {
+    const site = AddressSiteKey(.Some(strings.Copy(url)))
+    const clean = cells.NewWriter()
+    var i = 0
+    while i < cells.Length(site) && clean.Len() < 40 {
+        const c = cells.ByteAt(site, i)
+        clean.Append(values.ByteText(values.ByteOfU32(values.LowerChar(values.UintOfI8(values.SmallOfU8(c)))) if cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) else 95))
+        i += 1
+    }
+    const hash = cells.Substring(platform.ComputeForText(platform.ChecksumType.Sha256, url), 0, 6)
+    return WebAppsPrefix() + (clean.Text() if clean.Len() > 0 else "app") + "_" + hash
+}
+
+fn WebAppsBestIconUrl(html String, baseUri String) Option<String> {
+    const doc = xmldoc.ParseHtml(values.OctetsOfText(html).Text(), ((32 | 64) | 2048) | 1)
+    if doc.IsNull() return .None
+    var best Option<String> = .None
+    var bestSize = 0
+    WebAppsScanLinks(doc.Root(), &best, &bestSize)
+    if best.IsNone() return .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = appcore.ResolveUri(.Some(strings.Copy(baseUri)), cells.OrEmpty(best)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        return .Some(strings.Copy(got))
+    }
+    match failure {
+        Some(e): {
+            return .None
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn WebAppsScanLinks(node xmldoc.Node, &best Option<String>, &bestSize i32) void {
+    var n = node
+    while !n.IsNull() {
+        if n.Kind() != xmldoc.ElementNode() {
+            n = n.Next()
+            continue
+        }
+        if values.Down(n.Name()) == "link" {
+            const rel = values.Down(cells.Or(n.Prop("rel"), ""))
+            const href = n.Prop("href")
+            if !href.IsNone() && (strings.Contains(rel, "apple-touch-icon") || strings.Contains(rel, "icon")) {
+                var size = 180 if strings.Contains(rel, "apple-touch-icon") else 16
+                const sizes = cells.Or(n.Prop("sizes"), "")
+                if strings.Contains(sizes, "x") {
+                    size = numeric.MaxInt(size, numeric.ParseInt(cells.Split(sizes, "x", 0).At(0)))
+                }
+                if strings.EndsWith(values.Down(cells.OrEmpty(href)), ".svg") {
+                    size = numeric.MaxInt(size, 256)
+                }
+                if size > bestSize {
+                    bestSize = size
+                    best = cells.CopyOption(href)
+                }
+            }
+        }
+        if values.Down(n.Name()) != "body" {
+            WebAppsScanLinks(n.Children(), &best, &bestSize)
+        }
+        n = n.Next()
+    }
+}
+
+fn WebAppsInstallHeadless(id String, url String, name String, formFactors Option<String>, iconHint Option<String>) Result<bool, values.Fault> {
+    if !WebAppInfoValidId(id) {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "invalid web app id"))
+    }
+    const info = NewWebAppInfo(id, name, url)
+    info.SetFormFactors(cells.CopyOption(formFactors))
+    discard values.MakePrivateDirectories(info.Dir())
+    var iconName = "dev.sinty.browser"
+    const session = appcore.NewHttpSession()
+    session.SetTimeout(15)
+    session.SetUserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15")
+    var tries = cells.Texts()
+    if !iconHint.IsNone() && strings.StartsWith(cells.OrEmpty(iconHint), "https://") {
+        tries.Add(cells.OrEmpty(iconHint))
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const page = appcore.NewHttpMessage("GET", url)
+        const got = appcore.ReadBody(session, page, i64.From(4 * 1024 * 1024)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const body = got.Clone()
+        const copy = values.NewOctets(body.Size() + 1)
+        copy.Write(0, body, 0, body.Size())
+        const html = values.ValidText(copy.Text())
+        const baseUri = page.GetUri().ToString()
+        const iconUrl = WebAppsBestIconUrl(html, baseUri)
+        if !iconUrl.IsNone() {
+            tries.Add(cells.OrEmpty(iconUrl))
+        }
+        const got2 = appcore.ResolveUri(.Some(strings.Copy(baseUri)), "/apple-touch-icon.png") else fault {
+            failure = .Some(fault)
+            break
+        }
+        tries.Add(strings.Copy(got2))
+        const got3 = appcore.ResolveUri(.Some(strings.Copy(baseUri)), "/favicon.ico") else fault {
+            failure = .Some(fault)
+            break
+        }
+        tries.Add(strings.Copy(got3))
+        break
+    }
+    const png = values.JoinPath([info.Dir(), "icon.png"])
+    for candidate in tries.Items() {
+        if WebAppsSaveIcon(session, candidate, png) {
+            iconName = strings.Copy(png)
+            break
+        }
+    }
+    const done = info.Save(iconName) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn WebAppsSaveIcon(session appcore.HttpSession, uri String, png String) bool {
+    const message = appcore.NewHttpMessage("GET", uri)
+    const bytes = appcore.ReadBody(session, message, 8 * 1024 * 1024) else { return false }
+    if message.StatusCode() != 200 return false
+    const texture = sit.NewTextureFromBytes(bytes.ToBytes()) else { return false }
+    const saved = texture.GetWidth() >= 32 && texture.SaveToPng(png)
+    sit.ReleasePaintable(texture)
+    saved
+}
+
+fn WebAppsInstallDialog(parent BrowserWindow, tab BrowserTab) void {
+    if !StoreRecordable(.Some(tab.Uri())) return
+    const dialog = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    dialog.Window.SetTransientFor(parent.base().Window)
+    dialog.Window.SetTitle(Tr("Install as Web App"))
+    dialog.Window.SetDefaultSize(420, 0)
+    const box = sit.NewBox(sit.Orientation.Vertical, 16)
+    box.SetMarginTop(12)
+    box.SetMarginBottom(24)
+    box.SetMarginStart(24)
+    box.SetMarginEnd(24)
+    const icon = sit.NewImage()
+    icon.SetPixelSize(64)
+    icon.SetHalign(sit.Align.Center)
+    icon.AddCssClass("browser-webapp-icon")
+    if !tab.Favicon().IsNone() {
+        icon.SetFromPaintable(values.Must(tab.Favicon()))
+    } else {
+        icon.SetFromIconName("dev.sinty.browser")
+    }
+    box.Append(icon)
+    const note = sit.NewLabel(i18n.Fill1(Tr("The app opens %s in its own window, with its own dock icon and its own sign-ins."), AddressSiteKey(.Some(tab.Uri()))))
+    note.SetWrap(true)
+    note.SetMaxWidthChars(40)
+    note.SetJustify(sit.Justification.Center)
+    note.AddCssClass("dim-label")
+    box.Append(note)
+    const group = sinty.NewPreferencesGroup(Tr("App"))
+    const name = sinty.NewEntryRow(Tr("Name"), "")
+    var suggested = tab.DisplayTitle()
+    if cells.Length(suggested) > 40 {
+        suggested = cells.Substring(suggested, 0, cells.CharOffset(suggested, 40))
+    }
+    name.Entry.SetText(strings.Copy(suggested))
+    group.AddRow(name.AsWidget())
+    box.Append(group.AsWidget())
+    const buttons = sit.NewBox(sit.Orientation.Horizontal, 12)
+    buttons.SetHalign(sit.Align.End)
+    const cancel = dialog.AddCancelButton("")
+    buttons.Append(cancel)
+    const install = sit.NewButtonWithLabel(Tr("Install"))
+    install.AddCssClass("suggested-action")
+    buttons.Append(install)
+    box.Append(buttons)
+    dialog.Content.Append(box)
+    const hires = values.NewVar<Option<sit.Texture>>(.None, fn(value Option<sit.Texture>) Option<sit.Texture> { value })
+    const tab2 = tab.Clone()
+    const hires2 = hires.Clone()
+    fibers.Start(fn() void capture($tab2, $hires2, icon) {
+        const outcome = WebAppsFetchIcon(tab2)
+        hires2.Set(outcome)
+        if !hires2.Get().IsNone() {
+            icon.SetFromPaintable(values.Must(hires2.Get()))
+        }
+    })
+    const shownIcon = hires.Clone()
+    discard dialog.Window.OnDestroy(fn() void capture($shownIcon) {
+        const held = shownIcon.Get() else { return }
+        sit.ReleasePaintable(held)
+    })
+    const tab3 = tab.Clone()
+    const hires3 = hires.Clone()
+    const parent2 = parent.Clone()
+    discard install.OnClicked(fn() void capture(name, $tab3, $hires3, $parent2, dialog) {
+        var title = cells.Strip(name.Entry.GetText())
+        if title == "" {
+            title = AddressSiteKey(.Some(tab3.Uri()))
+        }
+        const info = NewWebAppInfo(WebAppsMakeId(tab3.Uri()), title, tab3.Uri())
+        var failure Option<values.Fault> = .None
+        while true {
+            discard values.MakePrivateDirectories(info.Dir())
+            var iconName = "dev.sinty.browser"
+            const found = hires3.Get()
+            const texture = found if !found.IsNone() else tab3.Favicon()
+            if !texture.IsNone() {
+                const png = values.JoinPath([info.Dir(), "icon.png"])
+                if values.Must(texture).SaveToPng(png) {
+                    iconName = strings.Copy(png)
+                }
+            }
+            const done = info.Save(iconName) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const toast = sinty.NewLiveToast(i18n.Fill1(Tr("%s installed"), title))
+            toast.SetButtonLabel(Tr("Open"))
+            const info2 = info.Clone()
+            discard toast.OnButtonClicked(fn() void capture($info2) {
+                BrowserAppLaunchWebapp(info2)
+            })
+            parent2.base().AddLiveToast(toast)
+            break
+        }
+        match failure {
+            Some(e): {
+                parent2.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(Tr("The web app could not be installed: %s"), e.Message)))
+            }
+            None: {}
+        }
+        dialog.CloseDialog()
+    })
+    dialog.OpenDialog()
+}
+
+fn WebAppsFetchIcon(tab BrowserTab) Option<sit.Texture> {
+    const page = tab.View() else { return .None }
+    const html = PageSource(page) else { return .None }
+    const address = WebAppsBestIconUrl(html, tab.Uri()) else { return .None }
+    const session = appcore.NewHttpSession()
+    session.SetTimeout(10)
+    const message = appcore.NewHttpMessage("GET", address)
+    const bytes = appcore.ReadBody(session, message, 8 * 1024 * 1024) else { return .None }
+    if message.StatusCode() != 200 return .None
+    const texture = sit.NewTextureFromBytes(bytes.ToBytes()) else { return .None }
+    if texture.GetWidth() < 48 {
+        sit.ReleasePaintable(texture)
+        return .None
+    }
+    .Some(texture)
+}
+
+/// Returns the browser to start for a web app: the installed one, or this program.
+fn installedBrowser() Result<String, values.Fault> {
+    const installed = gio.FindProgramInPath("singularity-browser")
+    if installed != "" return .Ok(installed)
+    match gio.FileReadLink("/proc/self/exe") {
+        Ok(program): .Ok(program)
+        Err(problem): .Err(values.NewFault("GLib.FileError", problem.Message))
+    }
+}

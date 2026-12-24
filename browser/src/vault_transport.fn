@@ -1,0 +1,272 @@
+package browser
+
+import sinty
+import sinty.cells
+import sinty.jsondoc
+import sinty.streams
+import sinty.platform
+import sinty.services
+import sinty.values
+import std.format
+import std.text as strings
+
+struct vaultTransportData {
+    drive SyncDrive
+    ledger VaultLedger
+    folder String
+    directory String
+    profile String
+}
+
+struct VaultTransport implements cells.Handle<VaultTransport> {
+    cell cells.Cell<vaultTransportData>
+
+    fn Clone(self) VaultTransport { VaultTransport { cell = self.cell.Clone() } }
+
+    fn Same(self, other VaultTransport) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Drive(self) SyncDrive { cells.Read(self.cell, fn(data vaultTransportData) SyncDrive { data.drive.Clone() }) }
+
+    fn SetDrive(self, value SyncDrive) void { self.cell.Edit(fn(&data vaultTransportData) void capture(value) { data.drive = value.Clone() }) }
+
+    fn Ledger(self) VaultLedger { cells.Read(self.cell, fn(data vaultTransportData) VaultLedger { data.ledger.Clone() }) }
+
+    fn SetLedger(self, value VaultLedger) void { self.cell.Edit(fn(&data vaultTransportData) void capture(value) { data.ledger = value.Clone() }) }
+
+    fn Folder(self) String { cells.Read(self.cell, fn(data vaultTransportData) String { strings.Copy(data.folder) }) }
+
+    fn SetFolder(self, value String) void { self.cell.Edit(fn(&data vaultTransportData) void capture(value) { data.folder = strings.Copy(value) }) }
+
+    fn Directory(self) String { cells.Read(self.cell, fn(data vaultTransportData) String { strings.Copy(data.directory) }) }
+
+    fn SetDirectory(self, value String) void { self.cell.Edit(fn(&data vaultTransportData) void capture(value) { data.directory = strings.Copy(value) }) }
+
+    fn Profile(self) String { cells.Read(self.cell, fn(data vaultTransportData) String { strings.Copy(data.profile) }) }
+
+    fn SetProfile(self, value String) void { self.cell.Edit(fn(&data vaultTransportData) void capture(value) { data.profile = strings.Copy(value) }) }
+
+    fn CheckScope(self) Result<bool, values.Fault> {
+        const account = self.Drive().Account()
+        if !account.Healthy() || !account.HasCapability(.Files) {
+            return .Err(values.NewFault("Singularity.Accounts.AccountsError.NEEDS_REAUTH", Tr("The sync account is disabled or needs sign-in")))
+        }
+        if VaultTransportScopeFor(account, self.Profile()) != self.Ledger().Scope() {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("The sync account or profile has changed")))
+        }
+        .Ok(true)
+    }
+
+    fn Read(self, entry services.CloudEntry, cancellable streams.Cancellable) Result<values.Octets, values.Fault> {
+        const checkedHere = self.CheckScope() else fault { return .Err(fault) }
+        discard checkedHere
+        const limit = VaultEnvelopeMaxSize() + 68
+        if entry.IsFolder || entry.Size > i64.From(limit) {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("Invalid encrypted record in account storage")))
+        }
+        const got = self.Drive().Download(entry, limit, Tr("The encrypted record is too large"), cancellable) else fault { return .Err(fault) }
+        const checkedAfter = self.CheckScope() else fault { return .Err(fault) }
+        discard checkedAfter
+        .Ok(got)
+    }
+
+    fn Spool(self, record VaultRecord, cancellable streams.Cancellable) Result<String, values.Fault> {
+        if values.MakePrivateDirectories(self.Directory()) != 0 {
+            return .Err(values.NewFault("GLib.IOError.FAILED", Tr("Couldn't create the encrypted upload directory")))
+        }
+        const path = values.JoinPath([self.Directory(), record.IdValue() + ".sbs"])
+        discard values.RemoveFile(path)
+        const written = WriteNewPrivateFile(path, record.Bytes(), cancellable) else fault { return .Err(fault) }
+        discard written
+        .Ok(path)
+    }
+
+    fn upload(self, record VaultRecord, name String, cancellable streams.Cancellable) Result<services.CloudEntry, values.Fault> {
+        const path = self.Spool(record, cancellable) else fault { return .Err(fault) }
+        const sent = self.sendSpooled(path, name, cancellable)
+        discard values.RemoveFile(path)
+        sent
+    }
+
+    fn sendSpooled(self, path String, name String, cancellable streams.Cancellable) Result<services.CloudEntry, values.Fault> {
+        const checked = self.CheckScope() else fault { return .Err(fault) }
+        discard checked
+        const sent = self.Drive().Upload(self.Folder(), name, path, cancellable) else fault { return .Err(fault) }
+        if sent.Name != name {
+            return .Err(values.NewFault("Singularity.Accounts.AccountsError.PROTOCOL", Tr("The account acknowledged another encrypted record")))
+        }
+        .Ok(sent)
+    }
+
+    fn publishRecord(self, record VaultRecord, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const checked = self.CheckScope() else fault { return .Err(fault) }
+        discard checked
+        const going = goingOn(cancellable) else fault { return .Err(fault) }
+        discard going
+        const name = record.IdValue() + ".sbs"
+        const entries = self.Drive().List(self.Folder(), cancellable) else fault { return .Err(fault) }
+        var existing Option<services.CloudEntry> = .None
+        for entry in entries.Items() {
+            if entry.Name != name continue
+            if existing.IsSome() {
+                return .Err(values.NewFault("Singularity.Accounts.AccountsError.CONFLICT", Tr("The account contains repeated encrypted records")))
+            }
+            existing = .Some(entry.Clone())
+        }
+        if existing.IsNone() {
+            const sent = self.upload(record, name, cancellable) else fault { return .Err(fault) }
+            existing = .Some(sent.Clone())
+        }
+        const stored = values.Must($existing)
+        const observed = self.Read(stored, cancellable) else fault { return .Err(fault) }
+        if observed.Compare(record.Bytes()) != 0 {
+            return .Err(values.NewFault("Singularity.Accounts.AccountsError.CONFLICT", Tr("The stored encrypted record differs from the pending record")))
+        }
+        const checkedAgain = self.CheckScope() else fault { return .Err(fault) }
+        discard checkedAgain
+        const still = goingOn(cancellable) else fault { return .Err(fault) }
+        discard still
+        self.Ledger().Acknowledge(record.IdValue(), stored.Id, observed)
+    }
+
+    fn Publish(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const checked = self.CheckScope() else fault { return .Err(fault) }
+        discard checked
+        const pending = self.Ledger().Pending(false) else fault { return .Err(fault) }
+        for record in pending.Items() {
+            const sent = self.publishRecord(record, cancellable) else fault { return .Err(fault) }
+            discard sent
+        }
+        .Ok(true)
+    }
+
+    fn receiveEntry(self, entry services.CloudEntry, root values.Octets, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const going = goingOn(cancellable) else fault { return .Err(fault) }
+        discard going
+        const wire = self.Read(entry, cancellable) else fault { return .Err(fault) }
+        if wire.Size() < 68 + VaultEnvelopeHeaderSize() + 16 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The stored encrypted record is truncated")))
+        }
+        const envelope = VaultEnvelopeParse(wire.Slice(68, wire.Size())) else fault { return .Err(fault) }
+        const record = envelope.Dataset() + "." + envelope.Epoch() + "." + envelope.Writer() + "." + values.PadZero(format.U64(envelope.Sequence()), 20)
+        if entry.Name != record + ".sbs" {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The encrypted record name does not match its authenticated identity")))
+        }
+        if envelope.Dataset() != self.Ledger().Dataset() || envelope.Scope() != self.Ledger().Scope() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", Tr("The encrypted record belongs to another dataset or account")))
+        }
+        const retired = self.Ledger().IsRetired(envelope.Epoch()) else fault { return .Err(fault) }
+        if retired return .Ok(false)
+        const known = self.Ledger().Received(record) else fault { return .Err(fault) }
+        if known return .Ok(false)
+        const checked = self.CheckScope() else fault { return .Err(fault) }
+        discard checked
+        const still = goingOn(cancellable) else fault { return .Err(fault) }
+        discard still
+        const taken = self.Ledger().Receive(wire, root) else fault { return .Err(fault) }
+        discard taken
+        .Ok(true)
+    }
+
+    fn Receive(self, root values.Octets, cancellable streams.Cancellable) Result<i32, values.Fault> {
+        const checked = self.CheckScope() else fault { return .Err(fault) }
+        discard checked
+        const entries = self.Drive().List(self.Folder(), cancellable) else fault { return .Err(fault) }
+        const records = SyncEntries()
+        const prefix = self.Ledger().Dataset() + "."
+        for entry in entries.Items() {
+            if !strings.StartsWith(entry.Name, prefix) || !strings.EndsWith(entry.Name, ".sbs") continue
+            records.Add(entry.Clone())
+        }
+        records.Sort(fn(left services.CloudEntry, right services.CloudEntry) i32 { strings.Compare(left.Name, right.Name) })
+        var received = 0
+        for entry in records.Items() {
+            const taken = self.receiveEntry(entry, root, cancellable) else fault { return .Err(fault) }
+            if taken { received += 1 }
+        }
+        .Ok(received)
+    }
+}
+
+fn NoVaultTransport() VaultTransport { VaultTransport { cell = cells.NullCell<vaultTransportData>() } }
+
+fn vaultTransportFields() vaultTransportData {
+
+    vaultTransportData {
+        drive = NoSyncDrive()
+        ledger = NoVaultLedger()
+        folder = ""
+        directory = ""
+        profile = ""
+    }
+}
+
+fn freshVaultTransport() VaultTransport {
+
+    VaultTransport { cell = cells.NewCell(vaultTransportFields()) }
+}
+
+fn goingOn(cancellable streams.Cancellable) Result<bool, values.Fault> {
+    if cancellable.IsNull() return .Ok(true)
+    cancellable.Check()
+}
+
+fn NewVaultTransport(drive SyncDrive, ledger VaultLedger, folder String, directory String, profile String) VaultTransport {
+    const made = freshVaultTransport()
+    made.SetDrive(drive)
+    made.SetLedger(ledger.Clone())
+    made.SetFolder(strings.Copy(folder))
+    made.SetDirectory(strings.Copy(directory))
+    made.SetProfile(strings.Copy(profile))
+    made
+}
+
+fn VaultTransportScopeFor(account sinty.Account, profile String) String {
+    const object = jsondoc.NewObject()
+    object.SetIntMember("format", 1)
+    object.SetStringMember("provider", account.Provider())
+    object.SetStringMember("identity", account.Identity())
+    object.SetStringMember("profile", profile)
+    const endpoint = cells.Or(account.GetEndpoint("webdav"), cells.Or(account.GetEndpoint("graph"), cells.Or(account.GetEndpoint("google-drive"), "")))
+    object.SetStringMember("endpoint", endpoint)
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    node.SetObject(object)
+    const generator = jsondoc.NewGenerator()
+    generator.SetRoot(node)
+    return platform.ComputeForText(platform.ChecksumType.Sha256, generator.ToData())
+}
+
+fn VaultTransportOpen(account sinty.Account, ledger VaultLedger, profile String, directory String, cancellable streams.Cancellable) Result<VaultTransport, values.Fault> {
+    if profile == "" || profile == "private" || VaultTransportScopeFor(account, profile) != ledger.Scope() {
+        return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", Tr("This profile cannot access the encrypted dataset")))
+    }
+    const drive = OpenSyncDrive(account, cancellable) else fault { return .Err(fault) }
+    if drive.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", Tr("This account has no application-data storage")))
+    }
+    const name = "browser-" + ledger.Dataset()
+    const entries = drive.List(drive.RootId(), cancellable) else fault { return .Err(fault) }
+    var found Option<services.CloudEntry> = .None
+    for entry in entries.Items() {
+        if entry.Name != name continue
+        if found.IsSome() || !entry.IsFolder {
+            return .Err(values.NewFault("Singularity.Accounts.AccountsError.CONFLICT", Tr("The encrypted dataset directory is ambiguous")))
+        }
+        found = .Some(entry.Clone())
+    }
+    if found.IsNone() {
+        const made = drive.CreateFolder(drive.RootId(), name, cancellable) else fault { return .Err(fault) }
+        found = .Some(made.Clone())
+    }
+    const folder = values.Must($found)
+    if !folder.IsFolder || folder.Name != name {
+        return .Err(values.NewFault("Singularity.Accounts.AccountsError.PROTOCOL", Tr("The account did not create the encrypted dataset directory")))
+    }
+    const transport = NewVaultTransport(drive, ledger, folder.Id, directory, profile)
+    const checked = transport.CheckScope() else fault { return .Err(fault) }
+    discard checked
+    .Ok(transport)
+}

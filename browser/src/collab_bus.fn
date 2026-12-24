@@ -1,0 +1,62 @@
+package browser
+
+import sinty
+import sinty.collab
+import sinty.values
+import std.text as strings
+
+fn pageCollabPath() String { "/dev/sinty/browser/Collab" }
+
+fn pageCollabInterface() String { "dev.sinty.Collab.Page1" }
+
+fn pageCollabXml() String {
+    "<node><interface name=\"dev.sinty.Collab.Page1\"><method name=\"Receive\"><arg type=\"s\" name=\"title\" direction=\"in\"/><arg type=\"s\" name=\"payload\" direction=\"in\"/><arg type=\"s\" name=\"from\" direction=\"in\"/></method><method name=\"Join\"><arg type=\"s\" name=\"session\" direction=\"in\"/><arg type=\"s\" name=\"title\" direction=\"in\"/><arg type=\"s\" name=\"snapshot\" direction=\"in\"/><arg type=\"s\" name=\"role\" direction=\"in\"/><arg type=\"s\" name=\"from\" direction=\"in\"/></method></interface></node>"
+}
+
+fn notWebPage() values.Fault { values.NewFault("GLib.IOError.INVALID_DATA", "not a web page") }
+
+fn receivePage(app BrowserApp, payload String) Result<bool, values.Fault> {
+    const shared = collab.SharedDecode(payload)
+    const url = "" if shared.IsNull() else shared.GetStringMemberWithDefault("url", "")
+    if !BrowseTogetherIsWeb(.Some(strings.Copy(url))) return .Err(notWebPage())
+    discard app.OpenSharedPage(url)
+    .Ok(true)
+}
+
+fn joinPage(app BrowserApp, session String, title String, snapshot String, from String) Result<bool, values.Fault> {
+    const probe = collab.NewDocument()
+    const whole = collab.SharedDecode(snapshot)
+    if !whole.IsNull() { probe.Load(whole.GetStringMemberWithDefault("page", "")) }
+    if !BrowseTogetherIsWeb(probe.Get("url")) return .Err(notWebPage())
+    const tab = app.OpenSharedPage("about:blank")
+    const together = BrowseTogetherJoin(tab, session, title, snapshot, from)
+    const window = app.WindowOf(tab)
+    if window.IsNull() {
+        tab.SetTogether(together)
+        return .Ok(true)
+    }
+    window.AttachTogether(tab, together)
+    .Ok(true)
+}
+
+/// Answers one call of the object that takes shared pages.
+fn AnswerPageCollab(app BrowserApp, call sinty.Call) void {
+    const method = strings.Copy(call.Invocation.Method)
+    const given = call.Parameters.Copy()
+    if method == "Receive" {
+        answerPage(call, receivePage(app, given.At(1).Text()))
+        return
+    }
+    if method == "Join" {
+        answerPage(call, joinPage(app, given.At(0).Text(), given.At(1).Text(), given.At(2).Text(), given.At(4).Text()))
+        return
+    }
+    call.Invocation.Fail(sinty.BusErrorUnknownMethod(), "Unknown method " + method)
+}
+
+fn answerPage(call sinty.Call, done Result<bool, values.Fault>) void {
+    match done {
+        Ok(_): call.Invocation.ReturnEmpty()
+        Err(fault): call.Invocation.Fail("org.gtk.GDBus.UnmappedGError.Quark._g_2dio_2derror_2dquark.Code35", fault.Message)
+    }
+}

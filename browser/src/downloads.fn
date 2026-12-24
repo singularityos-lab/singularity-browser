@@ -1,0 +1,393 @@
+package browser
+
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.platform
+import sinty.values
+import sinty.webview
+import sit
+import std.text as strings
+
+struct downloadItemData {
+    download Option<webview.WebDownload>
+    destination String
+    name String
+    progress f64
+    received i64
+    finished bool
+    failed bool
+    cancelled bool
+    error String
+    source String
+    storedId i64
+    remembered bool
+    earlier bool
+    noticeEvent cells.Signal<String>
+}
+
+struct DownloadItem implements cells.Handle<DownloadItem> {
+    cell cells.Cell<downloadItemData>
+
+    fn Clone(self) DownloadItem { DownloadItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other DownloadItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Download(self) Option<webview.WebDownload> { cells.Read(self.cell, fn(data downloadItemData) Option<webview.WebDownload> { data.download }) }
+
+    fn SetDownload(self, value Option<webview.WebDownload>) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.download = value }) }
+
+    fn Destination(self) String { cells.Read(self.cell, fn(data downloadItemData) String { strings.Copy(data.destination) }) }
+
+    fn SetDestination(self, value String) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.destination = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data downloadItemData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Progress(self) f64 { cells.Read(self.cell, fn(data downloadItemData) f64 { data.progress }) }
+
+    fn SetProgress(self, value f64) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.progress = value }) }
+
+    fn Received(self) i64 { cells.Read(self.cell, fn(data downloadItemData) i64 { data.received }) }
+
+    fn SetReceived(self, value i64) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.received = value }) }
+
+    fn Finished(self) bool { cells.Read(self.cell, fn(data downloadItemData) bool { data.finished }) }
+
+    fn SetFinished(self, value bool) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.finished = value }) }
+
+    fn Failed(self) bool { cells.Read(self.cell, fn(data downloadItemData) bool { data.failed }) }
+
+    fn SetFailed(self, value bool) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.failed = value }) }
+
+    fn Cancelled(self) bool { cells.Read(self.cell, fn(data downloadItemData) bool { data.cancelled }) }
+
+    fn SetCancelled(self, value bool) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.cancelled = value }) }
+
+    fn Error(self) String { cells.Read(self.cell, fn(data downloadItemData) String { strings.Copy(data.error) }) }
+
+    fn SetError(self, value String) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.error = strings.Copy(value) }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data downloadItemData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn StoredId(self) i64 { cells.Read(self.cell, fn(data downloadItemData) i64 { data.storedId }) }
+
+    fn SetStoredId(self, value i64) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.storedId = value }) }
+
+    fn Remembered(self) bool { cells.Read(self.cell, fn(data downloadItemData) bool { data.remembered }) }
+
+    fn SetRemembered(self, value bool) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.remembered = value }) }
+
+    fn Earlier(self) bool { cells.Read(self.cell, fn(data downloadItemData) bool { data.earlier }) }
+
+    fn SetEarlier(self, value bool) void { self.cell.Edit(fn(&data downloadItemData) void capture(value) { data.earlier = value }) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data downloadItemData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data downloadItemData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data downloadItemData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data downloadItemData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Missing(self) bool {
+        return self.Finished() && (self.Destination() == "" || !values.FileExists(self.Destination()))
+    }
+
+    fn Active(self) bool {
+        return !self.Finished() && !self.Failed()
+    }
+}
+
+fn NoDownloadItem() DownloadItem { DownloadItem { cell = cells.NullCell<downloadItemData>() } }
+
+fn downloadItemFields() downloadItemData {
+
+    downloadItemData {
+        download = .None
+        destination = ""
+        name = ""
+        progress = 0.0
+        received = 0
+        finished = false
+        failed = false
+        cancelled = false
+        error = ""
+        source = ""
+        storedId = 0
+        remembered = false
+        earlier = false
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshDownloadItem() DownloadItem {
+
+    DownloadItem { cell = cells.NewCell(downloadItemFields()) }
+}
+
+fn NewDownloadItem(download webview.WebDownload) DownloadItem {
+    const made = freshDownloadItem()
+    made.SetDownload(.Some(download))
+    made
+}
+
+fn NewDownloadItemStored(saved StoredDownload) DownloadItem {
+    const made = freshDownloadItem()
+    made.SetDownload(.None)
+    made.SetStoredId(saved.IdValue())
+    made.SetName(saved.Name())
+    made.SetDestination(saved.Destination())
+    made.SetSource(saved.Source())
+    made.SetReceived(saved.Size())
+    made.SetProgress(1.0)
+    made.SetError(saved.Error())
+    made.SetFinished(saved.State() == "done")
+    made.SetFailed(!made.Finished())
+    made.SetCancelled(saved.State() == "cancelled")
+    made.SetEarlier(true)
+    made
+}
+
+struct downloadsData {
+    items cells.List<DownloadItem>
+    store Store
+    startedEvent cells.Signal<DownloadItem>
+    completedEvent cells.Signal<DownloadItem>
+    changedEvent cells.Signal<bool>
+}
+
+struct Downloads implements cells.Handle<Downloads> {
+    cell cells.Cell<downloadsData>
+
+    fn Clone(self) Downloads { Downloads { cell = self.cell.Clone() } }
+
+    fn Same(self, other Downloads) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Items(self) cells.List<DownloadItem> { cells.Read(self.cell, fn(data downloadsData) cells.List<DownloadItem> { data.items.Clone() }) }
+
+    fn Store(self) Store { cells.Read(self.cell, fn(data downloadsData) Store { data.store.Clone() }) }
+
+    fn SetStore(self, value Store) void { self.cell.Edit(fn(&data downloadsData) void capture(value) { data.store = value.Clone() }) }
+
+    fn OnStarted(self, $handler fn(DownloadItem) void) u64 { cells.Read(self.cell, fn(data downloadsData) cells.Signal<DownloadItem> { data.startedEvent.Clone() }).Connect($handler) }
+
+    fn EmitStarted(self, item DownloadItem) void { cells.Read(self.cell, fn(data downloadsData) cells.Signal<DownloadItem> { data.startedEvent.Clone() }).Emit(item) }
+
+    fn ForgetStarted(self, id u64) void { cells.Read(self.cell, fn(data downloadsData) cells.Signal<DownloadItem> { data.startedEvent.Clone() }).Disconnect(id) }
+
+    fn OnCompleted(self, $handler fn(DownloadItem) void) u64 { cells.Read(self.cell, fn(data downloadsData) cells.Signal<DownloadItem> { data.completedEvent.Clone() }).Connect($handler) }
+
+    fn EmitCompleted(self, item DownloadItem) void { cells.Read(self.cell, fn(data downloadsData) cells.Signal<DownloadItem> { data.completedEvent.Clone() }).Emit(item) }
+
+    fn ForgetCompleted(self, id u64) void { cells.Read(self.cell, fn(data downloadsData) cells.Signal<DownloadItem> { data.completedEvent.Clone() }).Disconnect(id) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data downloadsData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data downloadsData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data downloadsData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data downloadsData) cells.Signal<DownloadItem> { data.startedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data downloadsData) cells.Signal<DownloadItem> { data.completedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data downloadsData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn SessionCount(self) i32 {
+        var count = 0
+        for item in self.Items().Items() {
+            if !item.Earlier() { count += 1 }
+        }
+        count
+    }
+
+    fn ActiveCount(self) i32 {
+        var count = 0
+        for item in self.Items().Items() {
+            if item.Active() { count += 1 }
+        }
+        count
+    }
+
+    fn OverallProgress(self) f64 {
+        var sum = 0.0
+        var count = 0
+        for item in self.Items().Items() {
+            if !item.Active() continue
+            sum += item.Progress()
+            count += 1
+        }
+        if count == 0 return 1.0
+        sum / f64.From(count)
+    }
+
+    fn Watch(self, session webview.WebSession, remember bool) void {
+        const owner = self.Clone()
+        discard session.OnDownload(fn(download webview.WebDownload, uri String, page u64) void capture($owner, remember) {
+            discard page
+            owner.Track(download, uri, remember)
+        })
+    }
+
+    fn Record(self, item DownloadItem, stateValue String) void {
+        if !item.Remembered() || self.Store().IsNull() || item.StoredId() != 0 || item.Name() == "" return
+        item.SetStoredId(self.Store().AddDownload(item.Name(), item.Destination(), item.Source(), item.Received(), stateValue, item.Error()))
+    }
+
+    fn Track(self, download webview.WebDownload, uri String, remember bool) void {
+        const item = NewDownloadItem(download)
+        item.SetRemembered(remember)
+        item.SetSource(uri)
+        const placed = item.Clone()
+        const placing = self.Clone()
+        discard download.OnDestination(fn(suggested String, mime String, total f64) bool capture($placed, $placing, download) {
+            discard mime
+            discard total
+            const path = UniquePath(DownloadsDir(), strings.Copy(suggested) if suggested != "" else "download")
+            placed.SetDestination(path)
+            placed.SetName(values.BaseName(path))
+            download.SetDestination(path, false)
+            placing.EmitChanged()
+            true
+        })
+        const created = item.Clone()
+        const creating = self.Clone()
+        discard download.OnCreated(fn(path String) void capture($created, $creating) {
+            created.SetDestination(path)
+            created.SetName(values.BaseName(path))
+            creating.EmitChanged()
+        })
+        const moving = item.Clone()
+        const showing = self.Clone()
+        discard download.OnProgress(fn(progress webview.WebDownloadProgress) void capture($moving, $showing) {
+            moving.SetProgress(progress.Fraction)
+            moving.SetReceived(values.LongOfF64(progress.Received))
+            showing.EmitChanged()
+        })
+        const ended = item.Clone()
+        const ending = self.Clone()
+        discard download.OnFinished(fn(path String, received f64) void capture($ended, $ending) {
+            discard path
+            if ended.Failed() return
+            ended.SetFinished(true)
+            ended.SetProgress(1.0)
+            ended.SetReceived(values.LongOfF64(received))
+            if ended.Destination() != "" {
+                discard values.Must(sit.RecentManagerGetDefault()).AddItem(platform.FileForPath(ended.Destination()).GetUri())
+            }
+            ending.Record(ended, "done")
+            ending.EmitCompleted(ended)
+            ending.EmitChanged()
+        })
+        const lost = item.Clone()
+        const losing = self.Clone()
+        discard download.OnFailed(fn(message String, cancelled bool) void capture($lost, $losing) {
+            lost.SetFailed(true)
+            lost.SetCancelled(cancelled)
+            lost.SetError(message)
+            if lost.Destination() != "" { discard values.RemoveFile(lost.Destination()) }
+            losing.Record(lost, "cancelled" if cancelled else "failed")
+            losing.EmitChanged()
+        })
+        self.Items().Insert(0, item.Clone())
+        self.EmitStarted(item)
+        self.EmitChanged()
+    }
+
+    fn Remove(self, item DownloadItem) void {
+        if !self.Store().IsNull() { self.Store().RemoveDownload(item.StoredId()) }
+        discard self.Items().Remove(item)
+        self.EmitChanged()
+    }
+
+    fn ClearFinished(self) void {
+        for item in self.Items().Copy().Items() {
+            if item.Active() continue
+            if !self.Store().IsNull() { self.Store().RemoveDownload(item.StoredId()) }
+            discard self.Items().Remove(item)
+        }
+        self.EmitChanged()
+    }
+}
+
+fn NoDownloads() Downloads { Downloads { cell = cells.NullCell<downloadsData>() } }
+
+fn downloadsFields() downloadsData {
+
+    downloadsData {
+        items = cells.Handles<DownloadItem>()
+        store = NoStore()
+        startedEvent = cells.NewSignal<DownloadItem>()
+        completedEvent = cells.NewSignal<DownloadItem>()
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshDownloads() Downloads {
+
+    Downloads { cell = cells.NewCell(downloadsFields()) }
+}
+
+fn NewDownloads(store Store) Downloads {
+    const made = freshDownloads()
+    made.SetStore(store.Clone())
+    if store.IsNull() return made
+    for saved in store.Downloads().Items() {
+        made.Items().Add(NewDownloadItemStored(saved))
+    }
+    made
+}
+
+fn DownloadsOpen(item DownloadItem) void {
+    if item.Destination() == "" return
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = appcore.LaunchUri(platform.FileForPath(item.Destination()).GetUri()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            values.Warn("Could not open " + item.Destination() + ": " + e.Message)
+        }
+        None: {}
+    }
+}
+
+fn DownloadsShowInFolder(item DownloadItem) void {
+    if item.Destination() == "" return
+    const file = platform.FileForPath(item.Destination())
+    fibers.Start(fn() void capture($file) {
+        const link = appcore.SessionLink() else { return }
+        const uris = cells.Texts()
+        uris.Add(file.GetUri())
+        const args = appcore.VariantTuple(appcore.VariantsOf([appcore.VariantStrv(uris), appcore.VariantString("")]))
+        const shown = link.Call("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1", "ShowItems", args, "", 5000)
+        match shown {
+            Ok(_): {}
+            Err(_): { discard appcore.LaunchUri(file.GetParent().GetUri()) }
+        }
+    })
+}

@@ -1,0 +1,52 @@
+package main
+
+import sinty.jsondoc
+
+fn serverForTests() BrowserMcp { NewBrowserMcp(NewWebDriverClient("http://127.0.0.1:1")) }
+
+fn answerTo(line String) jsondoc.Object {
+    const reply = serverForTests().Reply(line) else { return jsondoc.NewObject() }
+    const root = jsondoc.Parse(reply) else { return jsondoc.NewObject() }
+    root.GetObject()
+}
+
+test "it greets with the version the caller asked for" {
+    const result = answerTo("{\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}").GetObjectMember("result")
+    expect(result.GetStringMember("protocolVersion") == "2024-11-05")
+    expect(result.GetObjectMember("serverInfo").GetStringMember("name") == "singularity-browser")
+}
+
+test "it lists sixteen tools" {
+    const result = answerTo("{\"id\":2,\"method\":\"tools/list\"}").GetObjectMember("result")
+    expect(result.GetArrayMember("tools").GetLength() == 16)
+}
+
+test "an unknown method is refused" {
+    const problem = answerTo("{\"id\":3,\"method\":\"nothing\"}").GetObjectMember("error")
+    expect(problem.GetIntMember("code") == -32601)
+}
+
+test "notifications and broken lines get no answer" {
+    expect(serverForTests().Reply("{\"method\":\"ping\"}").IsNone())
+    expect(serverForTests().Reply("not json").IsNone())
+    expect(serverForTests().Reply("").IsNone())
+}
+
+test "a tool tells what went wrong" {
+    const result = answerTo("{\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"browser_click\",\"arguments\":{\"ref\":\"e9\"}}}").GetObjectMember("result")
+    expect(result.GetBooleanMember("isError"))
+    expect(result.GetArrayMember("content").GetObjectElement(0).GetStringMember("text") == "Unknown ref e9, take a new browser_snapshot")
+}
+
+test "keys have the characters of WebDriver" {
+    expect(KeyValue("Enter") == KeyValue("return"))
+    expect(KeyValue("space") == " ")
+    expect(KeyValue("a") == "a")
+    expect(KeyValue("Tab") != KeyValue("Escape"))
+}
+
+test "the size of a chunk is read" {
+    expect(hexSize("1a") == 26)
+    expect(hexSize("FF;name=value") == 255)
+    expect(hexSize("0") == 0)
+}
