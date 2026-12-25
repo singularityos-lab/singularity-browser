@@ -6,4 +6,4 @@ fcs strict
 target linux
 source src
 dependency browser 0.1.0 path ../browser
-dependency sinty.i18n 0.1.6 path ../../libsinty-own/repo/i18n
+dependency sinty.i18n ^0.1.7 registry foundation

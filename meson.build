@@ -225,6 +225,7 @@ else
 
   foreach program, built : foundation_programs
     if built == ''
+      run_command('foundation', 'package', 'prepare', meson.current_source_dir(), check: true)
       custom_target(program,
         output: program,
         command: [find_program('foundationc'), 'build', meson.current_source_dir() / program, '-o', '@OUTPUT@'],
