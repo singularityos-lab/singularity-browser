@@ -205,7 +205,7 @@ fn ProfileMemoryPressure() webview.WebMemoryLimits {
     const known = values.ReadFile("/proc/meminfo") else { return memoryLimits(0) }
     for line in cells.Split(known.Text(), "\n", 0).Items() {
         if strings.StartsWith(line, "MemTotal:") {
-            ramKb = values.ParseUlong(cells.Split(cells.Strip(cells.Substring(line, 9, -1)), " ", 0).At(0))
+            ramKb = values.ParseUlong(cells.Split(cells.Strip(cells.Substring(line, 9, -1)) + " ", " ", 2).At(0))
             break
         }
     }

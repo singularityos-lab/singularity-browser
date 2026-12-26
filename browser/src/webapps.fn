@@ -309,7 +309,7 @@ fn WebAppsScanLinks(node xmldoc.Node, &best Option<String>, &bestSize i32) void 
                 var size = 180 if strings.Contains(rel, "apple-touch-icon") else 16
                 const sizes = cells.Or(n.Prop("sizes"), "")
                 if strings.Contains(sizes, "x") {
-                    size = numeric.MaxInt(size, numeric.ParseInt(cells.Split(sizes, "x", 0).At(0)))
+                    size = numeric.MaxInt(size, numeric.ParseInt(cells.Substring(sizes, 0, cells.IndexOf(sizes, "x", 0))))
                 }
                 if strings.EndsWith(values.Down(cells.OrEmpty(href)), ".svg") {
                     size = numeric.MaxInt(size, 256)

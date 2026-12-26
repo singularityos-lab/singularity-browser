@@ -243,7 +243,7 @@ struct Extension implements cells.Handle<Extension> {
         if !locale.IsNone() {
             self.SetFallbackMessages(self.ReadMessages(cells.OrEmpty(locale)))
             for language in values.LanguageNames().Items() {
-                const candidate = cells.Split(language, ".", 0).At(0)
+                const candidate = cells.Substring(language, 0, cells.IndexOf(language, ".", 0))
                 self.SetMessages(self.ReadMessages(candidate))
                 if !self.Messages().IsNull() break
             }
