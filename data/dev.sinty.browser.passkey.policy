@@ -2,7 +2,7 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
-  <vendor>Singularity</vendor>
+  <vendor>Sinty</vendor>
   <action id="dev.sinty.browser.passkey">
     <description>Use a passkey</description>
     <message>Confirm it is you to use your passkey for $(site)</message>
