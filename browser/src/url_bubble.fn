@@ -10,6 +10,7 @@ import sinty.streams
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct urlBubbleActivated {
@@ -124,7 +125,7 @@ fn NewSuggestion(kind SuggestionKind, title String, subtitle String, uri String,
 }
 
 struct tabMatcherData {
-    run fn(String) cells.List<Suggestion>
+    run shared.Shared<fn(String) cells.List<Suggestion>>
 }
 
 struct TabMatcher implements cells.Handle<TabMatcher> {
@@ -138,14 +139,18 @@ struct TabMatcher implements cells.Handle<TabMatcher> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, query String) cells.List<Suggestion> { cells.Read(self.cell, fn(data tabMatcherData) cells.List<Suggestion> capture(query) { runTabMatcher(data.run, query) }) }
+    fn Call(self, query String) cells.List<Suggestion> {
+        const held = cells.Read(self.cell, fn(data tabMatcherData) shared.Shared<fn(String) cells.List<Suggestion>> { data.run.Clone() })
+        var given Option<cells.List<Suggestion>> = .None
+        held.With(fn(run fn(String) cells.List<Suggestion>) void capture(query, &given) { given = .Some(run(query)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoTabMatcher() TabMatcher { TabMatcher { cell = cells.NullCell<tabMatcherData>() } }
 
-fn NewTabMatcher($run fn(String) cells.List<Suggestion>) TabMatcher { TabMatcher { cell = cells.NewCell<tabMatcherData>(tabMatcherData { run = run }) } }
-
-fn runTabMatcher(call fn(String) cells.List<Suggestion>, query String) cells.List<Suggestion> { call(query) }
+fn NewTabMatcher($run fn(String) cells.List<Suggestion>) TabMatcher { TabMatcher { cell = cells.NewCell<tabMatcherData>(tabMatcherData { run = shared.New<fn(String) cells.List<Suggestion>>($run) }) } }
 
 struct urlBubbleData {
     securityIcon Option<sit.Image>

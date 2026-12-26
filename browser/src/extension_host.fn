@@ -4,10 +4,11 @@ import sinty.cells
 import sinty.jsondoc
 import sinty.values
 import sinty.webview
+import std.shared
 import std.text as strings
 
 struct extensionTabOpenerData {
-    run fn(String, bool) BrowserTab
+    run shared.Shared<fn(String, bool) BrowserTab>
 }
 
 struct ExtensionTabOpener implements cells.Handle<ExtensionTabOpener> {
@@ -21,14 +22,18 @@ struct ExtensionTabOpener implements cells.Handle<ExtensionTabOpener> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, uri String, active bool) BrowserTab { cells.Read(self.cell, fn(data extensionTabOpenerData) BrowserTab capture(uri, active) { runExtensionTabOpener(data.run, uri, active) }) }
+    fn Call(self, uri String, active bool) BrowserTab {
+        const held = cells.Read(self.cell, fn(data extensionTabOpenerData) shared.Shared<fn(String, bool) BrowserTab> { data.run.Clone() })
+        var given Option<BrowserTab> = .None
+        held.With(fn(run fn(String, bool) BrowserTab) void capture(uri, active, &given) { given = .Some(run(uri, active)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoExtensionTabOpener() ExtensionTabOpener { ExtensionTabOpener { cell = cells.NullCell<extensionTabOpenerData>() } }
 
-fn NewExtensionTabOpener($run fn(String, bool) BrowserTab) ExtensionTabOpener { ExtensionTabOpener { cell = cells.NewCell<extensionTabOpenerData>(extensionTabOpenerData { run = run }) } }
-
-fn runExtensionTabOpener(call fn(String, bool) BrowserTab, uri String, active bool) BrowserTab { call(uri, active) }
+fn NewExtensionTabOpener($run fn(String, bool) BrowserTab) ExtensionTabOpener { ExtensionTabOpener { cell = cells.NewCell<extensionTabOpenerData>(extensionTabOpenerData { run = shared.New<fn(String, bool) BrowserTab>($run) }) } }
 
 struct extensionHostData {
     manager ExtensionManager

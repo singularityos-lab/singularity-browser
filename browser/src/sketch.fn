@@ -10,10 +10,11 @@ import sinty.values
 import sit
 import sit.gio
 import std.format
+import std.shared
 import std.text as strings
 
 struct sketchActionData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct SketchAction implements cells.Handle<SketchAction> {
@@ -27,14 +28,15 @@ struct SketchAction implements cells.Handle<SketchAction> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data sketchActionData) void { runSketchAction(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data sketchActionData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoSketchAction() SketchAction { SketchAction { cell = cells.NullCell<sketchActionData>() } }
 
-fn NewSketchAction($run fn() void) SketchAction { SketchAction { cell = cells.NewCell<sketchActionData>(sketchActionData { run = run }) } }
-
-fn runSketchAction(call fn() void) void { call() }
+fn NewSketchAction($run fn() void) SketchAction { SketchAction { cell = cells.NewCell<sketchActionData>(sketchActionData { run = shared.New<fn() void>($run) }) } }
 
 struct sketchPointData {
     x f64

@@ -16,11 +16,12 @@ import sinty.values
 import sinty.webview
 import sit
 import std.format
+import std.shared
 import std.text as strings
 import texts
 
 struct tabCallbackData {
-    run fn(BrowserTab) void
+    run shared.Shared<fn(BrowserTab) void>
 }
 
 struct TabCallback implements cells.Handle<TabCallback> {
@@ -34,14 +35,15 @@ struct TabCallback implements cells.Handle<TabCallback> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, tab BrowserTab) void { self.cell.With(fn(data tabCallbackData) void capture(tab) { runTabCallback(data.run, tab) }) }
+    fn Call(self, tab BrowserTab) void {
+        const held = cells.Read(self.cell, fn(data tabCallbackData) shared.Shared<fn(BrowserTab) void> { data.run.Clone() })
+        held.With(fn(run fn(BrowserTab) void) void capture(tab) { run(tab) })
+    }
 }
 
 fn NoTabCallback() TabCallback { TabCallback { cell = cells.NullCell<tabCallbackData>() } }
 
-fn NewTabCallback($run fn(BrowserTab) void) TabCallback { TabCallback { cell = cells.NewCell<tabCallbackData>(tabCallbackData { run = run }) } }
-
-fn runTabCallback(call fn(BrowserTab) void, tab BrowserTab) void { call(tab) }
+fn NewTabCallback($run fn(BrowserTab) void) TabCallback { TabCallback { cell = cells.NewCell<tabCallbackData>(tabCallbackData { run = shared.New<fn(BrowserTab) void>($run) }) } }
 
 struct browserWindowData {
     app weakBrowserApp
