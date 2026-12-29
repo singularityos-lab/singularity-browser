@@ -1,7 +1,7 @@
 format foundation.lock/v1
 root singularity-browser 0.1.0
 target linux
-package browser 0.1.0 sha256:dd8e3b909ee9bace06b59f76d1ee7c5547a1ee0aaab7870f369548680fe08100 path ../browser
+package browser 0.1.0 sha256:c8439113e777b8e7297f123f4351b4168c9b19586832eea6fa7ae18ed4f20458 path ../browser
 package dbus 0.1.10 sha256:0d3fab2273915673edd26139225b0f9eec22e7cce4686ddf2e6e0129061bb418 registry foundation
 package dirwatch 0.1.1 sha256:328f2788933a3fd132e2ba1f668ab70f4ef3bf394652afbbde0ec46b57148b87 registry foundation
 package download 0.1.5 sha256:cbe158093005ad2f8c86e1e79f60b0252a39a3e54785763603fe708bb00589f0 registry foundation
