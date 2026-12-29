@@ -312,7 +312,7 @@ fn extensionManagerFields() extensionManagerData {
         disabled = cells.TextSet()
         http = appcore.NoHttpSession()
         root = ""
-        userAgent = "Singularity-Browser"
+        userAgent = "Sinty-Browser"
         changedEvent = cells.NewSignal<bool>()
     }
 }

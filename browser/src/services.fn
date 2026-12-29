@@ -211,7 +211,7 @@ fn NewServices(settings appcore.Settings, profileId String, automation bool) Ser
     made.SetMainProfile(NewProfile("automation" if automation else strings.Copy(profileId), false, made.Store(), settings, automation))
     made.Downloads().Watch(made.MainProfile().Session(), true)
     made.SetExtensionManager(NewExtensionManager(values.JoinPath([strings.Copy(dir), "extensions"])))
-    made.ExtensionManager().SetUserAgent("Singularity-Browser/" + Version())
+    made.ExtensionManager().SetUserAgent("Sinty-Browser/" + Version())
     made.SetExtensions(NewExtensionHost(made.ExtensionManager(), made.MainProfile()))
     made
 }

@@ -258,7 +258,7 @@ fn NewContentBlocker(settings appcore.Settings) ContentBlocker {
     made.SetFilterStore(webview.NewWebFilterStore(storeDir))
     made.SetHttp(appcore.NewHttpSession())
     made.Http().SetTimeout(60)
-    made.Http().SetUserAgent("Singularity-Browser/" + Version())
+    made.Http().SetUserAgent("Sinty-Browser/" + Version())
     const owner = made.Clone()
     discard settings.OnChanged("content-blocker", fn(key String) void capture($owner) {
         owner.EmitChanged()

@@ -31,7 +31,7 @@ struct Automation implements cells.Handle<Automation> {
 
     fn Started(self, session webview.WebAutomation) void {
         const parts = cells.Split(Version(), ".", 0)
-        session.SetApplication("Singularity Browser", versionPart(parts, 0), versionPart(parts, 1), versionPart(parts, 2))
+        session.SetApplication("Sinty Browser", versionPart(parts, 0), versionPart(parts, 1), versionPart(parts, 2))
         const owner = self.Clone()
         discard session.OnCreateView(fn() u64 capture($owner) { owner.CreateView().Page() })
     }

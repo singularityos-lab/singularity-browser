@@ -168,7 +168,7 @@ fn NewProfile(id String, ephemeral bool, store Store, settings appcore.Settings,
     })
     const web = made.WebSettings()
     for name in cells.TextsOf(["enable-media-stream", "enable-webrtc", "enable-smooth-scrolling", "javascript-can-open-windows-automatically", "enable-encrypted-media", "enable-webaudio"]).Items() { web.SetFlag(name, true) }
-    web.SetUserAgent("Singularity", Version())
+    web.SetUserAgent("Sinty", Version())
     web.SetFlag("enable-developer-extras", settings.GetBoolean("developer-tools"))
     const followed = settings.Clone()
     discard settings.OnChanged("developer-tools", fn(key String) void capture($followed, web) { web.SetFlag("enable-developer-extras", followed.GetBoolean(key)) })
