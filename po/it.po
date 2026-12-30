@@ -1,0 +1,2419 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-browser\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "%d Download, %d%%"
+msgid_plural "%d Downloads, %d%%"
+msgstr[0] "%d download, %d%%"
+msgstr[1] "%d download, %d%%"
+
+#, c-format
+msgid "%d bookmark imported"
+msgid_plural "%d bookmarks imported"
+msgstr[0] "%d segnalibro importato"
+msgstr[1] "%d segnalibri importati"
+
+#, c-format
+msgid "%d password imported"
+msgid_plural "%d passwords imported"
+msgstr[0] "%d password importata"
+msgstr[1] "%d password importate"
+
+#, c-format
+msgid "%d skipped"
+msgid_plural "%d skipped"
+msgstr[0] "%d saltato"
+msgstr[1] "%d saltati"
+
+#, c-format
+msgid "%s (Private)"
+msgstr "%s (Privata)"
+
+#, c-format
+msgid "%s installed"
+msgstr "%s installata"
+
+#, c-format
+msgid "%s is blocked by parental controls on this account."
+msgstr "%s è bloccato dal controllo genitori su questo account."
+
+#, c-format
+msgid "%s is browsing with you"
+msgstr "%s sta navigando con te"
+
+#, c-format
+msgid "%s presented a certificate that can't be trusted. Someone could be pretending to be this site to steal what you send it."
+msgstr "%s ha presentato un certificato non attendibile. Qualcuno potrebbe fingersi questo sito per rubare ciò che invii."
+
+#, c-format
+msgid "%s received"
+msgstr "%s ricevuti"
+
+#, c-format
+msgid "%s stopped browsing with you"
+msgstr "%s ha smesso di navigare con te"
+
+#, c-format
+msgid "%s tried to open a pop-up window."
+msgstr "%s ha provato ad aprire una finestra a comparsa."
+
+#, c-format
+msgid "%s wants to know your location."
+msgstr "%s vuole conoscere la tua posizione."
+
+#, c-format
+msgid "%s wants to show notifications."
+msgstr "%s vuole mostrare notifiche."
+
+#, c-format
+msgid "%s wants to use your camera and microphone."
+msgstr "%s vuole usare la fotocamera e il microfono."
+
+#, c-format
+msgid "%s wants to use your camera."
+msgstr "%s vuole usare la fotocamera."
+
+#, c-format
+msgid "%s wants to use your microphone."
+msgstr "%s vuole usare il microfono."
+
+#, c-format
+msgid "%s will let you sign in as %s without typing a password."
+msgstr "%s ti farà accedere come %s senza scrivere una password."
+
+#, c-format
+msgid "%s, done"
+msgstr "%s, completato"
+
+#, c-format
+msgid "%u match"
+msgid_plural "%u matches"
+msgstr[0] "%u risultato"
+msgstr[1] "%u risultati"
+
+msgid "A bookmark folder is missing"
+msgstr "Manca una cartella di segnalibri"
+
+msgid "A changed root key requires a new encryption epoch"
+msgstr "Una chiave radice cambiata richiede una nuova epoca di cifratura"
+
+msgid "A dataset change has conflicting contents"
+msgstr "Una modifica dell'archivio ha contenuti in conflitto"
+
+msgid "A dataset change was reused for another item"
+msgstr "Una modifica dell'archivio è stata riusata per un altro elemento"
+
+msgid "A new encryption epoch requires a new root key"
+msgstr "Una nuova epoca di cifratura richiede una nuova chiave radice"
+
+msgid "A paired device must not inherit the administrator private key"
+msgstr "Un dispositivo associato non deve ereditare la chiave privata dell'amministratore"
+
+msgid "A passkey for this account already exists"
+msgstr "Esiste già una passkey per questo account"
+
+msgid "A recovery or approval is already pending for this profile"
+msgstr "Un recupero o un'approvazione è già in sospeso per questo profilo"
+
+msgid "A retired encryption epoch cannot be reused"
+msgstr "Un'epoca di cifratura ritirata non si può riusare"
+
+msgid "A saved password is locked"
+msgstr "Una password salvata è bloccata"
+
+msgid "Accept Device Approval"
+msgstr "Accetta approvazione del dispositivo"
+
+msgid "Action"
+msgstr "Azione"
+
+msgid "Actual Size"
+msgstr "Dimensioni reali"
+
+msgid "Add"
+msgstr "Aggiungi"
+
+msgid "Add Extension"
+msgstr "Aggiungi estensione"
+
+msgid "Add Tab to New Group"
+msgstr "Aggiungi scheda a un nuovo gruppo"
+
+msgid "Add a Shared Note"
+msgstr "Aggiungi una nota condivisa"
+
+msgid "Add a Shared Note…"
+msgstr "Aggiungi una nota condivisa…"
+
+msgid "Add an enabled Google, Microsoft or Nextcloud account in Online Accounts first"
+msgstr "Aggiungi prima un account Google, Microsoft o Nextcloud attivo in Account online"
+
+msgid "Add an enabled sync account in Online Accounts first"
+msgstr "Aggiungi prima un account di sincronizzazione attivo in Account online"
+
+msgid "Add extensions from the Chrome Web Store."
+msgstr "Aggiungi estensioni dal Chrome Web Store."
+
+msgid "Add the Sketch to a Note"
+msgstr "Aggiungi il disegno a una nota"
+
+#, c-format
+msgid "Add to %s"
+msgstr "Aggiungi a %s"
+
+msgid "Add to Browser"
+msgstr "Aggiungi a Browser"
+
+msgid "Add to New Group"
+msgstr "Aggiungi a un nuovo gruppo"
+
+msgid "Add to a Note"
+msgstr "Aggiungi a una nota"
+
+#, c-format
+msgid "Add “%s”?"
+msgstr "Aggiungere “%s”?"
+
+msgid "Administrator Fingerprint"
+msgstr "Impronta dell'amministratore"
+
+#, c-format
+msgid "Administrator fingerprint: %s"
+msgstr "Impronta dell'amministratore: %s"
+
+msgid "Allow"
+msgstr "Consenti"
+
+msgid "Always Allow"
+msgstr "Consenti sempre"
+
+msgid "An existing device has no exchange key. Recover or re-enroll it before adding another device"
+msgstr "Un dispositivo esistente non ha una chiave di scambio. Recuperalo o registralo di nuovo prima di aggiungerne un altro"
+
+msgid "An old encryption epoch cannot be reused"
+msgstr "Una vecchia epoca di cifratura non si può riusare"
+
+msgid "App"
+msgstr "App"
+
+msgid "Approval Code"
+msgstr "Codice di approvazione"
+
+msgid "Approve a Device"
+msgstr "Approva un dispositivo"
+
+msgid "Arrow"
+msgstr "Freccia"
+
+msgid "Ask"
+msgstr "Chiedi"
+
+msgid "Authorized or prepared device keys cannot be replaced by a new request"
+msgstr "Le chiavi del dispositivo autorizzate o preparate non si possono sostituire con una nuova richiesta"
+
+msgid "Autoplay"
+msgstr "Riproduzione automatica"
+
+msgid "Back"
+msgstr "Indietro"
+
+msgid "Back to the Page"
+msgstr "Torna alla pagina"
+
+msgid "Block"
+msgstr "Blocca"
+
+msgid "Block ads and trackers"
+msgstr "Blocca pubblicità e tracciatori"
+
+msgid "Block content on any page"
+msgstr "Bloccare contenuti in qualsiasi pagina"
+
+msgid "Bluetooth is off. Turn it on to use a nearby phone."
+msgstr "Il Bluetooth è spento. Accendilo per usare un telefono vicino."
+
+msgid "Bold"
+msgstr "Grassetto"
+
+msgid "Bookmark Added"
+msgstr "Segnalibro aggiunto"
+
+msgid "Bookmark This Page"
+msgstr "Aggiungi questa pagina ai segnalibri"
+
+msgid "Bookmark This Page…"
+msgstr "Aggiungi questa pagina ai segnalibri…"
+
+#, c-format
+msgid "Bookmark, %s"
+msgstr "Segnalibro, %s"
+
+msgid "Bookmarks"
+msgstr "Segnalibri"
+
+msgid "Bookmarks Bar"
+msgstr "Barra dei segnalibri"
+
+msgid "Bookmarks Menu"
+msgstr "Menu dei segnalibri"
+
+msgid "Bookmarks Toolbar"
+msgstr "Barra dei segnalibri"
+
+msgid "Browse Together…"
+msgstr "Naviga insieme…"
+
+msgid "Browse the page together first"
+msgstr "Naviga prima la pagina insieme"
+
+msgid "Browse the web with tiles, tabs and bubbles that never cover the page."
+msgstr "Naviga sul web con riquadri, schede e bolle che non coprono mai la pagina."
+
+msgid "Browser"
+msgstr "Browser"
+
+msgid "Browser Data Synced"
+msgstr "Dati del browser sincronizzati"
+
+#, c-format
+msgid "Browser Device Request (%s)"
+msgstr "Richiesta del dispositivo del browser (%s)"
+
+msgid "Browser Passwords"
+msgstr "Password del browser"
+
+msgid "Browser Sync"
+msgstr "Sincronizzazione del browser"
+
+#, c-format
+msgid "Browser Sync (%s)"
+msgstr "Sincronizzazione del browser (%s)"
+
+msgid "Browser Sync Needs Attention"
+msgstr "La sincronizzazione del browser richiede attenzione"
+
+msgid "Browser data changed during approval. Keep the pending request and retry after syncing"
+msgstr "I dati del browser sono cambiati durante l'approvazione. Conserva la richiesta in sospeso e riprova dopo la sincronizzazione"
+
+msgid "Browser data changed during device approval"
+msgstr "I dati del browser sono cambiati durante l'approvazione del dispositivo"
+
+msgid "Browser data changed during sync. Sync again to keep those changes"
+msgstr "I dati del browser sono cambiati durante la sincronizzazione. Sincronizza di nuovo per conservare quelle modifiche"
+
+msgid "Browser is being controlled by automation"
+msgstr "Browser è controllato da un programma di automazione"
+
+msgid "Camera"
+msgstr "Fotocamera"
+
+msgid "Can't Confirm It Is You"
+msgstr "Impossibile confermare che sei tu"
+
+msgid "Can't Open This Page"
+msgstr "Impossibile aprire questa pagina"
+
+#, c-format
+msgid "Can't reach %s. Check the address and your connection."
+msgstr "Impossibile raggiungere %s. Controlla l'indirizzo e la connessione."
+
+msgid "Can't remove the retired encryption epoch policy"
+msgstr "Impossibile rimuovere la regola dell'epoca di cifratura ritirata"
+
+msgid "Can't sync this login"
+msgstr "Impossibile sincronizzare questo accesso"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Cancel Download"
+msgstr "Annulla download"
+
+msgid "Canceled"
+msgstr "Annullato"
+
+msgid "Cancelled"
+msgstr "Annullato"
+
+msgid "Certificate Not Trusted"
+msgstr "Certificato non attendibile"
+
+msgid "Change data you copy and paste"
+msgstr "Modificare i dati che copi e incolli"
+
+msgid "Change your privacy settings"
+msgstr "Modificare le impostazioni di privacy"
+
+msgid "Choose a Saved Login"
+msgstr "Scegli un accesso salvato"
+
+#, c-format
+msgid "Choose how to sign in to %s."
+msgstr "Scegli come accedere a %s."
+
+msgid "Chrome Web Store"
+msgstr "Chrome Web Store"
+
+msgid "Clear Finished"
+msgstr "Cancella completati"
+
+msgid "Clear History"
+msgstr "Cancella cronologia"
+
+msgid "Clear History?"
+msgstr "Cancellare la cronologia?"
+
+msgid "Clear History…"
+msgstr "Cancella cronologia…"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Close Group"
+msgstr "Chiudi gruppo"
+
+msgid "Close Other Tabs"
+msgstr "Chiudi le altre schede"
+
+msgid "Close Tab"
+msgstr "Chiudi scheda"
+
+msgid "Close Tile"
+msgstr "Chiudi riquadro"
+
+msgid "Close Window"
+msgstr "Chiudi finestra"
+
+#, c-format
+msgid "Code %s from %s, meant for %s"
+msgstr "Codice %s da %s, destinato a %s"
+
+msgid "Color"
+msgstr "Colore"
+
+msgid "Confirm on your phone…"
+msgstr "Conferma sul telefono…"
+
+msgid "Conflicting browser changes need a choice before they can be applied"
+msgstr "Modifiche in conflitto richiedono una scelta prima di essere applicate"
+
+msgid "Conflicting browser dataset item types"
+msgstr "Tipi in conflitto per un elemento dell'archivio del browser"
+
+msgid "Connecting to your phone…"
+msgstr "Connessione al telefono…"
+
+msgid "Connection Is Not Secure"
+msgstr "La connessione non è sicura"
+
+msgid "Connection Is Secure"
+msgstr "La connessione è sicura"
+
+msgid "Connection is not secure. Don't enter passwords or card details."
+msgstr "La connessione non è sicura. Non inserire password o dati della carta."
+
+msgid "Connection is secure. What you send stays private."
+msgstr "La connessione è sicura. Ciò che invii resta privato."
+
+msgid "Content Blocker"
+msgstr "Blocco dei contenuti"
+
+msgid "Continue"
+msgstr "Continua"
+
+msgid "Copy"
+msgstr "Copia"
+
+msgid "Copy Code"
+msgstr "Copia codice"
+
+msgid "Copy the Sketch"
+msgstr "Copia il disegno"
+
+msgid "Copy this request to your trusted administrator device using File > Sync Devices. Compare this fingerprint on both devices before approval. The request expires after one hour and can be used once."
+msgstr "Copia questa richiesta sul dispositivo amministratore fidato da File > Sincronizza dispositivi. Confronta questa impronta su entrambi i dispositivi prima di approvare. La richiesta scade dopo un'ora e si può usare una sola volta."
+
+msgid "Couldn't add the extension"
+msgstr "Impossibile aggiungere l'estensione"
+
+msgid "Couldn't apply the synced bookmarks"
+msgstr "Impossibile applicare i segnalibri sincronizzati"
+
+msgid "Couldn't create a fresh recovery epoch"
+msgstr "Impossibile creare una nuova epoca di recupero"
+
+msgid "Couldn't create the device code nonce"
+msgstr "Impossibile creare il numero unico del codice del dispositivo"
+
+msgid "Couldn't create the device setup directory"
+msgstr "Impossibile creare la cartella di configurazione del dispositivo"
+
+msgid "Couldn't create the encrypted dataset directory"
+msgstr "Impossibile creare la cartella dell'archivio cifrato"
+
+msgid "Couldn't create the encrypted upload directory"
+msgstr "Impossibile creare la cartella di caricamento cifrata"
+
+msgid "Couldn't create the new encryption root"
+msgstr "Impossibile creare la nuova radice di cifratura"
+
+msgid "Couldn't create the recovery key"
+msgstr "Impossibile creare la chiave di recupero"
+
+msgid "Couldn't create the sync administrator key"
+msgstr "Impossibile creare la chiave di sincronizzazione dell'amministratore"
+
+msgid "Couldn't create the sync device keys"
+msgstr "Impossibile creare le chiavi di sincronizzazione del dispositivo"
+
+msgid "Couldn't decrypt the device code"
+msgstr "Impossibile decifrare il codice del dispositivo"
+
+msgid "Couldn't download the extension"
+msgstr "Impossibile scaricare l'estensione"
+
+msgid "Couldn't encrypt the device keys"
+msgstr "Impossibile cifrare le chiavi del dispositivo"
+
+msgid "Couldn't encrypt the snapshot"
+msgstr "Impossibile cifrare la copia"
+
+msgid "Couldn't generate a secure nonce"
+msgstr "Impossibile generare un numero unico sicuro"
+
+msgid "Couldn't open the Firefox bookmarks."
+msgstr "Impossibile aprire i segnalibri di Firefox."
+
+msgid "Couldn't open the encrypted dataset journal"
+msgstr "Impossibile aprire il registro dell'archivio cifrato"
+
+msgid "Couldn't parse the browser dataset"
+msgstr "Impossibile interpretare l'archivio del browser"
+
+msgid "Couldn't parse the stored sync keys"
+msgstr "Impossibile interpretare le chiavi di sincronizzazione salvate"
+
+msgid "Couldn't read a saved password"
+msgstr "Impossibile leggere una password salvata"
+
+msgid "Couldn't read the bookmarks file."
+msgstr "Impossibile leggere il file dei segnalibri."
+
+msgid "Couldn't read the device code"
+msgstr "Impossibile leggere il codice del dispositivo"
+
+msgid "Couldn't read the device invitation"
+msgstr "Impossibile leggere l'invito del dispositivo"
+
+msgid "Couldn't read the device setup state"
+msgstr "Impossibile leggere lo stato della configurazione del dispositivo"
+
+msgid "Couldn't read the encrypted dataset history"
+msgstr "Impossibile leggere la cronologia dell'archivio cifrato"
+
+msgid "Couldn't read the encrypted outbox"
+msgstr "Impossibile leggere la coda di invio cifrata"
+
+msgid "Couldn't read the encrypted receive journal"
+msgstr "Impossibile leggere il registro di ricezione cifrato"
+
+msgid "Couldn't read the encrypted sequence"
+msgstr "Impossibile leggere la sequenza cifrata"
+
+msgid "Couldn't read the encryption epoch policy"
+msgstr "Impossibile leggere la regola dell'epoca di cifratura"
+
+msgid "Couldn't read the enrolled devices"
+msgstr "Impossibile leggere i dispositivi registrati"
+
+msgid "Couldn't remove the saved login"
+msgstr "Impossibile rimuovere l'accesso salvato"
+
+msgid "Couldn't save the device setup state"
+msgstr "Impossibile salvare lo stato della configurazione del dispositivo"
+
+msgid "Couldn't save the sketch"
+msgstr "Impossibile salvare il disegno"
+
+msgid "Couldn't save the synced sessions"
+msgstr "Impossibile salvare le sessioni sincronizzate"
+
+msgid "Couldn't sign the device code"
+msgstr "Impossibile firmare il codice del dispositivo"
+
+msgid "Couldn't sign the device roster"
+msgstr "Impossibile firmare l'elenco dei dispositivi"
+
+msgid "Couldn't sign the encrypted record"
+msgstr "Impossibile firmare il record cifrato"
+
+msgid "Create"
+msgstr "Crea"
+
+msgid "Create New Request"
+msgstr "Crea nuova richiesta"
+
+msgid "Create a New Dataset"
+msgstr "Crea un nuovo archivio"
+
+msgid "Create a Passkey?"
+msgstr "Creare una passkey?"
+
+msgid "Create a new request and compare its new fingerprint with your trusted device. Existing Browser data and the previous request keys are retained. An older approval cannot authorize this new request."
+msgstr "Crea una nuova richiesta e confronta la sua nuova impronta con il dispositivo fidato. I dati del browser e le chiavi della richiesta precedente vengono conservati. Un'approvazione più vecchia non può autorizzare questa nuova richiesta."
+
+msgid "Custom"
+msgstr "Personalizzato"
+
+msgid "Developer Tools"
+msgstr "Strumenti per sviluppatori"
+
+msgid "Device"
+msgstr "Dispositivo"
+
+#, c-format
+msgid "Device %s"
+msgstr "Dispositivo %s"
+
+msgid "Device Request"
+msgstr "Richiesta del dispositivo"
+
+msgid "Device Request Expired"
+msgstr "Richiesta del dispositivo scaduta"
+
+msgid "Device Setup Needs Attention"
+msgstr "La configurazione del dispositivo richiede attenzione"
+
+msgid "Device changes require a new encryption epoch and root key"
+msgstr "Le modifiche ai dispositivi richiedono una nuova epoca di cifratura e una nuova chiave radice"
+
+msgid "Device request renewal canceled"
+msgstr "Rinnovo della richiesta del dispositivo annullato"
+
+msgid "Device setup canceled"
+msgstr "Configurazione del dispositivo annullata"
+
+msgid "Done"
+msgstr "Fatto"
+
+msgid "Downloads"
+msgstr "Scaricati"
+
+msgid "Duplicate"
+msgstr "Duplica"
+
+msgid "Earlier"
+msgstr "Precedenti"
+
+msgid "Edit"
+msgstr "Modifica"
+
+msgid "Edit Bookmark"
+msgstr "Modifica segnalibro"
+
+msgid "Ellipse"
+msgstr "Ellisse"
+
+msgid "Empty Folder"
+msgstr "Cartella vuota"
+
+msgid "Encrypt this profile's history, bookmarks, saved logins and open tabs before sending them to your account. Keep this device's keyring to reopen the data."
+msgstr "Cifra cronologia, segnalibri, accessi salvati e schede aperte di questo profilo prima di inviarli al tuo account. Conserva il portachiavi di questo dispositivo per riaprire i dati."
+
+msgid "Encrypted Device Approval"
+msgstr "Approvazione cifrata del dispositivo"
+
+#, c-format
+msgid "Encrypted changes were acknowledged by your account. %d received changes were applied. Other devices require enrollment before they can decrypt this dataset."
+msgstr "Le modifiche cifrate sono state ricevute dal tuo account. Modifiche ricevute applicate: %d. Gli altri dispositivi vanno registrati prima di poter decifrare questi dati."
+
+#, c-format
+msgid "Encrypted journal: %s"
+msgstr "Registro cifrato: %s"
+
+msgid "Enrolled Browser Devices"
+msgstr "Dispositivi registrati per il browser"
+
+msgid "Enrolled Device"
+msgstr "Dispositivo registrato"
+
+msgid "Enter the PIN of your security key."
+msgstr "Inserisci il PIN della chiave di sicurezza."
+
+msgid "Eraser"
+msgstr "Gomma"
+
+msgid "Every page you visited is removed from History, suggestions and Top Sites. Bookmarks stay."
+msgstr "Tutte le pagine visitate vengono rimosse da Cronologia, suggerimenti e Siti principali. I segnalibri restano."
+
+msgid "Everyone browsing with you sees the selected text highlighted with your note."
+msgstr "Chi naviga con te vede il testo selezionato evidenziato con la tua nota."
+
+msgid "Extensions"
+msgstr "Estensioni"
+
+#, c-format
+msgid "Failed: %s"
+msgstr "Non riuscito: %s"
+
+msgid "File"
+msgstr "File"
+
+msgid "Fill"
+msgstr "Riempimento"
+
+msgid "Fill Saved Password"
+msgstr "Inserisci password salvata"
+
+msgid "Find Next"
+msgstr "Trova successivo"
+
+msgid "Find Previous"
+msgstr "Trova precedente"
+
+msgid "Find in Page"
+msgstr "Trova nella pagina"
+
+msgid "Find in Page…"
+msgstr "Trova nella pagina…"
+
+msgid "Fine"
+msgstr "Sottile"
+
+#, c-format
+msgid "Fingerprint: %s"
+msgstr "Impronta: %s"
+
+msgid "Follow"
+msgstr "Segui"
+
+msgid "Forward"
+msgstr "Avanti"
+
+#, c-format
+msgid "From %s"
+msgstr "Da %s"
+
+msgid "From a File…"
+msgstr "Da un file…"
+
+msgid "Full Screen"
+msgstr "Schermo intero"
+
+msgid "GNU General Public License, version 3 only"
+msgstr "GNU General Public License, solo versione 3"
+
+msgid "Go Back"
+msgstr "Torna indietro"
+
+msgid "Group"
+msgstr "Gruppo"
+
+#, c-format
+msgid "Group %d"
+msgstr "Gruppo %d"
+
+msgid "Group Color"
+msgstr "Colore del gruppo"
+
+msgid "Group Name"
+msgstr "Nome del gruppo"
+
+msgid "Heavy"
+msgstr "Spesso"
+
+msgid "Highlighter"
+msgstr "Evidenziatore"
+
+msgid "History"
+msgstr "Cronologia"
+
+msgid "Import Bookmarks"
+msgstr "Importa segnalibri"
+
+msgid "Import Bookmarks…"
+msgstr "Importa segnalibri…"
+
+msgid "Import Passwords"
+msgstr "Importa password"
+
+msgid "Import Passwords…"
+msgstr "Importa password…"
+
+#, c-format
+msgid "Imported from %s"
+msgstr "Importati da %s"
+
+msgid "Import…"
+msgstr "Importa…"
+
+msgid "Incomplete device roster"
+msgstr "Elenco dei dispositivi incompleto"
+
+msgid "Insert Your Security Key"
+msgstr "Inserisci la chiave di sicurezza"
+
+msgid "Inspect your enrolled devices, use an administrator to approve another device, or obtain your independent recovery key. Existing devices receive fresh roots only while they remain in the signed roster."
+msgstr "Controlla i dispositivi registrati, usa un amministratore per approvarne un altro o ottieni la chiave di recupero indipendente. I dispositivi esistenti ricevono nuove radici solo finché restano nell'elenco firmato."
+
+msgid "Install"
+msgstr "Installa"
+
+msgid "Install as Web App"
+msgstr "Installa come app web"
+
+msgid "Install as Web App…"
+msgstr "Installa come app web…"
+
+msgid "Installed Extensions"
+msgstr "Estensioni installate"
+
+msgid "Invalid approval exchange key"
+msgstr "Chiave di scambio dell'approvazione non valida"
+
+msgid "Invalid authenticated recovery capability"
+msgstr "Chiave di recupero autenticata non valida"
+
+msgid "Invalid browser dataset"
+msgstr "Archivio del browser non valido"
+
+msgid "Invalid browser dataset causal clock"
+msgstr "Orologio causale dell'archivio del browser non valido"
+
+msgid "Invalid browser dataset change"
+msgstr "Modifica dell'archivio del browser non valida"
+
+msgid "Invalid browser dataset change context"
+msgstr "Contesto di una modifica dell'archivio del browser non valido"
+
+msgid "Invalid browser dataset conflict count"
+msgstr "Numero di conflitti dell'archivio del browser non valido"
+
+msgid "Invalid browser dataset counter"
+msgstr "Contatore dell'archivio del browser non valido"
+
+msgid "Invalid browser dataset deletion"
+msgstr "Eliminazione dall'archivio del browser non valida"
+
+msgid "Invalid browser dataset device count"
+msgstr "Numero di dispositivi dell'archivio del browser non valido"
+
+msgid "Invalid browser dataset encoding"
+msgstr "Codifica dell'archivio del browser non valida"
+
+msgid "Invalid browser dataset item"
+msgstr "Elemento dell'archivio del browser non valido"
+
+msgid "Invalid browser dataset payload"
+msgstr "Contenuto dell'archivio del browser non valido"
+
+msgid "Invalid browser dataset size"
+msgstr "Dimensione dell'archivio del browser non valida"
+
+msgid "Invalid browser dataset text"
+msgstr "Testo dell'archivio del browser non valido"
+
+msgid "Invalid browser dataset version"
+msgstr "Versione dell'archivio del browser non valida"
+
+msgid "Invalid committed device setup state"
+msgstr "Stato confermato della configurazione del dispositivo non valido"
+
+msgid "Invalid dataset writer"
+msgstr "Autore dell'archivio non valido"
+
+msgid "Invalid device code"
+msgstr "Codice del dispositivo non valido"
+
+msgid "Invalid device code encoding"
+msgstr "Codifica del codice del dispositivo non valida"
+
+msgid "Invalid device code version"
+msgstr "Versione del codice del dispositivo non valida"
+
+msgid "Invalid device exchange identity"
+msgstr "Identità di scambio del dispositivo non valida"
+
+msgid "Invalid device exchange key"
+msgstr "Chiave di scambio del dispositivo non valida"
+
+msgid "Invalid device exchange keys"
+msgstr "Chiavi di scambio del dispositivo non valide"
+
+msgid "Invalid device roster"
+msgstr "Elenco dei dispositivi non valido"
+
+msgid "Invalid device roster encoding"
+msgstr "Codifica dell'elenco dei dispositivi non valida"
+
+msgid "Invalid device roster field"
+msgstr "Campo dell'elenco dei dispositivi non valido"
+
+msgid "Invalid device roster identity"
+msgstr "Identità dell'elenco dei dispositivi non valida"
+
+msgid "Invalid device roster version"
+msgstr "Versione dell'elenco dei dispositivi non valida"
+
+msgid "Invalid device update exchange key"
+msgstr "Chiave di scambio per l'aggiornamento del dispositivo non valida"
+
+msgid "Invalid encrypted dataset identity"
+msgstr "Identità dell'archivio cifrato non valida"
+
+msgid "Invalid encrypted record in account storage"
+msgstr "Record cifrato non valido nello spazio dell'account"
+
+msgid "Invalid encrypted sequence"
+msgstr "Sequenza cifrata non valida"
+
+msgid "Invalid encrypted snapshot identity"
+msgstr "Identità della copia cifrata non valida"
+
+msgid "Invalid encrypted snapshot metadata"
+msgstr "Metadati della copia cifrata non validi"
+
+msgid "Invalid encrypted snapshot sequence"
+msgstr "Sequenza della copia cifrata non valida"
+
+msgid "Invalid encrypted snapshot size"
+msgstr "Dimensione della copia cifrata non valida"
+
+msgid "Invalid encryption root"
+msgstr "Radice di cifratura non valida"
+
+msgid "Invalid enrolled device"
+msgstr "Dispositivo registrato non valido"
+
+msgid "Invalid enrolled device count"
+msgstr "Numero di dispositivi registrati non valido"
+
+msgid "Invalid enrolled device exchange key"
+msgstr "Chiave di scambio del dispositivo registrato non valida"
+
+msgid "Invalid merged browser dataset changes"
+msgstr "Modifiche unite dell'archivio del browser non valide"
+
+msgid "Invalid or repeated browser dataset item"
+msgstr "Elemento dell'archivio del browser non valido o ripetuto"
+
+msgid "Invalid or repeated dataset change identity"
+msgstr "Identità di una modifica dell'archivio non valida o ripetuta"
+
+msgid "Invalid or repeated enrolled device"
+msgstr "Dispositivo registrato non valido o ripetuto"
+
+msgid "Invalid or repeated retired encryption epoch"
+msgstr "Epoca di cifratura ritirata non valida o ripetuta"
+
+msgid "Invalid prepared encryption epoch"
+msgstr "Epoca di cifratura preparata non valida"
+
+msgid "Invalid recovery key"
+msgstr "Chiave di recupero non valida"
+
+msgid "Invalid requested exchange key"
+msgstr "Chiave di scambio richiesta non valida"
+
+msgid "Invalid requested signing key"
+msgstr "Chiave di firma richiesta non valida"
+
+msgid "Invalid retired encryption epoch"
+msgstr "Epoca di cifratura ritirata non valida"
+
+msgid "Invalid signed encrypted record"
+msgstr "Record cifrato firmato non valido"
+
+msgid "Invalid stored sync key encoding"
+msgstr "Codifica della chiave di sincronizzazione salvata non valida"
+
+msgid "Invalid stored sync key field"
+msgstr "Campo della chiave di sincronizzazione salvata non valido"
+
+msgid "Invalid stored sync key size"
+msgstr "Dimensione della chiave di sincronizzazione salvata non valida"
+
+msgid "Invalid stored sync keys"
+msgstr "Chiavi di sincronizzazione salvate non valide"
+
+msgid "Invalid sync root key"
+msgstr "Chiave radice di sincronizzazione non valida"
+
+#, c-format
+msgid "Invitation sent to %s"
+msgstr "Invito inviato a %s"
+
+msgid "It can:"
+msgstr "Può:"
+
+msgid "It needs no special permissions."
+msgstr "Non richiede permessi speciali."
+
+msgid "Keep Your Recovery Key"
+msgstr "Conserva la chiave di recupero"
+
+msgid "Keep this capability outside your account. Anyone with it can recover your Browser data and approve devices."
+msgstr "Conserva questa chiave fuori dall'account. Chi la possiede può recuperare i dati del browser e approvare dispositivi."
+
+msgid "Line"
+msgstr "Riga"
+
+msgid "Local Page"
+msgstr "Pagina locale"
+
+msgid "Local files and internal pages cannot be synced"
+msgstr "I file locali e le pagine interne non si possono sincronizzare"
+
+msgid "Location"
+msgstr "Posizione"
+
+msgid "Make Browser your default web browser to open links from other apps here."
+msgstr "Rendi Browser il browser predefinito per aprire qui i link delle altre app."
+
+msgid "Manage"
+msgstr "Gestisci"
+
+msgid "Manage your apps, extensions and themes"
+msgstr "Gestire app, estensioni e temi"
+
+msgid "Manage your downloads"
+msgstr "Gestire i download"
+
+msgid "Medium"
+msgstr "Medio"
+
+msgid "Microphone"
+msgstr "Microfono"
+
+msgid "Mobile Bookmarks"
+msgstr "Segnalibri mobili"
+
+msgid "Move Tile"
+msgstr "Sposta riquadro"
+
+msgid "Move Tile to New Window"
+msgstr "Sposta riquadro in una nuova finestra"
+
+msgid "Move to New Tile"
+msgstr "Sposta in un nuovo riquadro"
+
+msgid "Move to New Window"
+msgstr "Sposta in una nuova finestra"
+
+msgid "Moved or deleted"
+msgstr "Spostato o eliminato"
+
+msgid "Mute Tab"
+msgstr "Silenzia scheda"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Never for This Site"
+msgstr "Mai per questo sito"
+
+msgid "New Folder"
+msgstr "Nuova cartella"
+
+msgid "New Note"
+msgstr "Nuova nota"
+
+msgid "New Private Window"
+msgstr "Nuova finestra privata"
+
+msgid "New Tab"
+msgstr "Nuova scheda"
+
+msgid "New Tab in Group"
+msgstr "Nuova scheda nel gruppo"
+
+msgid "New Tab to the Right"
+msgstr "Nuova scheda a destra"
+
+msgid "New Tile"
+msgstr "Nuovo riquadro"
+
+msgid "New Window"
+msgstr "Nuova finestra"
+
+msgid "Next Match"
+msgstr "Risultato successivo"
+
+msgid "No Bookmarks"
+msgstr "Nessun segnalibro"
+
+msgid "No Downloads"
+msgstr "Nessun download"
+
+msgid "No Extensions"
+msgstr "Nessuna estensione"
+
+msgid "No History"
+msgstr "Nessuna cronologia"
+
+msgid "No Other Browsers Found"
+msgstr "Nessun altro browser trovato"
+
+msgid "No PIN was entered"
+msgstr "Nessun PIN inserito"
+
+msgid "No Results"
+msgstr "Nessun risultato"
+
+msgid "No bookmark matches your search."
+msgstr "Nessun segnalibro corrisponde alla ricerca."
+
+msgid "No matches"
+msgstr "Nessuna corrispondenza"
+
+msgid "No open or recently closed tab matches"
+msgstr "Nessuna scheda aperta o chiusa di recente corrisponde"
+
+msgid "No password field to fill on this page"
+msgstr "Nessun campo password da compilare in questa pagina"
+
+msgid "No phone answered"
+msgstr "Nessun telefono ha risposto"
+
+msgid "No security key"
+msgstr "Nessuna chiave di sicurezza"
+
+msgid "No tabs from another enrolled device are available"
+msgstr "Nessuna scheda disponibile da un altro dispositivo registrato"
+
+msgid "No username"
+msgstr "Nessun nome utente"
+
+msgid "No visited page matches your search."
+msgstr "Nessuna pagina visitata corrisponde alla ricerca."
+
+msgid "Not Now"
+msgstr "Non ora"
+
+msgid "Note (optional)"
+msgstr "Nota (facoltativa)"
+
+msgid "Notifications"
+msgstr "Notifiche"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Online Account"
+msgstr "Account online"
+
+msgid "Online Accounts is unavailable"
+msgstr "Account online non è disponibile"
+
+msgid "Only an expired device request can be renewed"
+msgstr "Si può rinnovare solo una richiesta del dispositivo scaduta"
+
+msgid "Only the administrator can approve a device"
+msgstr "Solo l'amministratore può approvare un dispositivo"
+
+msgid "Only the administrator can prepare recovery"
+msgstr "Solo l'amministratore può preparare il recupero"
+
+msgid "Only the administrator can retrieve a device approval"
+msgstr "Solo l'amministratore può recuperare l'approvazione di un dispositivo"
+
+msgid "Only the enrolled administrator can change devices"
+msgstr "Solo l'amministratore registrato può modificare i dispositivi"
+
+msgid "Open"
+msgstr "Apri"
+
+msgid "Open Address"
+msgstr "Apri indirizzo"
+
+msgid "Open It"
+msgstr "Aprila"
+
+msgid "Open Link in New Tab"
+msgstr "Apri link in una nuova scheda"
+
+msgid "Open Link in New Tile"
+msgstr "Apri link in un nuovo riquadro"
+
+msgid "Open Link in Private Window"
+msgstr "Apri link in una finestra privata"
+
+msgid "Open Synced Tabs"
+msgstr "Apri schede sincronizzate"
+
+msgid "Open Tabs"
+msgstr "Schede aperte"
+
+msgid "Open a web page to browse it together"
+msgstr "Apri una pagina web per navigarla insieme"
+
+msgid "Open in Browser"
+msgstr "Apri nel browser"
+
+msgid "Open this device's saved web tabs in new windows. Local files and private tabs are excluded."
+msgstr "Apre in nuove finestre le schede web salvate di questo dispositivo. I file locali e le schede private sono esclusi."
+
+msgid "Options"
+msgstr "Opzioni"
+
+msgid "Other Bookmarks"
+msgstr "Altri segnalibri"
+
+msgid "PNG Image"
+msgstr "Immagine PNG"
+
+msgid "Page Sketch"
+msgstr "Disegno della pagina"
+
+msgid "Page no longer shared"
+msgstr "Pagina non più condivisa"
+
+msgid "Pages you open in this window leave no history, cookies or site data once you close it."
+msgstr "Le pagine aperte in questa finestra non lasciano cronologia, cookie o dati dei siti dopo la chiusura."
+
+msgid "Pair with an Existing Device"
+msgstr "Associa a un dispositivo esistente"
+
+msgid "Passkey"
+msgstr "Passkey"
+
+msgid "Passkey Already Saved"
+msgstr "Passkey già salvata"
+
+#, c-format
+msgid "Passkey for %s (%s)"
+msgstr "Passkey per %s (%s)"
+
+msgid "Passkeys are not available here"
+msgstr "Le passkey non sono disponibili qui"
+
+msgid "Passkeys are not available in a private window"
+msgstr "Le passkey non sono disponibili in una finestra privata"
+
+msgid "Passkeys need a secure connection"
+msgstr "Le passkey richiedono una connessione sicura"
+
+msgid "Password Exports (CSV)"
+msgstr "Password esportate (CSV)"
+
+msgid "Password or fingerprint prompt failed. Reinstall the browser and try again."
+msgstr "La richiesta di password o impronta non è riuscita. Reinstalla il browser e riprova."
+
+msgid "Password unlock was canceled"
+msgstr "Sblocco delle password annullato"
+
+msgid "Paste the encrypted approval and the administrator fingerprint shown on your trusted device. Verify the fingerprint independently before accepting. The account cannot supply this trust for you."
+msgstr "Incolla l'approvazione cifrata e l'impronta dell'amministratore mostrata sul dispositivo fidato. Verifica l'impronta per altra via prima di accettare. L'account non può garantire questa fiducia al posto tuo."
+
+msgid "Pen"
+msgstr "Penna"
+
+msgid "Permissions"
+msgstr "Autorizzazioni"
+
+msgid "Phone or Tablet"
+msgstr "Telefono o tablet"
+
+msgid "Pin Tab"
+msgstr "Fissa scheda"
+
+msgid "Plug in your security key, then try again."
+msgstr "Collega la chiave di sicurezza, poi riprova."
+
+msgid "Pop-up Windows"
+msgstr "Finestre a comparsa"
+
+msgid "Preparing download"
+msgstr "Preparazione del download"
+
+msgid "Press Ctrl+D on any page to keep it here, or import the bookmarks of another browser."
+msgstr "Premi Ctrl+D in qualsiasi pagina per conservarla qui, o importa i segnalibri di un altro browser."
+
+msgid "Press Esc to leave reading mode"
+msgstr "Premi Esc per uscire dalla modalità lettura"
+
+#, c-format
+msgid "Previous Browser Device Request (%s)"
+msgstr "Richiesta precedente del dispositivo del browser (%s)"
+
+msgid "Previous Match"
+msgstr "Risultato precedente"
+
+msgid "Print…"
+msgstr "Stampa…"
+
+msgid "Private Browsing"
+msgstr "Navigazione privata"
+
+msgid "Private Tab"
+msgstr "Scheda privata"
+
+msgid "Private browsing cannot access sync keys"
+msgstr "La navigazione privata non può accedere alle chiavi di sincronizzazione"
+
+msgid "Private browsing cannot export passwords"
+msgstr "La navigazione privata non può esportare le password"
+
+msgid "Private browsing cannot sync"
+msgstr "La navigazione privata non può sincronizzare"
+
+msgid "Quit"
+msgstr "Esci"
+
+msgid "Quote"
+msgstr "Citazione"
+
+msgid "Read and change all your data on all websites"
+msgstr "Leggere e modificare tutti i tuoi dati su tutti i siti web"
+
+msgid "Read and change your bookmarks"
+msgstr "Leggere e modificare i segnalibri"
+
+msgid "Read and change your browsing history"
+msgstr "Leggere e modificare la cronologia di navigazione"
+
+#, c-format
+msgid "Read and change your data on %s"
+msgstr "Leggere e modificare i tuoi dati su %s"
+
+msgid "Read data you copy and paste"
+msgstr "Leggere i dati che copi e incolli"
+
+msgid "Read the request fingerprint on the new device and compare it independently before authorizing. Approval rotates the root and publishes a complete snapshot for enrolled devices."
+msgstr "Leggi l'impronta della richiesta sul nuovo dispositivo e confrontala per altra via prima di autorizzare. L'approvazione cambia la radice e pubblica una copia completa per i dispositivi registrati."
+
+msgid "Read your browsing history"
+msgstr "Leggere la cronologia di navigazione"
+
+msgid "Reader View"
+msgstr "Vista lettura"
+
+msgid "Reading Mode"
+msgstr "Modalità lettura"
+
+msgid "Recently Closed"
+msgstr "Chiuse di recente"
+
+#, c-format
+msgid "Recently closed, %s"
+msgstr "Chiuse di recente, %s"
+
+msgid "Recover Browser Data"
+msgstr "Recupera i dati del browser"
+
+msgid "Recovery Key"
+msgstr "Chiave di recupero"
+
+msgid "Recovery contains repeated prepared snapshots"
+msgstr "Il recupero contiene copie preparate ripetute"
+
+msgid "Recovery state changed. Keep this profile's pending keys and obtain the current recovery capability"
+msgstr "Lo stato di recupero è cambiato. Conserva le chiavi in sospeso di questo profilo e ottieni la chiave di recupero attuale"
+
+msgid "Rectangle"
+msgstr "Rettangolo"
+
+msgid "Redo"
+msgstr "Ripeti"
+
+msgid "Reload"
+msgstr "Ricarica"
+
+msgid "Remove"
+msgstr "Rimuovi"
+
+msgid "Remove Bookmark"
+msgstr "Rimuovi segnalibro"
+
+msgid "Remove Folder"
+msgstr "Rimuovi cartella"
+
+msgid "Remove Shared Note"
+msgstr "Rimuovi nota condivisa"
+
+msgid "Remove Web App"
+msgstr "Rimuovi app web"
+
+msgid "Remove from Group"
+msgstr "Rimuovi dal gruppo"
+
+msgid "Remove from History"
+msgstr "Rimuovi dalla cronologia"
+
+msgid "Remove from List"
+msgstr "Rimuovi dall'elenco"
+
+msgid "Rename Group"
+msgstr "Rinomina gruppo"
+
+msgid "Reopen Closed Tab"
+msgstr "Riapri scheda chiusa"
+
+msgid "Request Device Approval"
+msgstr "Richiedi approvazione del dispositivo"
+
+msgid "Request Fingerprint"
+msgstr "Impronta della richiesta"
+
+msgid "Reset Zoom"
+msgstr "Reimposta zoom"
+
+msgid "Results"
+msgstr "Risultati"
+
+msgid "Retrieve a Previous Approval"
+msgstr "Recupera un'approvazione precedente"
+
+msgid "Return this encrypted approval to the requesting device. Verify this administrator fingerprint there before accepting."
+msgstr "Riporta questa approvazione cifrata al dispositivo che l'ha richiesta. Verifica lì questa impronta dell'amministratore prima di accettare."
+
+msgid "Rotation must retain this device's enrolled signing key"
+msgstr "Il cambio di chiave deve conservare la chiave di firma registrata di questo dispositivo"
+
+msgid "Rotation must retire the previous encryption epoch"
+msgstr "Il cambio di chiave deve ritirare l'epoca di cifratura precedente"
+
+msgid "Rotation requires a new encryption epoch"
+msgstr "Il cambio di chiave richiede una nuova epoca di cifratura"
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "Save On"
+msgstr "Salva su"
+
+msgid "Save Page Sketch"
+msgstr "Salva disegno della pagina"
+
+msgid "Save a Passkey on Your Phone"
+msgstr "Salva una passkey sul telefono"
+
+msgid "Save the Sketch as PNG"
+msgstr "Salva il disegno come PNG"
+
+#, c-format
+msgid "Save the password for %s on %s?"
+msgstr "Salvare la password di %s su %s?"
+
+#, c-format
+msgid "Save the password for %s?"
+msgstr "Salvare la password per %s?"
+
+msgid "Saved as PDF"
+msgstr "Salvato come PDF"
+
+msgid "Scan the QR code with your phone's camera. Keep Bluetooth on and the phone near this computer."
+msgstr "Inquadra il codice QR con la fotocamera del telefono. Tieni il Bluetooth acceso e il telefono vicino a questo computer."
+
+msgid "Search Bookmarks"
+msgstr "Cerca nei segnalibri"
+
+msgid "Search History"
+msgstr "Cerca nella cronologia"
+
+msgid "Search Tabs"
+msgstr "Cerca schede"
+
+msgid "Search Tabs…"
+msgstr "Cerca schede…"
+
+msgid "Search or enter address"
+msgstr "Cerca o inserisci un indirizzo"
+
+#, c-format
+msgid "Search with %s"
+msgstr "Cerca con %s"
+
+msgid "Security Key"
+msgstr "Chiave di sicurezza"
+
+msgid "Security Key PIN"
+msgstr "PIN della chiave di sicurezza"
+
+msgid "Select some text on the page first"
+msgstr "Seleziona prima del testo nella pagina"
+
+msgid "Send Page to…"
+msgstr "Invia pagina a…"
+
+msgid "Send to Notes"
+msgstr "Invia a Note"
+
+#, c-format
+msgid "Sent to %s"
+msgstr "Inviato a %s"
+
+msgid "Separate synced items refer to the same local history entry or login. Keep both changes until a choice is made"
+msgstr "Elementi sincronizzati distinti indicano la stessa voce di cronologia o lo stesso accesso. Conserva entrambe le modifiche finché non viene fatta una scelta"
+
+msgid "Set Up Browser Sync"
+msgstr "Configura la sincronizzazione del browser"
+
+msgid "Set as Default"
+msgstr "Imposta come predefinito"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Setup"
+msgstr "Configurazione"
+
+msgid "Share…"
+msgstr "Condividi…"
+
+msgid "Show All Downloads"
+msgstr "Mostra tutti i download"
+
+msgid "Show Bookmarks"
+msgstr "Mostra segnalibri"
+
+msgid "Show Downloads"
+msgstr "Mostra download"
+
+msgid "Show Enrolled Devices"
+msgstr "Mostra dispositivi registrati"
+
+msgid "Show History"
+msgstr "Mostra cronologia"
+
+msgid "Show Recovery Key"
+msgstr "Mostra chiave di recupero"
+
+msgid "Show in Files"
+msgstr "Mostra in File"
+
+msgid "Show notifications"
+msgstr "Mostrare notifiche"
+
+msgid "Sign In with a Passkey"
+msgstr "Accedi con una passkey"
+
+msgid "Sign in again in Online Accounts to approve Browser app-data access. Your local data and pending encrypted changes were kept."
+msgstr "Accedi di nuovo in Account online per consentire l'accesso ai dati del browser. I dati locali e le modifiche cifrate in sospeso sono stati conservati."
+
+msgid "Sign-in was canceled"
+msgstr "Accesso annullato"
+
+msgid "Site Settings"
+msgstr "Impostazioni del sito"
+
+msgid "Sketch"
+msgstr "Disegno"
+
+msgid "Sketch copied"
+msgstr "Disegno copiato"
+
+msgid "Sketch on This Page"
+msgstr "Disegna su questa pagina"
+
+msgid "Sketch saved"
+msgstr "Disegno salvato"
+
+msgid "Split Down"
+msgstr "Dividi in basso"
+
+msgid "Split Right"
+msgstr "Dividi a destra"
+
+msgid "Stop"
+msgstr "Ferma"
+
+msgid "Stop Browsing Together"
+msgstr "Smetti di navigare insieme"
+
+#, c-format
+msgid "Stop Following %s"
+msgstr "Smetti di seguire %s"
+
+msgid "Store this key somewhere separate from this account and device. Anyone with it can recover your encrypted Browser data and approve devices. It is required if every enrolled device is lost."
+msgstr "Conserva questa chiave lontano da questo account e da questo dispositivo. Chi la possiede può recuperare i dati cifrati del browser e approvare dispositivi. Serve se tutti i dispositivi registrati vanno persi."
+
+msgid "Stroke Width"
+msgstr "Spessore del tratto"
+
+msgid "Switch to Tab"
+msgstr "Passa alla scheda"
+
+msgid "Sync"
+msgstr "Sincronizza"
+
+msgid "Sync Browser Data"
+msgstr "Sincronizza i dati del browser"
+
+msgid "Sync Devices"
+msgstr "Sincronizza dispositivi"
+
+msgid "Sync key unlock was canceled"
+msgstr "Sblocco della chiave di sincronizzazione annullato"
+
+msgid "Sync the current encryption epoch before creating recovery"
+msgstr "Sincronizza l'epoca di cifratura attuale prima di creare il recupero"
+
+msgid "Sync this profile before creating its recovery key"
+msgstr "Sincronizza questo profilo prima di creare la sua chiave di recupero"
+
+msgid "Sync this profile first to find tabs from other devices"
+msgstr "Sincronizza prima questo profilo per trovare le schede di altri dispositivi"
+
+msgid "Syncing encrypted browser data"
+msgstr "Sincronizzazione dei dati cifrati del browser"
+
+msgid "Talk to other programs on this computer"
+msgstr "Comunicare con altri programmi su questo computer"
+
+msgid "Text"
+msgstr "Testo"
+
+msgid "The Browser dataset folder is ambiguous"
+msgstr "La cartella dell'archivio del browser è ambigua"
+
+msgid "The Firefox bookmarks are in an unknown format."
+msgstr "I segnalibri di Firefox sono in un formato sconosciuto."
+
+msgid "The PIN is wrong."
+msgstr "Il PIN è sbagliato."
+
+msgid "The PIN is wrong. Try again."
+msgstr "Il PIN è sbagliato. Riprova."
+
+msgid "The accepted invitation was not retained"
+msgstr "L'invito accettato non è stato conservato"
+
+msgid "The account acknowledged another encrypted record"
+msgstr "L'account ha confermato un altro record cifrato"
+
+msgid "The account contains repeated encrypted records"
+msgstr "L'account contiene record cifrati ripetuti"
+
+msgid "The account did not create the encrypted dataset directory"
+msgstr "L'account non ha creato la cartella dell'archivio cifrato"
+
+msgid "The account did not retain the encrypted device code"
+msgstr "L'account non ha conservato il codice cifrato del dispositivo"
+
+msgid "The account returned an older device roster"
+msgstr "L'account ha restituito un elenco di dispositivi più vecchio"
+
+msgid "The account returned another dataset folder"
+msgstr "L'account ha restituito un'altra cartella dell'archivio"
+
+msgid "The account returned another roster at the same revision"
+msgstr "L'account ha restituito un altro elenco con la stessa revisione"
+
+msgid "The account was removed"
+msgstr "L'account è stato rimosso"
+
+msgid "The active recovery journal differs from its prepared roster"
+msgstr "Il registro di recupero attivo è diverso dall'elenco preparato"
+
+msgid "The administrator authorization changed"
+msgstr "L'autorizzazione dell'amministratore è cambiata"
+
+#, c-format
+msgid "The app opens %s in its own window, with its own dock icon and its own sign-ins."
+msgstr "L'app apre %s in una finestra propria, con la sua icona nella dock e i suoi accessi."
+
+msgid "The approval belongs to another encrypted dataset"
+msgstr "L'approvazione appartiene a un altro archivio cifrato"
+
+msgid "The approval does not match this pending device request"
+msgstr "L'approvazione non corrisponde a questa richiesta del dispositivo in sospeso"
+
+msgid "The bookmarks file is in an unknown format."
+msgstr "Il file dei segnalibri è in un formato sconosciuto."
+
+msgid "The browser archive is not writable"
+msgstr "L'archivio del browser non è scrivibile"
+
+msgid "The browser dataset is syncing"
+msgstr "L'archivio del browser è in sincronizzazione"
+
+msgid "The browser dataset is too large for one encrypted snapshot"
+msgstr "L'archivio del browser è troppo grande per una sola copia cifrata"
+
+msgid "The browser dataset item has no change history"
+msgstr "L'elemento dell'archivio del browser non ha una cronologia delle modifiche"
+
+msgid "The browser dataset item type cannot change"
+msgstr "Il tipo di un elemento dell'archivio del browser non può cambiare"
+
+msgid "The browser dataset payload is nested too deeply"
+msgstr "Il contenuto dell'archivio del browser ha troppi livelli annidati"
+
+msgid "The browser sync identifier changed"
+msgstr "L'identificatore di sincronizzazione del browser è cambiato"
+
+msgid "The committed device code is missing"
+msgstr "Manca il codice confermato del dispositivo"
+
+msgid "The committed device roster is inconsistent or repeated"
+msgstr "L'elenco confermato dei dispositivi è incoerente o ripetuto"
+
+msgid "The committed recovery does not match this profile's pending identity"
+msgstr "Il recupero confermato non corrisponde all'identità in sospeso di questo profilo"
+
+msgid "The committed recovery has no matching durable snapshot"
+msgstr "Il recupero confermato non ha una copia permanente corrispondente"
+
+msgid "The committed recovery snapshot is missing"
+msgstr "Manca la copia di recupero confermata"
+
+msgid "The dataset change clock is exhausted"
+msgstr "L'orologio delle modifiche dell'archivio è esaurito"
+
+msgid "The device approval does not match this profile or device"
+msgstr "L'approvazione del dispositivo non corrisponde a questo profilo o dispositivo"
+
+msgid "The device approval has no authenticated account acknowledgement"
+msgstr "L'approvazione del dispositivo non ha una conferma autenticata dell'account"
+
+msgid "The device code is incomplete"
+msgstr "Il codice del dispositivo è incompleto"
+
+msgid "The device code is too large"
+msgstr "Il codice del dispositivo è troppo grande"
+
+msgid "The device code is too large or empty"
+msgstr "Il codice del dispositivo è troppo grande o vuoto"
+
+msgid "The device code signature is invalid"
+msgstr "La firma del codice del dispositivo non è valida"
+
+msgid "The device enrollment cannot be changed during sync"
+msgstr "La registrazione del dispositivo non può cambiare durante la sincronizzazione"
+
+msgid "The device exchange roster is incomplete"
+msgstr "L'elenco di scambio dei dispositivi è incompleto"
+
+msgid "The device exchange roster is missing"
+msgstr "Manca l'elenco di scambio dei dispositivi"
+
+msgid "The device has no signed enrollment"
+msgstr "Il dispositivo non ha una registrazione firmata"
+
+msgid "The device invitation was not retained"
+msgstr "L'invito del dispositivo non è stato conservato"
+
+msgid "The device request belongs to another account or profile"
+msgstr "La richiesta del dispositivo appartiene a un altro account o profilo"
+
+msgid "The device request has expired"
+msgstr "La richiesta del dispositivo è scaduta"
+
+msgid "The device root update differs from the committed roster"
+msgstr "L'aggiornamento della radice del dispositivo è diverso dall'elenco confermato"
+
+msgid "The device roster belongs to another dataset"
+msgstr "L'elenco dei dispositivi appartiene a un altro archivio"
+
+msgid "The device roster changed after this approval. Obtain a current approval from the trusted device"
+msgstr "L'elenco dei dispositivi è cambiato dopo questa approvazione. Ottieni un'approvazione attuale dal dispositivo fidato"
+
+msgid "The device roster could not be authenticated"
+msgstr "Impossibile autenticare l'elenco dei dispositivi"
+
+msgid "The device roster has already been received"
+msgstr "L'elenco dei dispositivi è già stato ricevuto"
+
+msgid "The device roster has no encryption epoch policy"
+msgstr "L'elenco dei dispositivi non ha una regola per l'epoca di cifratura"
+
+msgid "The device roster revision is exhausted"
+msgstr "La revisione dell'elenco dei dispositivi è esaurita"
+
+msgid "The device setup account changed"
+msgstr "L'account della configurazione del dispositivo è cambiato"
+
+msgid "The device setup state could not be protected"
+msgstr "Impossibile proteggere lo stato della configurazione del dispositivo"
+
+msgid "The encrypted Browser dataset is missing from the account"
+msgstr "L'archivio cifrato del browser manca dall'account"
+
+msgid "The encrypted approval could not be retained"
+msgstr "Impossibile conservare l'approvazione cifrata"
+
+msgid "The encrypted dataset belongs to another account or profile"
+msgstr "L'archivio cifrato appartiene a un altro account o profilo"
+
+msgid "The encrypted dataset directory is ambiguous"
+msgstr "La cartella dell'archivio cifrato è ambigua"
+
+msgid "The encrypted dataset journal could not be protected"
+msgstr "Impossibile proteggere il registro dell'archivio cifrato"
+
+msgid "The encrypted device code belongs to another profile or account"
+msgstr "Il codice cifrato del dispositivo appartiene a un altro profilo o account"
+
+msgid "The encrypted device code is repeated"
+msgstr "Il codice cifrato del dispositivo è ripetuto"
+
+msgid "The encrypted record belongs to another dataset or account"
+msgstr "Il record cifrato appartiene a un altro archivio o account"
+
+msgid "The encrypted record has no valid enrolled writer signature"
+msgstr "Il record cifrato non ha una firma valida di un autore registrato"
+
+msgid "The encrypted record is too large"
+msgstr "Il record cifrato è troppo grande"
+
+msgid "The encrypted record name does not match its authenticated identity"
+msgstr "Il nome del record cifrato non corrisponde alla sua identità autenticata"
+
+msgid "The encrypted sequence is exhausted"
+msgstr "La sequenza cifrata è esaurita"
+
+msgid "The encrypted snapshot could not be authenticated"
+msgstr "Impossibile autenticare la copia cifrata"
+
+msgid "The encrypted snapshot is not in this journal"
+msgstr "La copia cifrata non è in questo registro"
+
+msgid "The encryption epoch already has another root key"
+msgstr "L'epoca di cifratura ha già un'altra chiave radice"
+
+msgid "The encryption epoch is no longer active"
+msgstr "L'epoca di cifratura non è più attiva"
+
+msgid "The encryption epoch policy is too large"
+msgstr "La regola dell'epoca di cifratura è troppo grande"
+
+msgid "The encryption key could not be derived"
+msgstr "Impossibile derivare la chiave di cifratura"
+
+msgid "The encryption root could not be bound to the device roster"
+msgstr "Impossibile legare la radice di cifratura all'elenco dei dispositivi"
+
+msgid "The enrolled exchange key differs from the pending request"
+msgstr "La chiave di scambio registrata è diversa dalla richiesta in sospeso"
+
+msgid "The invitation completion was not retained"
+msgstr "Il completamento dell'invito non è stato conservato"
+
+msgid "The invitation nonce was reused with another request"
+msgstr "Il numero unico dell'invito è stato riusato con un'altra richiesta"
+
+msgid "The journal's device roster is inconsistent"
+msgstr "L'elenco dei dispositivi del registro è incoerente"
+
+msgid "The journal's encrypted snapshot has another identity"
+msgstr "La copia cifrata del registro ha un'altra identità"
+
+msgid "The journal's encrypted snapshot has no enrolled signature"
+msgstr "La copia cifrata del registro non ha una firma registrata"
+
+msgid "The journal's encrypted snapshot is truncated"
+msgstr "La copia cifrata del registro è troncata"
+
+msgid "The journal's received record could not be authenticated"
+msgstr "Impossibile autenticare il record ricevuto nel registro"
+
+msgid "The keyring did not retain the saved sync keys"
+msgstr "Il portachiavi non ha conservato le chiavi di sincronizzazione"
+
+msgid "The keyring returned no sync keys"
+msgstr "Il portachiavi non ha restituito chiavi di sincronizzazione"
+
+msgid "The local bookmark disappeared during sync"
+msgstr "Il segnalibro locale è scomparso durante la sincronizzazione"
+
+msgid "The local sync state could not be authenticated"
+msgstr "Impossibile autenticare lo stato locale della sincronizzazione"
+
+msgid "The new encryption root is not addressed to this device"
+msgstr "La nuova radice di cifratura non è destinata a questo dispositivo"
+
+msgid "The page could not be saved as PDF"
+msgstr "Impossibile salvare la pagina come PDF"
+
+msgid "The pairing account changed"
+msgstr "L'account di associazione è cambiato"
+
+msgid "The pairing account changed while retaining the previous request"
+msgstr "L'account di associazione è cambiato durante la conservazione della richiesta precedente"
+
+msgid "The passkey was not created"
+msgstr "La passkey non è stata creata"
+
+msgid "The password collection is unavailable"
+msgstr "La raccolta delle password non è disponibile"
+
+msgid "The password could not be saved in the keyring"
+msgstr "Impossibile salvare la password nel portachiavi"
+
+msgid "The pending approval belongs to another device"
+msgstr "L'approvazione in sospeso appartiene a un altro dispositivo"
+
+msgid "The pending approval was not retained"
+msgstr "L'approvazione in sospeso non è stata conservata"
+
+msgid "The pending device keys are unavailable"
+msgstr "Le chiavi in sospeso del dispositivo non sono disponibili"
+
+msgid "The pending device keys were not retained"
+msgstr "Le chiavi in sospeso del dispositivo non sono state conservate"
+
+msgid "The pending device request is ambiguous"
+msgstr "La richiesta del dispositivo in sospeso è ambigua"
+
+msgid "The phone disconnected"
+msgstr "Il telefono si è disconnesso"
+
+msgid "The phone ended the connection"
+msgstr "Il telefono ha chiuso la connessione"
+
+msgid "The phone sent an incomplete answer"
+msgstr "Il telefono ha inviato una risposta incompleta"
+
+msgid "The prepared approval contains repeated snapshots"
+msgstr "L'approvazione preparata contiene copie ripetute"
+
+msgid "The prepared approval snapshot changed"
+msgstr "La copia dell'approvazione preparata è cambiata"
+
+msgid "The prepared device approval is invalid"
+msgstr "L'approvazione preparata del dispositivo non è valida"
+
+msgid "The prepared encrypted snapshot does not match this device"
+msgstr "La copia cifrata preparata non corrisponde a questo dispositivo"
+
+msgid "The prepared encryption epoch was already used"
+msgstr "L'epoca di cifratura preparata è già stata usata"
+
+msgid "The previous device keys were not retained. Keep the existing request and retry"
+msgstr "Le chiavi precedenti del dispositivo non sono state conservate. Conserva la richiesta esistente e riprova"
+
+msgid "The provider did not acknowledge this encrypted record"
+msgstr "Il fornitore non ha confermato questo record cifrato"
+
+msgid "The received encrypted record is not pending"
+msgstr "Il record cifrato ricevuto non è in sospeso"
+
+msgid "The received record was not found"
+msgstr "Il record ricevuto non è stato trovato"
+
+msgid "The recovery authority differs from the committed roster"
+msgstr "L'autorità di recupero è diversa dall'elenco confermato"
+
+msgid "The recovery authority is invalid"
+msgstr "L'autorità di recupero non è valida"
+
+msgid "The recovery capability belongs to another account or profile"
+msgstr "La chiave di recupero appartiene a un altro account o profilo"
+
+msgid "The remote record has no identifier"
+msgstr "Il record remoto non ha un identificatore"
+
+msgid "The request did not come from this page"
+msgstr "La richiesta non viene da questa pagina"
+
+msgid "The requested device is already enrolled"
+msgstr "Il dispositivo richiesto è già registrato"
+
+msgid "The requested device key is invalid"
+msgstr "La chiave del dispositivo richiesto non è valida"
+
+msgid "The retained approval differs from the active roster"
+msgstr "L'approvazione conservata è diversa dall'elenco attivo"
+
+msgid "The retained approval differs from the original device request"
+msgstr "L'approvazione conservata è diversa dalla richiesta originale del dispositivo"
+
+msgid "The retained approval has no authenticated account acknowledgement"
+msgstr "L'approvazione conservata non ha una conferma autenticata dell'account"
+
+msgid "The retained device code belongs to another setup operation"
+msgstr "Il codice del dispositivo conservato appartiene a un'altra configurazione"
+
+msgid "The retained device recipient differs"
+msgstr "Il destinatario conservato è diverso"
+
+msgid "The retained device revision differs"
+msgstr "La revisione del dispositivo conservata è diversa"
+
+msgid "The retained recovery snapshot changed"
+msgstr "La copia di recupero conservata è cambiata"
+
+msgid "The root key does not match the signed device approval"
+msgstr "La chiave radice non corrisponde all'approvazione firmata del dispositivo"
+
+msgid "The root key does not match the signed device roster"
+msgstr "La chiave radice non corrisponde all'elenco firmato dei dispositivi"
+
+msgid "The roster has no enrolled devices"
+msgstr "L'elenco non ha dispositivi registrati"
+
+msgid "The saved browser snapshot is truncated"
+msgstr "La copia salvata del browser è troncata"
+
+msgid "The saved device approval cannot be rolled back or replaced"
+msgstr "L'approvazione salvata del dispositivo non si può annullare o sostituire"
+
+msgid "The saved device approval is invalid"
+msgstr "L'approvazione salvata del dispositivo non è valida"
+
+msgid "The saved device request archive is ambiguous"
+msgstr "L'archivio delle richieste del dispositivo salvato è ambiguo"
+
+msgid "The saved enrollment belongs to another device"
+msgstr "La registrazione salvata appartiene a un altro dispositivo"
+
+msgid "The saved keys do not match the device roster"
+msgstr "Le chiavi salvate non corrispondono all'elenco dei dispositivi"
+
+msgid "The saved login did not match the synced data"
+msgstr "L'accesso salvato non corrisponde ai dati sincronizzati"
+
+msgid "The saved login is ambiguous"
+msgstr "L'accesso salvato è ambiguo"
+
+msgid "The saved passwords are locked"
+msgstr "Le password salvate sono bloccate"
+
+msgid "The saved passwords contain an ambiguous login"
+msgstr "Le password salvate contengono un accesso ambiguo"
+
+msgid "The saved passwords were locked during export"
+msgstr "Le password salvate sono state bloccate durante l'esportazione"
+
+msgid "The saved request differs from this device's pending identity"
+msgstr "La richiesta salvata è diversa dall'identità in sospeso di questo dispositivo"
+
+msgid "The saved sync device keys cannot be replaced"
+msgstr "Le chiavi di sincronizzazione salvate del dispositivo non si possono sostituire"
+
+msgid "The saved sync keys need device enrollment recovery"
+msgstr "Le chiavi di sincronizzazione salvate richiedono il recupero della registrazione del dispositivo"
+
+msgid "The security key could not confirm it is you."
+msgstr "La chiave di sicurezza non ha potuto confermare che sei tu."
+
+msgid "The security key is locked. Unplug it and plug it back in."
+msgstr "La chiave di sicurezza è bloccata. Scollegala e ricollegala."
+
+#, c-format
+msgid "The security key reported an error (%d)."
+msgstr "La chiave di sicurezza ha segnalato un errore (%d)."
+
+msgid "The security key was not touched."
+msgstr "La chiave di sicurezza non è stata toccata."
+
+msgid "The site asks for a key type this browser does not make"
+msgstr "Il sito chiede un tipo di chiave che questo browser non crea"
+
+msgid "The sketch could not be saved. Choose a local PNG file."
+msgstr "Impossibile salvare il disegno. Scegli un file PNG locale."
+
+msgid "The snapshot belongs to another dataset or has already been received"
+msgstr "La copia appartiene a un altro archivio o è già stata ricevuta"
+
+msgid "The stored device code is invalid"
+msgstr "Il codice del dispositivo salvato non è valido"
+
+msgid "The stored device code is repeated"
+msgstr "Il codice del dispositivo salvato è ripetuto"
+
+msgid "The stored device code is too large"
+msgstr "Il codice del dispositivo salvato è troppo grande"
+
+msgid "The stored encrypted record differs from the pending record"
+msgstr "Il record cifrato salvato è diverso da quello in sospeso"
+
+msgid "The stored encrypted record is truncated"
+msgstr "Il record cifrato salvato è troncato"
+
+msgid "The stored sync administrator key is invalid"
+msgstr "La chiave di sincronizzazione salvata dell'amministratore non è valida"
+
+msgid "The stored sync device keys are invalid"
+msgstr "Le chiavi di sincronizzazione salvate del dispositivo non sono valide"
+
+msgid "The stored sync keys belong to another account or device"
+msgstr "Le chiavi di sincronizzazione salvate appartengono a un altro account o dispositivo"
+
+msgid "The stored sync root keys are missing"
+msgstr "Mancano le chiavi radice di sincronizzazione salvate"
+
+msgid "The sync account changed before saving keys"
+msgstr "L'account di sincronizzazione è cambiato prima del salvataggio delle chiavi"
+
+msgid "The sync account changed during key lookup"
+msgstr "L'account di sincronizzazione è cambiato durante la ricerca della chiave"
+
+msgid "The sync account changed during key unlock"
+msgstr "L'account di sincronizzazione è cambiato durante lo sblocco della chiave"
+
+msgid "The sync account is disabled or needs sign-in"
+msgstr "L'account di sincronizzazione è disattivato o richiede l'accesso"
+
+msgid "The sync account or profile has changed"
+msgstr "L'account o il profilo di sincronizzazione è cambiato"
+
+msgid "The sync account was removed"
+msgstr "L'account di sincronizzazione è stato rimosso"
+
+msgid "The sync keys are locked"
+msgstr "Le chiavi di sincronizzazione sono bloccate"
+
+msgid "The sync keys belong to another profile or account"
+msgstr "Le chiavi di sincronizzazione appartengono a un altro profilo o account"
+
+msgid "The synced bookmark URL is invalid"
+msgstr "L'URL del segnalibro sincronizzato non è valido"
+
+msgid "The synced bookmark folders are incomplete or cyclic"
+msgstr "Le cartelle dei segnalibri sincronizzate sono incomplete o cicliche"
+
+msgid "The synced bookmark order is invalid"
+msgstr "L'ordine dei segnalibri sincronizzati non è valido"
+
+msgid "The synced browser data contains an invalid flag"
+msgstr "I dati sincronizzati del browser contengono un indicatore non valido"
+
+msgid "The synced browser data contains an invalid number"
+msgstr "I dati sincronizzati del browser contengono un numero non valido"
+
+msgid "The synced browser data contains invalid text"
+msgstr "I dati sincronizzati del browser contengono testo non valido"
+
+msgid "The synced browser text is too large"
+msgstr "Il testo sincronizzato del browser è troppo grande"
+
+msgid "The synced history entry is invalid"
+msgstr "La voce di cronologia sincronizzata non è valida"
+
+msgid "The synced login origin is invalid"
+msgstr "L'origine dell'accesso sincronizzato non è valida"
+
+msgid "The synced login was not saved"
+msgstr "L'accesso sincronizzato non è stato salvato"
+
+msgid "The synced session has too many windows"
+msgstr "La sessione sincronizzata ha troppe finestre"
+
+msgid "The synced session is invalid"
+msgstr "La sessione sincronizzata non è valida"
+
+msgid "The synced session tab is invalid"
+msgstr "La scheda della sessione sincronizzata non è valida"
+
+msgid "The synced session tabs are invalid"
+msgstr "Le schede della sessione sincronizzata non sono valide"
+
+msgid "The synced session tile is invalid"
+msgstr "Il riquadro della sessione sincronizzata non è valido"
+
+msgid "The synced session tiles are invalid"
+msgstr "I riquadri della sessione sincronizzata non sono validi"
+
+msgid "The synced session window is invalid"
+msgstr "La finestra della sessione sincronizzata non è valida"
+
+#, c-format
+msgid "The web app could not be installed: %s"
+msgstr "Impossibile installare l'app web: %s"
+
+msgid "There is no app to open this address."
+msgstr "Nessuna app può aprire questo indirizzo."
+
+msgid "There is no pending device request"
+msgstr "Non c'è una richiesta del dispositivo in sospeso"
+
+msgid "There is no saved expired device request to renew"
+msgstr "Non c'è una richiesta del dispositivo scaduta da rinnovare"
+
+#, c-format
+msgid "These signing identities belong to the current authenticated roster. This device is %s. Roster revision: %s. Account access alone cannot authorize another device."
+msgstr "Queste identità di firma appartengono all'elenco autenticato attuale. Questo dispositivo è %s. Revisione dell'elenco: %s. L'accesso all'account da solo non può autorizzare un altro dispositivo."
+
+msgid "This Computer"
+msgstr "Questo computer"
+
+msgid "This Connection Is Not Private"
+msgstr "Questa connessione non è privata"
+
+msgid "This Device"
+msgstr "Questo dispositivo"
+
+msgid "This Session"
+msgstr "Questa sessione"
+
+msgid "This Site Is Blocked"
+msgstr "Questo sito è bloccato"
+
+msgid "This Website"
+msgstr "Questo sito web"
+
+msgid "This account has no Browser app-data storage"
+msgstr "Questo account non ha spazio per i dati del browser"
+
+msgid "This account has no application-data storage"
+msgstr "Questo account non ha spazio per i dati delle applicazioni"
+
+msgid "This approval is no longer current. Obtain a new request from the device"
+msgstr "Questa approvazione non è più attuale. Ottieni una nuova richiesta dal dispositivo"
+
+#, c-format
+msgid "This computer already has a passkey for your account on %s."
+msgstr "Questo computer ha già una passkey per il tuo account su %s."
+
+#, c-format
+msgid "This computer has no passkey for %s. Use a passkey on another device."
+msgstr "Questo computer non ha una passkey per %s. Usa una passkey su un altro dispositivo."
+
+msgid "This dataset has no committed recovery state"
+msgstr "Questo archivio non ha uno stato di recupero confermato"
+
+msgid "This device has no active enrollment in the signed roster"
+msgstr "Questo dispositivo non ha una registrazione attiva nell'elenco firmato"
+
+msgid "This device has no completed approval to retrieve"
+msgstr "Questo dispositivo non ha un'approvazione completata da recuperare"
+
+msgid "This device has no enrolled signing key"
+msgstr "Questo dispositivo non ha una chiave di firma registrata"
+
+msgid "This device has no root key for the encryption epoch"
+msgstr "Questo dispositivo non ha una chiave radice per l'epoca di cifratura"
+
+msgid "This device invitation has already been used"
+msgstr "Questo invito del dispositivo è già stato usato"
+
+msgid "This device invitation is absent or already used"
+msgstr "Questo invito del dispositivo manca o è già stato usato"
+
+msgid "This device is not enrolled in the encrypted dataset"
+msgstr "Questo dispositivo non è registrato nell'archivio cifrato"
+
+msgid "This device request was already accepted"
+msgstr "Questa richiesta del dispositivo è già stata accettata"
+
+msgid "This device was removed. Its old encryption keys cannot open future changes"
+msgstr "Questo dispositivo è stato rimosso. Le sue vecchie chiavi di cifratura non possono aprire le modifiche future"
+
+msgid "This extension can be added to Browser"
+msgstr "Questa estensione si può aggiungere a Browser"
+
+msgid "This file does not look like a password export: it needs a URL and a password column"
+msgstr "Questo file non sembra un'esportazione di password: servono una colonna URL e una colonna password"
+
+msgid "This is not the expected device code"
+msgstr "Questo non è il codice del dispositivo atteso"
+
+msgid "This journal belongs to another encrypted dataset or device"
+msgstr "Questo registro appartiene a un altro archivio cifrato o dispositivo"
+
+msgid "This kind of address is not supported."
+msgstr "Questo tipo di indirizzo non è supportato."
+
+msgid "This page"
+msgstr "Questa pagina"
+
+msgid "This page is on your computer or local network."
+msgstr "Questa pagina è sul tuo computer o sulla rete locale."
+
+msgid "This profile already has another sync dataset"
+msgstr "Questo profilo ha già un altro archivio di sincronizzazione"
+
+msgid "This profile already has authorized keys. Recovery requires a new profile"
+msgstr "Questo profilo ha già chiavi autorizzate. Il recupero richiede un nuovo profilo"
+
+msgid "This profile cannot access the encrypted dataset"
+msgstr "Questo profilo non può accedere all'archivio cifrato"
+
+msgid "This profile has ambiguous saved sync keys"
+msgstr "Questo profilo ha chiavi di sincronizzazione salvate ambigue"
+
+msgid "This profile has no authorized sync keys. Pair with your administrator device or use your saved recovery key to reopen existing data. Creating a new dataset keeps it separate."
+msgstr "Questo profilo non ha chiavi di sincronizzazione autorizzate. Associalo al dispositivo amministratore o usa la chiave di recupero salvata per riaprire i dati esistenti. Un nuovo archivio resta separato."
+
+msgid "This profile has no saved sync keys"
+msgstr "Questo profilo non ha chiavi di sincronizzazione salvate"
+
+msgid "This profile is already enrolled. Use its device settings"
+msgstr "Questo profilo è già registrato. Usa le impostazioni del suo dispositivo"
+
+msgid "This profile or account cannot sync browser data"
+msgstr "Questo profilo o account non può sincronizzare i dati del browser"
+
+msgid "This security key already has a passkey for this account."
+msgstr "Questa chiave di sicurezza ha già una passkey per questo account."
+
+msgid "This security key has no passkey for this site."
+msgstr "Questa chiave di sicurezza non ha passkey per questo sito."
+
+#, c-format
+msgid "This site cannot create a passkey for %s"
+msgstr "Questo sito non può creare una passkey per %s"
+
+#, c-format
+msgid "This site cannot use passkeys of %s"
+msgstr "Questo sito non può usare le passkey di %s"
+
+msgid "This site's certificate is not trusted."
+msgstr "Il certificato di questo sito non è attendibile."
+
+#, c-format
+msgid "Tile %d"
+msgstr "Riquadro %d"
+
+msgid "Today"
+msgstr "Oggi"
+
+msgid "Too many device exchange keys"
+msgstr "Troppe chiavi di scambio del dispositivo"
+
+msgid "Too many stored sync root keys"
+msgstr "Troppe chiavi radice di sincronizzazione salvate"
+
+msgid "Top Sites"
+msgstr "Siti principali"
+
+msgid "Touch Your Security Key"
+msgstr "Tocca la chiave di sicurezza"
+
+msgid "Touch the flashing button on your security key."
+msgstr "Tocca il pulsante lampeggiante della chiave di sicurezza."
+
+msgid "Try Again"
+msgstr "Riprova"
+
+msgid "Turn on Bluetooth to use a phone. Your phone needs to be near this computer."
+msgstr "Accendi il Bluetooth per usare un telefono. Il telefono deve essere vicino a questo computer."
+
+msgid "Type, then press Enter"
+msgstr "Scrivi, poi premi Invio"
+
+msgid "Undo"
+msgstr "Annulla"
+
+msgid "Unfiled"
+msgstr "Non archiviate"
+
+msgid "Ungroup Tabs"
+msgstr "Separa schede"
+
+msgid "Unknown Browser setup choice"
+msgstr "Scelta di configurazione del browser sconosciuta"
+
+msgid "Unknown device setup action"
+msgstr "Azione di configurazione del dispositivo sconosciuta"
+
+msgid "Unknown passkey request"
+msgstr "Richiesta di passkey sconosciuta"
+
+msgid "Unmute Tab"
+msgstr "Riattiva audio della scheda"
+
+msgid "Unpin Tab"
+msgstr "Sblocca scheda"
+
+msgid "Unsupported encrypted snapshot version"
+msgstr "Versione della copia cifrata non supportata"
+
+msgid "Unsupported stored sync keys"
+msgstr "Chiavi di sincronizzazione salvate non supportate"
+
+msgid "Untitled Note"
+msgstr "Nota senza titolo"
+
+msgid "Updating filter lists"
+msgstr "Aggiornamento degli elenchi di filtri"
+
+#, c-format
+msgid "Use Code %s"
+msgstr "Usa il codice %s"
+
+#, c-format
+msgid "Use Code %s from %s"
+msgstr "Usa il codice %s da %s"
+
+msgid "Use a Passkey from Your Phone"
+msgstr "Usa una passkey dal telefono"
+
+msgid "Use a Recovery Key"
+msgstr "Usa una chiave di recupero"
+
+msgid "Use the administrator device to create a recovery key"
+msgstr "Usa il dispositivo amministratore per creare una chiave di recupero"
+
+msgid "Use the independent recovery key you saved outside your account. Recovery creates a new device identity and rotates the encryption root before confirming success."
+msgstr "Usa la chiave di recupero indipendente che hai salvato fuori dall'account. Il recupero crea una nuova identità del dispositivo e cambia la radice di cifratura prima di confermare la riuscita."
+
+msgid "Use the original request and compare its fingerprint on the requesting device. The existing approval can be copied again only while its signed roster is current and its request has not expired."
+msgstr "Usa la richiesta originale e confronta la sua impronta sul dispositivo che la fa. L'approvazione esistente si può copiare di nuovo solo finché il suo elenco firmato è attuale e la richiesta non è scaduta."
+
+msgid "Username"
+msgstr "Nome utente"
+
+msgid "Verify the administrator fingerprint on the trusted device before accepting"
+msgstr "Verifica l'impronta dell'amministratore sul dispositivo fidato prima di accettare"
+
+msgid "Verify the request fingerprint on the new device before approving"
+msgstr "Verifica l'impronta della richiesta sul nuovo dispositivo prima di approvare"
+
+msgid "Verify the request fingerprint on the new device before retrieving approval"
+msgstr "Verifica l'impronta della richiesta sul nuovo dispositivo prima di recuperare l'approvazione"
+
+#, c-format
+msgid "Version %s"
+msgstr "Versione %s"
+
+msgid "Vertical Tabs"
+msgstr "Schede verticali"
+
+msgid "View"
+msgstr "Visualizza"
+
+msgid "Visit Anyway"
+msgstr "Visita comunque"
+
+#, c-format
+msgid "Web app for %s"
+msgstr "App web per %s"
+
+msgid "Where to Next?"
+msgstr "Dove andiamo?"
+
+msgid "Window"
+msgstr "Finestra"
+
+msgid "Without Sound"
+msgstr "Senza audio"
+
+msgid "Yesterday"
+msgstr "Ieri"
+
+msgid "Your identity could not be confirmed"
+msgstr "Impossibile confermare la tua identità"
+
+msgid "Your identity was not confirmed"
+msgstr "La tua identità non è stata confermata"
+
+msgid "Your phone did not complete the request."
+msgstr "Il telefono non ha completato la richiesta."
+
+msgid "Zoom"
+msgstr "Zoom"
+
+msgid "Zoom In"
+msgstr "Ingrandisci"
+
+msgid "Zoom Out"
+msgstr "Riduci"
+
+msgid "a paired device"
+msgstr "un dispositivo associato"
+
+msgid "an administrator"
+msgstr "un amministratore"
+
+#, c-format
+msgid "“%s” downloaded"
+msgstr "“%s” scaricato"

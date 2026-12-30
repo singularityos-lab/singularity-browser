@@ -2,14 +2,21 @@
 Version=1.0
 Type=Application
 Name=@NAME@
+Name[es]=Navegador
 GenericName=Web Browser
+GenericName[es]=Navegador web
+GenericName[it]=Browser web
 Comment=Browse the web with tiles, tabs and bubbles
+Comment[es]=Navega por la web con mosaicos, pestañas y burbujas
+Comment[it]=Naviga il web con riquadri, schede e bolle
 Icon=@APP_ID@
 Exec=singularity-browser %U
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
 Keywords=web;internet;browser;www;tabs;tiles;
+Keywords[es]=web;internet;navegador;www;pestañas;mosaicos;
+Keywords[it]=web;internet;browser;www;schede;riquadri;navigare;
 StartupNotify=true
 StartupWMClass=@APP_ID@
 DBusActivatable=false
@@ -17,9 +24,13 @@ Actions=new-window;new-private-window;
 
 [Desktop Action new-window]
 Name=New Window
+Name[es]=Ventana nueva
+Name[it]=Nuova finestra
 Exec=singularity-browser --new-window
 
 [Desktop Action new-private-window]
 Name=New Private Window
+Name[es]=Ventana privada nueva
+Name[it]=Nuova finestra privata
 Icon=@APP_ID@-private-symbolic
 Exec=singularity-browser --private
