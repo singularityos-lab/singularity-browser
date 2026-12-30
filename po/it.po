@@ -962,7 +962,7 @@ msgid "Keep this capability outside your account. Anyone with it can recover you
 msgstr "Conserva questa chiave fuori dall'account. Chi la possiede può recuperare i dati del browser e approvare dispositivi."
 
 msgid "Line"
-msgstr "Riga"
+msgstr "Linea"
 
 msgid "Local Page"
 msgstr "Pagina locale"
